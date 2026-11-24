@@ -20,6 +20,7 @@ function statusBadge(s: string) {
     PRESENT: 'bg-emerald-100 text-emerald-800', LATE: 'bg-amber-100 text-amber-800',
     HALF_DAY: 'bg-orange-100 text-orange-800', ABSENT: 'bg-red-100 text-red-800',
     LEAVE: 'bg-sky-100 text-sky-800', WFH: 'bg-violet-100 text-violet-800', HOLIDAY: 'bg-gray-100 text-gray-700',
+    LOP: 'bg-rose-100 text-rose-800',
   }
   return <Badge className={`${map[s] ?? 'bg-gray-100'} text-[10px] border-0`}>{s.replaceAll('_', ' ')}</Badge>
 }
@@ -307,7 +308,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
                       {isAdmin && <td className="p-3"><Badge variant="outline" className="text-[10px]">{r.company.code}</Badge></td>}
                       <td className="p-3 whitespace-nowrap">{fmtTime(r.checkIn)}</td>
                       <td className="p-3 whitespace-nowrap">{fmtTime(r.checkOut)}</td>
-                      <td className="p-3">{statusBadge(r.status)}</td>
+                      <td className="p-3">{statusBadge(r.isLop ? 'LOP' : r.status)}</td>
                       <td className="p-3 text-xs text-muted-foreground">{r.source}</td>
                       {['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role) && (
                         <td className="p-3"><AttendanceEditButton id={r.id} status={r.status} note={r.note} /></td>

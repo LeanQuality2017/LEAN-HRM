@@ -230,18 +230,18 @@ describe('2.3 Payroll LOP & Missing-Day Exceptions (Spec 4.d)', () => {
       }
     )
 
-    expect(result.totalMonthDays.toString()).toBe('25')
+    expect(result.totalMonthDays.toString()).toBe('30')
     expect(result.lopDays.toString()).toBe('1')
-    expect(result.paidDays.toString()).toBe('24')
-    // prorationFactor = 24 / 25 = 0.96
-    expect(result.prorationFactor.toString()).toBe('0.96')
+    expect(result.paidDays.toString()).toBe('29')
+    // prorationFactor = 29 / 30
+    expect(result.prorationFactor.toString()).toBe('0.96666666666666666667')
 
-    // Base salary 50,000 * 0.96 = 48,000. Exact deduction = 2,000.
-    const salary = new Prisma.Decimal('50000.00')
-    const proratedSalary = salary.mul(result.prorationFactor)
+    // Base salary 30,000 * (29/30) = 29,000. Exact deduction = 1,000.
+    const salary = new Prisma.Decimal('30000.00')
+    const proratedSalary = salary.mul(result.prorationFactor).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
     const lopDeduction = salary.sub(proratedSalary)
 
-    expect(proratedSalary.toString()).toBe('48000')
-    expect(lopDeduction.toString()).toBe('2000')
+    expect(proratedSalary.toString()).toBe('29000')
+    expect(lopDeduction.toString()).toBe('1000')
   })
 })

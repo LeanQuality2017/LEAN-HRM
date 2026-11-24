@@ -21,6 +21,7 @@ import { parsePaginationParams } from '@/lib/pagination'
 import { sendPayslipReadyEmail } from '@/lib/mail'
 import {
   computePayslip,
+  CompanyPayRuleInput,
   DeclaredDeductionsInput,
   PayrollCalculationError,
   PayrollLineDraft,
@@ -398,6 +399,11 @@ export async function POST(req: Request) {
         employeeName: string
         reason: string
       }> = []
+      const negativeNetErrors: Array<{
+        employeeId: string
+        employeeCode: string
+        error: string
+      }> = []
       let createdLinesCount = 0
 
       // 3. Process each employee through the pure calculation engine
@@ -506,7 +512,7 @@ export async function POST(req: Request) {
           select: { tds: true },
         })
 
-        const previousTdsDeducted = priorLines.reduce(
+        const previousTdsDeducted = (priorLines || []).reduce(
           (sum, line) => sum.add(line.tds ?? new Prisma.Decimal('0.00')),
           new Prisma.Decimal('0.00')
         )
@@ -537,6 +543,14 @@ export async function POST(req: Request) {
           })
         } catch (err) {
           if (err instanceof PayrollCalculationError) {
+            if (err.message.toLowerCase().includes('negative net')) {
+              negativeNetErrors.push({
+                employeeId: emp.id,
+                employeeCode: emp.employeeCode,
+                error: err.message,
+              })
+              continue
+            }
             console.warn(`[PAYROLL_SKIP] Employee ${emp.employeeCode} skipped: ${err.message}`)
             skippedEmployees.push({
               employeeId: emp.id,
@@ -557,7 +571,7 @@ export async function POST(req: Request) {
         let pendingAdjustments: any[] = []
 
         if ((tx as any).payrollAdjustment?.findMany) {
-          pendingAdjustments = await (tx as any).payrollAdjustment.findMany({
+          pendingAdjustments = (await (tx as any).payrollAdjustment.findMany({
             where: {
               companyId: targetCompanyId,
               employeeId: emp.id,
@@ -567,7 +581,7 @@ export async function POST(req: Request) {
                 { targetYear: year, targetMonth: { lte: month } },
               ],
             },
-          })
+          })) || []
 
           for (const adj of pendingAdjustments) {
             const adjAmt = new Prisma.Decimal(adj.amount.toString())
@@ -590,10 +604,12 @@ export async function POST(req: Request) {
         const finalNet = finalGross.sub(finalDeductions)
 
         if (finalNet.isNegative()) {
-          throw new ApiError(
-            400,
-            `Negative net salary for employee ${emp.employeeCode} after applying adjustments (Net: ₹${finalNet.toString()})`
-          )
+          negativeNetErrors.push({
+            employeeId: emp.id,
+            employeeCode: emp.employeeCode,
+            error: `Negative net salary for employee ${emp.employeeCode} after applying adjustments (Net: ₹${finalNet.toString()})`,
+          })
+          continue
         }
 
         let finalComponentBreakdown = draft.componentBreakdown
@@ -693,6 +709,13 @@ export async function POST(req: Request) {
             netPay: serializeMoney(draft.net),
           })
         }
+      }
+
+      if (negativeNetErrors.length > 0 && !body.confirmNegativeNet) {
+        throw new ApiError(400, 'Calculation errors: negative net pay detected', {
+          ok: false,
+          errors: negativeNetErrors,
+        })
       }
 
       // 4. Update PayrollRun header totals
@@ -874,10 +897,327 @@ export async function PATCH(req: Request) {
         }
       }
       const { updatedRun, paidRecipients } = await db.$transaction(async (tx) => {
+        let runningGross = existingRun.totalGross
+        let runningDeductions = existingRun.totalDeductions
+        let runningStatutory = existingRun.totalStatutory
+        let runningNet = existingRun.totalNet
+
+        if (nextStatus === PAYROLL_STATUS.PROCESSED && existingRun.status !== PAYROLL_STATUS.PROCESSED) {
+          // 1. Validate exceptions first inside the same transaction; if any exist, abort
+          const exceptions = await getUnresolvedAttendanceExceptions(
+            existingRun.companyId,
+            existingRun.month,
+            existingRun.year,
+            tx
+          )
+          if (exceptions.length > 0) {
+            throw new ApiError(400, 'Unresolved attendance exceptions', { ok: false, exceptions })
+          }
+
+          // 2. Recompute every employee's PayrollLine and run totals INSIDE the transaction
+          const comp = (tx as any).company?.findUnique
+            ? await (tx as any).company.findUnique({
+                where: { id: existingRun.companyId },
+                include: { payRule: true },
+              })
+            : null
+          const payRule: CompanyPayRuleInput = comp?.payRule || { workingDaysBasis: 'CALENDAR' }
+
+          const employees = await tx.employee.findMany({
+            where: {
+              status: 'ACTIVE',
+              assignments: { some: { companyId: existingRun.companyId } },
+            },
+            include: {
+              user: { select: { name: true, email: true } },
+              salaryStructures: {
+                include: { components: true },
+                orderBy: { effectiveFrom: 'desc' },
+              },
+              salaryRevisions: { orderBy: { effectiveFrom: 'desc' } },
+              statutoryProfile: true,
+            },
+          })
+
+          const monthStart = new Date(Date.UTC(existingRun.year, existingRun.month - 1, 1, 0, 0, 0, 0))
+          const monthEnd = new Date(Date.UTC(existingRun.year, existingRun.month, 0, 23, 59, 59, 999))
+
+          runningGross = new Prisma.Decimal('0.00')
+          runningDeductions = new Prisma.Decimal('0.00')
+          runningStatutory = new Prisma.Decimal('0.00')
+          runningNet = new Prisma.Decimal('0.00')
+          const negativeNetErrors: Array<{ employeeId: string; employeeCode: string; error: string }> = []
+
+          for (const emp of employees) {
+            const attendances = await tx.attendance.findMany({
+              where: {
+                employeeId: emp.id,
+                companyId: existingRun.companyId,
+                date: { gte: monthStart, lte: monthEnd },
+              },
+            })
+
+            const approvedLeaves = await tx.leaveRequest.findMany({
+              where: {
+                employeeId: emp.id,
+                status: 'APPROVED',
+                startDate: { lte: monthEnd },
+                endDate: { gte: monthStart },
+              },
+              include: { leaveType: true },
+            })
+
+            let presentCount = 0
+            let attendanceLopCount = 0
+            let otHoursCount = 0
+
+            for (const att of attendances) {
+              if (att.status === 'PRESENT' || att.status === 'LATE' || att.status === 'WFH') {
+                presentCount += 1
+              } else if (att.status === 'HALF_DAY') {
+                presentCount += 0.5
+                attendanceLopCount += 0.5
+              } else if (att.status === 'ABSENT' || att.status === 'LOP' || (att as any).isLop) {
+                attendanceLopCount += 1
+              }
+
+              if (att.checkIn && att.checkOut) {
+                const diffMs = att.checkOut.getTime() - att.checkIn.getTime()
+                const workedHours = diffMs / (1000 * 60 * 60)
+                if (workedHours > 9) {
+                  otHoursCount += workedHours - 9
+                }
+              }
+            }
+
+            for (const leave of approvedLeaves) {
+              if (leave.leaveType?.isUnpaid) {
+                attendanceLopCount += leave.days
+              }
+            }
+
+            const summary = (tx as any).attendanceSummary?.upsert
+              ? await (tx as any).attendanceSummary.upsert({
+                  where: {
+                    employeeId_companyId_month_year: {
+                      employeeId: emp.id,
+                      companyId: existingRun.companyId,
+                      month: existingRun.month,
+                      year: existingRun.year,
+                    },
+                  },
+                  create: {
+                    employeeId: emp.id,
+                    companyId: existingRun.companyId,
+                    month: existingRun.month,
+                    year: existingRun.year,
+                    presentDays: new Prisma.Decimal(presentCount),
+                    lopDays: new Prisma.Decimal(attendanceLopCount),
+                    otHours: new Prisma.Decimal(otHoursCount),
+                  },
+                  update: {
+                    presentDays: new Prisma.Decimal(presentCount),
+                    lopDays: new Prisma.Decimal(attendanceLopCount),
+                    otHours: new Prisma.Decimal(otHoursCount),
+                  },
+                })
+              : null
+
+            const fyStartYear = existingRun.month >= 4 ? existingRun.year : existingRun.year - 1
+            const fyEndYear = fyStartYear + 1
+
+            const priorLines = await tx.payrollLine.findMany({
+              where: {
+                employeeId: emp.id,
+                runId: { not: existingRun.id },
+                run: {
+                  companyId: existingRun.companyId,
+                  OR: [
+                    {
+                      year: fyStartYear,
+                      month: { gte: 4, ...(existingRun.month >= 4 ? { lt: existingRun.month } : {}) },
+                    },
+                    ...(existingRun.month < 4
+                      ? [
+                          {
+                            year: fyEndYear,
+                            month: { lt: existingRun.month },
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              },
+              select: { tds: true },
+            })
+
+            const previousTdsDeducted = (priorLines || []).reduce(
+              (sum, line) => sum.add(line.tds ?? new Prisma.Decimal('0.00')),
+              new Prisma.Decimal('0.00')
+            )
+
+            let declaredDeductions: DeclaredDeductionsInput | null = null
+            if (emp.statutoryProfile?.declarations) {
+              try {
+                declaredDeductions = JSON.parse(emp.statutoryProfile.declarations)
+              } catch {
+                declaredDeductions = null
+              }
+            }
+
+            let draft: PayrollLineDraft
+            try {
+              draft = computePayslip({
+                runId: existingRun.id,
+                companyId: existingRun.companyId,
+                month: existingRun.month,
+                year: existingRun.year,
+                employee: emp,
+                payRule,
+                summary,
+                previousTdsDeducted,
+                declaredDeductions,
+              })
+            } catch (err) {
+              if (err instanceof PayrollCalculationError) {
+                if (err.message.toLowerCase().includes('negative net')) {
+                  negativeNetErrors.push({
+                    employeeId: emp.id,
+                    employeeCode: emp.employeeCode,
+                    error: err.message,
+                  })
+                  continue
+                }
+                console.warn(`[PAYROLL_SKIP] Employee ${emp.employeeCode} skipped in recompute: ${err.message}`)
+                continue
+              }
+              throw err
+            }
+
+            let adjustmentAdditions = new Prisma.Decimal('0.00')
+            let adjustmentDeductions = new Prisma.Decimal('0.00')
+            const adjustmentBreakdownItems: Array<{ id: string; type: string; reason: string; amount: string }> = []
+            let pendingAdjustments: any[] = []
+
+            if ((tx as any).payrollAdjustment?.findMany) {
+              pendingAdjustments = (await (tx as any).payrollAdjustment.findMany({
+                where: {
+                  companyId: existingRun.companyId,
+                  employeeId: emp.id,
+                  status: 'PENDING',
+                  OR: [
+                    { targetYear: { lt: existingRun.year } },
+                    { targetYear: existingRun.year, targetMonth: { lte: existingRun.month } },
+                  ],
+                },
+              })) || []
+
+              for (const adj of pendingAdjustments) {
+                const adjAmt = new Prisma.Decimal(adj.amount.toString())
+                if (adj.type === 'ADDITION') {
+                  adjustmentAdditions = adjustmentAdditions.add(adjAmt)
+                } else if (adj.type === 'DEDUCTION') {
+                  adjustmentDeductions = adjustmentDeductions.add(adjAmt)
+                }
+                adjustmentBreakdownItems.push({
+                  id: adj.id,
+                  type: adj.type,
+                  reason: adj.reason,
+                  amount: adjAmt.toString(),
+                })
+              }
+            }
+
+            const finalGross = draft.gross.add(adjustmentAdditions)
+            const finalDeductions = draft.deductions.add(adjustmentDeductions)
+            const finalNet = finalGross.sub(finalDeductions)
+
+            if (finalNet.isNegative()) {
+              negativeNetErrors.push({
+                employeeId: emp.id,
+                employeeCode: emp.employeeCode,
+                error: `Negative net salary for employee ${emp.employeeCode} after applying adjustments (Net: ₹${finalNet.toString()})`,
+              })
+              continue
+            }
+
+            let finalComponentBreakdown = draft.componentBreakdown
+            if (adjustmentBreakdownItems.length > 0) {
+              try {
+                const parsed = JSON.parse(draft.componentBreakdown)
+                parsed.adjustments = adjustmentBreakdownItems
+                finalComponentBreakdown = JSON.stringify(parsed)
+              } catch {
+                // Keep unchanged
+              }
+            }
+
+            await tx.payrollLine.upsert({
+              where: {
+                runId_employeeId: {
+                  runId: existingRun.id,
+                  employeeId: emp.id,
+                },
+              },
+              create: {
+                runId: existingRun.id,
+                employeeId: emp.id,
+                gross: finalGross,
+                deductions: finalDeductions,
+                statutory: draft.statutory,
+                tds: draft.tds,
+                net: finalNet,
+                daysPaid: draft.daysPaid,
+                lopDays: draft.lopDays,
+                componentBreakdown: finalComponentBreakdown,
+              },
+              update: {
+                gross: finalGross,
+                deductions: finalDeductions,
+                statutory: draft.statutory,
+                tds: draft.tds,
+                net: finalNet,
+                daysPaid: draft.daysPaid,
+                lopDays: draft.lopDays,
+                componentBreakdown: finalComponentBreakdown,
+              },
+            })
+
+            if (pendingAdjustments.length > 0 && (tx as any).payrollAdjustment?.updateMany) {
+              await (tx as any).payrollAdjustment.updateMany({
+                where: {
+                  id: { in: pendingAdjustments.map((a: any) => a.id) },
+                },
+                data: {
+                  status: 'APPLIED',
+                  appliedAt: new Date(),
+                  appliedRunId: existingRun.id,
+                },
+              })
+            }
+
+            runningGross = runningGross.add(finalGross)
+            runningDeductions = runningDeductions.add(finalDeductions)
+            runningStatutory = runningStatutory.add(draft.statutory)
+            runningNet = runningNet.add(finalNet)
+          }
+
+          if (negativeNetErrors.length > 0 && !body.confirmNegativeNet) {
+            throw new ApiError(400, 'Calculation errors: negative net pay detected', {
+              ok: false,
+              errors: negativeNetErrors,
+            })
+          }
+        }
+
         const run = await tx.payrollRun.update({
           where: { id: existingRun.id },
           data: {
             status: nextStatus,
+            totalGross: runningGross,
+            totalDeductions: runningDeductions,
+            totalStatutory: runningStatutory,
+            totalNet: runningNet,
             lockedAt: nextStatus === PAYROLL_STATUS.LOCKED ? new Date() : existingRun.lockedAt,
             processedAt: nextStatus === PAYROLL_STATUS.PROCESSED ? new Date() : existingRun.processedAt,
             paidAt: nextStatus === PAYROLL_STATUS.PAID ? new Date() : existingRun.paidAt,

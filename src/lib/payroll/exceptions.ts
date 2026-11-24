@@ -8,15 +8,26 @@ export interface AttendanceExceptionItem {
   type: 'MISSING_ATTENDANCE'
 }
 
+export interface EmployeeExceptionFilterInput {
+  id: string
+  joinedAt?: Date | string | null
+  exitDate?: Date | string | null
+  resignedAt?: Date | string | null
+}
+
 /**
- * Finds all working days up to min(today, lastDayOfMonth) in Asia/Kolkata where an
+ * Finds all working days in Asia/Kolkata where an
  * employee has NO attendance record and NO approved leave request.
+ * - Skips employees with joinedAt > periodEnd or (resignedAt/exitDate < periodStart).
+ * - For employees joining mid-month: evaluates only dates >= joinedAt.
+ * - For employees exiting mid-month: evaluates only dates <= exitDate.
  */
 export async function getUnresolvedAttendanceExceptions(
   companyId: string,
   month: number,
   year: number,
-  tx?: Prisma.TransactionClient | PrismaClient
+  tx?: Prisma.TransactionClient | PrismaClient,
+  customEmployees?: EmployeeExceptionFilterInput[]
 ): Promise<AttendanceExceptionItem[]> {
   const client = tx || db
   const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
@@ -28,20 +39,40 @@ export async function getUnresolvedAttendanceExceptions(
     return []
   }
 
-  // Active employees assigned to this company
-  const employees = await client.employee.findMany({
-    where: {
-      status: 'ACTIVE',
-      assignments: { some: { companyId } },
-    },
-    select: { id: true },
-  })
+  // Active employees assigned to this company (or custom test list)
+  const employees: EmployeeExceptionFilterInput[] =
+    customEmployees ||
+    (await client.employee.findMany({
+      where: {
+        status: 'ACTIVE',
+        assignments: { some: { companyId } },
+      },
+      select: { id: true, joinedAt: true },
+    }))
 
   if (employees.length === 0) {
     return []
   }
 
-  const employeeIds = employees.map((e) => e.id)
+  // Filter out employees who had not yet joined during this month or who already exited before this month
+  const activeMonthEmployees = employees.filter((e) => {
+    if (e.joinedAt) {
+      const join = new Date(e.joinedAt)
+      if (join > monthEnd) return false
+    }
+    const exitRaw = e.exitDate || e.resignedAt
+    if (exitRaw) {
+      const exit = new Date(exitRaw)
+      if (exit < monthStart) return false
+    }
+    return true
+  })
+
+  if (activeMonthEmployees.length === 0) {
+    return []
+  }
+
+  const employeeIds = activeMonthEmployees.map((e) => e.id)
 
   // Fetch all attendances in month
   const attendances = await client.attendance.findMany({
@@ -95,17 +126,30 @@ export async function getUnresolvedAttendanceExceptions(
 
   const exceptions: AttendanceExceptionItem[] = []
 
-  for (const empId of employeeIds) {
-    const empAtt = attendanceMap.get(empId)
-    const empLeave = leaveMap.get(empId)
+  for (const emp of activeMonthEmployees) {
+    const empAtt = attendanceMap.get(emp.id)
+    const empLeave = leaveMap.get(emp.id)
+
+    const joinKey = emp.joinedAt ? normalizeDateKey(emp.joinedAt, DEFAULT_TIMEZONE) : null
+    const exitRaw = emp.exitDate || emp.resignedAt
+    const exitKey = exitRaw ? normalizeDateKey(exitRaw, DEFAULT_TIMEZONE) : null
 
     for (const workingDate of expectedWorkingDates) {
+      // Mid-month joiner: evaluate only dates >= joinedAt
+      if (joinKey && workingDate < joinKey) {
+        continue
+      }
+      // Mid-month leaver: evaluate only dates <= exitDate
+      if (exitKey && workingDate > exitKey) {
+        continue
+      }
+
       const hasAttendance = empAtt?.has(workingDate) ?? false
       const hasLeave = empLeave?.has(workingDate) ?? false
 
       if (!hasAttendance && !hasLeave) {
         exceptions.push({
-          employeeId: empId,
+          employeeId: emp.id,
           date: workingDate,
           type: 'MISSING_ATTENDANCE',
         })
@@ -115,4 +159,6 @@ export async function getUnresolvedAttendanceExceptions(
 
   return exceptions
 }
+
+export const detectPayrollExceptions = getUnresolvedAttendanceExceptions
 
