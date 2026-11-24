@@ -142,15 +142,26 @@ export async function POST(req: Request) {
               ? new Date(punch.checkOut)
               : targetDate
 
-          await tx.latePunchQueue.create({
-            data: {
+          await tx.latePunchQueue.upsert({
+            where: {
+              employeeId_punchDate: {
+                employeeId: emp.id,
+                punchDate: targetDate,
+              },
+            },
+            create: {
               companyId: targetCompanyId,
               employeeId: emp.id,
+              punchDate: targetDate,
               punchTime,
               deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
               status: 'PENDING',
               targetMonth: lockInfo.month ?? targetDate.getUTCMonth() + 1,
               targetYear: lockInfo.year ?? targetDate.getUTCFullYear(),
+            },
+            update: {
+              punchTime,
+              deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
             },
           })
           return

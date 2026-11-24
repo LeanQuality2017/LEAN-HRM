@@ -850,9 +850,10 @@ model LatePunchQueue {
   id           String    @id @default(cuid())
   companyId    String
   employeeId   String
+  punchDate    DateTime  @default(now())
   punchTime    DateTime
   deviceId     String?
-  status       String    @default("PENDING") // PENDING | APPLIED | REJECTED
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED | APPLIED | DROPPED
   targetMonth  Int
   targetYear   Int
   resolvedAt   DateTime?
@@ -861,31 +862,36 @@ model LatePunchQueue {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  resolvedBy User?    @relation("LatePunchResolver", fields: [resolvedById], references: [id])
+  company    Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee   Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  resolvedBy User?              @relation("LatePunchResolver", fields: [resolvedById], references: [id])
+  adjustment PayrollAdjustment?
 
+  @@unique([employeeId, punchDate])
   @@index([companyId, status])
   @@index([employeeId, targetMonth, targetYear])
 }
 
 model PayrollAdjustment {
-  id           String    @id @default(cuid())
-  companyId    String
-  employeeId   String
-  amount       Decimal   @db.Decimal(12, 2)
-  type         String    // ADDITION | DEDUCTION
-  reason       String
-  status       String    @default("PENDING") // PENDING | APPLIED
-  targetMonth  Int
-  targetYear   Int
-  appliedRunId String?
-  createdAt    DateTime  @default(now())
-  appliedAt    DateTime?
+  id                String          @id @default(cuid())
+  companyId         String
+  employeeId        String
+  sourceLatePunchId String?         @unique
+  creditDays        Decimal?        @db.Decimal(4, 2)
+  amount            Decimal         @default(0) @db.Decimal(12, 2)
+  type              String          // ADDITION | DEDUCTION
+  reason            String
+  status            String          @default("PENDING") // PENDING | APPROVED | REJECTED | APPLIED | DROPPED
+  targetMonth       Int
+  targetYear        Int
+  appliedRunId      String?
+  createdAt         DateTime        @default(now())
+  appliedAt         DateTime?
 
-  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  appliedRun PayrollRun? @relation(fields: [appliedRunId], references: [id])
+  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee        Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  appliedRun      PayrollRun?     @relation(fields: [appliedRunId], references: [id])
+  sourceLatePunch LatePunchQueue? @relation(fields: [sourceLatePunchId], references: [id], onDelete: SetNull)
 
   @@index([companyId, employeeId, status])
 }

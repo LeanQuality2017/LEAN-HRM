@@ -584,7 +584,11 @@ export async function POST(req: Request) {
           })) || []
 
           for (const adj of pendingAdjustments) {
-            const adjAmt = new Prisma.Decimal(adj.amount.toString())
+            let adjAmt = new Prisma.Decimal(adj.amount.toString())
+            if (adj.creditDays && !new Prisma.Decimal(adj.creditDays.toString()).isZero()) {
+              const perDayRate = (emp.baseSalary ?? new Prisma.Decimal('0.00')).dividedBy(new Prisma.Decimal('30.00')).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+              adjAmt = perDayRate.mul(new Prisma.Decimal(adj.creditDays.toString())).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+            }
             if (adj.type === 'ADDITION') {
               adjustmentAdditions = adjustmentAdditions.add(adjAmt)
             } else if (adj.type === 'DEDUCTION') {
@@ -652,6 +656,13 @@ export async function POST(req: Request) {
               appliedRunId: payrollRun.id,
             },
           })
+          const lpIds = pendingAdjustments.map((a: any) => a.sourceLatePunchId).filter(Boolean)
+          if (lpIds.length > 0 && (tx as any).latePunchQueue?.updateMany) {
+            await (tx as any).latePunchQueue.updateMany({
+              where: { id: { in: lpIds } },
+              data: { status: 'APPLIED' },
+            })
+          }
         }
 
         // Upsert legacy Payroll record for backwards compatibility
@@ -1113,7 +1124,11 @@ export async function PATCH(req: Request) {
               })) || []
 
               for (const adj of pendingAdjustments) {
-                const adjAmt = new Prisma.Decimal(adj.amount.toString())
+                let adjAmt = new Prisma.Decimal(adj.amount.toString())
+                if (adj.creditDays && !new Prisma.Decimal(adj.creditDays.toString()).isZero()) {
+                  const perDayRate = (emp.baseSalary ?? new Prisma.Decimal('0.00')).dividedBy(new Prisma.Decimal('30.00')).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+                  adjAmt = perDayRate.mul(new Prisma.Decimal(adj.creditDays.toString())).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+                }
                 if (adj.type === 'ADDITION') {
                   adjustmentAdditions = adjustmentAdditions.add(adjAmt)
                 } else if (adj.type === 'DEDUCTION') {
@@ -1194,6 +1209,13 @@ export async function PATCH(req: Request) {
                   appliedRunId: existingRun.id,
                 },
               })
+              const lpIds = pendingAdjustments.map((a: any) => a.sourceLatePunchId).filter(Boolean)
+              if (lpIds.length > 0 && (tx as any).latePunchQueue?.updateMany) {
+                await (tx as any).latePunchQueue.updateMany({
+                  where: { id: { in: lpIds } },
+                  data: { status: 'APPLIED' },
+                })
+              }
             }
 
             runningGross = runningGross.add(finalGross)

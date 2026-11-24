@@ -59,6 +59,32 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         },
       })
 
+      // Restore linked late punches back to APPROVED
+      const adjustments = (await tx.payrollAdjustment.findMany({
+        where: { appliedRunId: run.id, sourceLatePunchId: { not: null } },
+        select: { sourceLatePunchId: true },
+      })) ?? []
+      const lpIds = adjustments
+        .map((a) => a.sourceLatePunchId)
+        .filter((id): id is string => Boolean(id))
+
+      if (lpIds.length > 0) {
+        await tx.latePunchQueue.updateMany({
+          where: { id: { in: lpIds } },
+          data: { status: 'APPROVED' },
+        })
+      }
+
+      // Release any PayrollAdjustment with appliedRunId = run.id back to PENDING
+      await tx.payrollAdjustment.updateMany({
+        where: { appliedRunId: run.id },
+        data: {
+          status: 'PENDING',
+          appliedRunId: null,
+          appliedAt: null,
+        },
+      })
+
       // Write audit log entry
       await logAudit(tx, auth.userId, 'PAYROLL_REVERT', 'PayrollRun', run.id, {
         fromStatus: run.status,

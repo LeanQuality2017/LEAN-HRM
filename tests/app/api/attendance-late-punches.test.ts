@@ -17,15 +17,15 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       create: vi.fn(),
       updateMany: vi.fn(),
     },
-    calendarOverride: { findMany: vi.fn().mockResolvedValue([]) },
-    holiday: { findMany: vi.fn().mockResolvedValue([]) },
+    calendarOverride: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) },
+    holiday: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
     company: { findFirst: vi.fn(), findUnique: vi.fn() },
     employee: { findMany: vi.fn(), findUnique: vi.fn() },
     payrollRun: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     payrollLine: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     companyPayRule: { findUnique: vi.fn(), create: vi.fn() },
-    attendance: { findMany: vi.fn().mockResolvedValue([]) },
-    leaveRequest: { findMany: vi.fn().mockResolvedValue([]) },
+    attendance: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) },
+    leaveRequest: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
     attendanceSummary: { upsert: vi.fn() },
     payroll: { upsert: vi.fn() },
     notification: { create: vi.fn() },
@@ -230,7 +230,7 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
     const req = new Request('http://localhost/api/attendance/late-punches/lp_1/resolve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'APPROVE' }),
+      body: JSON.stringify({ action: 'APPROVE', creditDays: 1 }),
     })
     const res = await POST(req, { params: Promise.resolve({ id: 'lp_1' }) })
     expect(res.status).toBe(200)
@@ -241,7 +241,7 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
       expect.objectContaining({
         where: { id: 'lp_1' },
         data: expect.objectContaining({
-          status: 'APPLIED',
+          status: 'APPROVED',
           resolvedById: 'hr_user',
         }),
       })
