@@ -51,13 +51,23 @@ export function toZonedParts(utcInstant: string, timeZone: string): ZonedParts {
 }
 
 /**
- * Returns the shift date key "YYYY-MM-DD" for a UTC instant in the target timeZone (D2).
+ * Returns the shift date key "YYYY-MM-DD" for a UTC instant in the target timeZone (defaults to Asia/Kolkata).
  */
-export function zonedDateKey(utcInstant: string, timeZone: string): string {
-  const { year, month, day } = toZonedParts(utcInstant, timeZone)
+export function zonedDateKey(utcInstant: string | Date, timeZone: string = 'Asia/Kolkata'): string {
+  const str = typeof utcInstant === 'string' ? utcInstant : utcInstant.toISOString()
+  const { year, month, day } = toZonedParts(str, timeZone)
   const mm = String(month).padStart(2, '0')
   const dd = String(day).padStart(2, '0')
   return `${year}-${mm}-${dd}`
+}
+
+/**
+ * Returns a UTC Midnight Date representing the start of the zoned day for DB storage/queries.
+ */
+export function startOfZonedDay(instant: string | Date, timeZone: string = 'Asia/Kolkata'): Date {
+  const dateKey = zonedDateKey(instant, timeZone)
+  const [y, m, d] = dateKey.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0))
 }
 
 /**

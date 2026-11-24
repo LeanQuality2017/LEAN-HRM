@@ -1,6 +1,8 @@
 import { Prisma, PrismaClient } from '@prisma/client'
 import { db } from '@/lib/db'
-import { zonedDateKey } from '@/lib/attendance/timezone'
+import { zonedDateKey, startOfZonedDay } from '@/lib/attendance/timezone'
+
+export { zonedDateKey, startOfZonedDay } from '@/lib/attendance/timezone'
 
 export type DayStatus = 'HOLIDAY' | 'WEEK_OFF' | 'WORKING_DAY'
 

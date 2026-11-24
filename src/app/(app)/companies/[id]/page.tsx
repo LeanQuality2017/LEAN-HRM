@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { fmtDate } from '@/lib/constants'
+import { startOfZonedDay } from '@/lib/attendance'
 import { CompanyActionButtons, AssignmentRowActions } from './drilldown-client'
 import {
   Building2,
@@ -75,8 +76,8 @@ export default async function CompanyDrillDownPage({
   const headcount = company.assignments.length
 
   const now = new Date()
-  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-  today.setHours(0, 0, 0, 0)
+  const tz = company.timezone || 'Asia/Kolkata'
+  const today = startOfZonedDay(now, tz)
   const tomorrow = new Date(today.getTime() + 86400000)
 
   const attendanceGroups = await db.attendance.groupBy({

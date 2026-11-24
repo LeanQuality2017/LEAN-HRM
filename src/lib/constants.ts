@@ -137,13 +137,15 @@ export const MANAGEMENT_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMI
 export const STAFF_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE]
 export const INSTITUTE_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN]
 
-export function fmtDate(d: string | Date): string {
-  return new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+import { zonedDateKey } from '@/lib/attendance/timezone'
+
+export function fmtDate(d: string | Date, timeZone: string = 'Asia/Kolkata'): string {
+  return new Date(d).toLocaleDateString('en-IN', { timeZone, day: '2-digit', month: 'short', year: 'numeric' })
 }
 
-export function fmtTime(d: string | Date | null | undefined): string {
+export function fmtTime(d: string | Date | null | undefined, timeZone: string = 'Asia/Kolkata'): string {
   if (!d) return '-'
-  return new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+  return new Date(d).toLocaleTimeString('en-IN', { timeZone, hour: '2-digit', minute: '2-digit', hour12: true })
 }
 
 export function fmtMoney(n: number | string | null | undefined): string {
@@ -153,8 +155,6 @@ export function fmtMoney(n: number | string | null | undefined): string {
   return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-export function todayISO(): string {
-  const d = new Date()
-  const tz = new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-  return tz.toISOString().slice(0, 10)
+export function todayISO(timeZone: string = 'Asia/Kolkata'): string {
+  return zonedDateKey(new Date(), timeZone)
 }

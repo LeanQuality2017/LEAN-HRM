@@ -4,7 +4,7 @@ import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScop
 import { HR_ROLES, ATTENDANCE_STATUSES, ATTENDANCE_SOURCES, ATTENDANCE_STATUS } from '@/lib/constants'
 import { validateBody, attendancePatchSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
-import { resolveAttendanceCompanyId, resolveShiftForDate, classifyDay, zonedDateKey, type ResolvedShift } from '@/lib/attendance'
+import { resolveAttendanceCompanyId, resolveShiftForDate, classifyDay, zonedDateKey, startOfZonedDay, type ResolvedShift } from '@/lib/attendance'
 import { getCompanyDayStatus } from '@/lib/calendar'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
@@ -15,8 +15,6 @@ export async function POST() {
     if (!auth.employeeId) throw new ApiError(400, 'Not an employee account')
 
     const now = new Date()
-    const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-    today.setHours(0, 0, 0, 0)
 
     // Resolve primary/earliest assignment for web check-in (employee self-punch)
     let companyId: string
@@ -26,6 +24,15 @@ export async function POST() {
       console.error('[attendance-scope]', err)
       throw new ApiError(400, 'No company assignment found')
     }
+
+    const company = (db as any).company?.findUnique
+      ? await db.company.findUnique({
+          where: { id: companyId },
+          select: { timezone: true },
+        })
+      : null
+    const tz = company?.timezone || 'Asia/Kolkata'
+    const today = startOfZonedDay(now, tz)
 
     await assertAttendanceNotLocked(companyId, today, db)
 

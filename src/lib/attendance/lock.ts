@@ -11,13 +11,22 @@ import { normalizeDateKey, DEFAULT_TIMEZONE } from '@/lib/calendar'
 export async function assertAttendanceNotLocked(
   companyId: string,
   date: Date | string,
-  tx?: Prisma.TransactionClient | PrismaClient
+  tx?: Prisma.TransactionClient | PrismaClient,
+  companyTimezone?: string
 ): Promise<void> {
   const client = (tx || db) as any
   if (!client.payrollRun?.findUnique) {
     return
   }
-  const dateKey = normalizeDateKey(date, DEFAULT_TIMEZONE)
+  let tz = companyTimezone
+  if (!tz && client.company?.findUnique) {
+    const comp = await client.company.findUnique({
+      where: { id: companyId },
+      select: { timezone: true },
+    })
+    tz = comp?.timezone
+  }
+  const dateKey = normalizeDateKey(date, tz || DEFAULT_TIMEZONE)
   const [y, m] = dateKey.split('-').map(Number)
 
   const payrollRun = await client.payrollRun.findUnique({
@@ -42,13 +51,22 @@ export async function assertAttendanceNotLocked(
 export async function isAttendanceLocked(
   companyId: string,
   date: Date | string,
-  tx?: Prisma.TransactionClient | PrismaClient
+  tx?: Prisma.TransactionClient | PrismaClient,
+  companyTimezone?: string
 ): Promise<{ locked: boolean; status?: string; month?: number; year?: number }> {
   const client = (tx || db) as any
   if (!client.payrollRun?.findUnique) {
     return { locked: false }
   }
-  const dateKey = normalizeDateKey(date, DEFAULT_TIMEZONE)
+  let tz = companyTimezone
+  if (!tz && client.company?.findUnique) {
+    const comp = await client.company.findUnique({
+      where: { id: companyId },
+      select: { timezone: true },
+    })
+    tz = comp?.timezone
+  }
+  const dateKey = normalizeDateKey(date, tz || DEFAULT_TIMEZONE)
   const [y, m] = dateKey.split('-').map(Number)
 
   const payrollRun = await client.payrollRun.findUnique({

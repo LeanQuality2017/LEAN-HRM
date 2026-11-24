@@ -4,7 +4,7 @@ import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScop
 import { STAFF_ROLES, MANAGEMENT_ROLES, PAYROLL_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, regularisationSubmitSchema } from '@/lib/validation'
-import { resolveAttendanceCompanyId } from '@/lib/attendance'
+import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 // GET /api/attendance/regularisation - list regularisation requests
@@ -114,8 +114,14 @@ export async function POST(req: Request) {
     // GUARD 1: OD-A1 (Date Window Enforcement)
     // -------------------------------------------------------------
     const now = new Date()
-    const todayStr = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0]
-    const today = new Date(`${todayStr}T00:00:00.000Z`)
+    const targetComp = (db as any).company?.findUnique
+      ? await db.company.findUnique({
+          where: { id: targetCompanyId },
+          select: { timezone: true },
+        })
+      : null
+    const tz = targetComp?.timezone || 'Asia/Kolkata'
+    const today = startOfZonedDay(now, tz)
 
     if (targetDate > today) {
       throw new ApiError(400, 'Cannot regularise attendance for future dates')
