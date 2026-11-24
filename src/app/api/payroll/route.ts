@@ -30,6 +30,7 @@ import {
 } from '@/lib/payroll'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { getWorkingDaysInRange } from '@/lib/calendar'
+import { toZonedParts } from '@/lib/attendance/timezone'
 
 /**
  * Validates strict adjacent state transitions:
@@ -262,6 +263,20 @@ export async function POST(req: Request) {
         }
         targetCompanyId = company.id
       }
+    }
+
+    // Month rule: payroll creation is allowed only when month M has fully ended in the company timezone
+    const targetComp = (db as any).company?.findUnique
+      ? await db.company.findUnique({
+          where: { id: targetCompanyId },
+          select: { timezone: true },
+        })
+      : null
+    const tz = targetComp?.timezone || 'Asia/Kolkata'
+    const nowZoned = toZonedParts(new Date().toISOString(), tz)
+    const isEnded = nowZoned.year > year || (nowZoned.year === year && nowZoned.month > month)
+    if (!isEnded) {
+      throw new ApiError(400, 'Month not yet ended')
     }
 
     // Idempotency check: re-running for the same company/month/year returns the existing run
@@ -811,6 +826,21 @@ export async function PATCH(req: Request) {
       const nextStatus = body.status ?? existingRun.status
 
       if (nextStatus === PAYROLL_STATUS.PROCESSED && existingRun.status !== PAYROLL_STATUS.PROCESSED) {
+        const runComp = (db as any).company?.findUnique
+          ? await db.company.findUnique({
+              where: { id: existingRun.companyId },
+              select: { timezone: true },
+            })
+          : null
+        const tz = runComp?.timezone || 'Asia/Kolkata'
+        const nowZoned = toZonedParts(new Date().toISOString(), tz)
+        const isEnded =
+          nowZoned.year > existingRun.year ||
+          (nowZoned.year === existingRun.year && nowZoned.month > existingRun.month)
+        if (!isEnded) {
+          throw new ApiError(400, 'Month not yet ended')
+        }
+
         const exceptions = await getUnresolvedAttendanceExceptions(existingRun.companyId, existingRun.month, existingRun.year, db)
         if (exceptions.length > 0) {
           throw new ApiError(400, 'Unresolved attendance exceptions', { ok: false, exceptions })

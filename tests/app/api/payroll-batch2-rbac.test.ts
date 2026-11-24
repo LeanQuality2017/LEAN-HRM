@@ -144,7 +144,7 @@ describe('2.1 Payroll RBAC & Separation of Duties', () => {
     mockDb.payrollRun.update.mockResolvedValue({
       id: 'run_new_1',
       companyId: 'comp_1',
-      month: 11,
+      month: 10,
       year: 2026,
       status: PAYROLL_STATUS.DRAFT,
       totalGross: new Prisma.Decimal('50000.00'),
@@ -158,7 +158,7 @@ describe('2.1 Payroll RBAC & Separation of Duties', () => {
     const req = new Request('http://localhost:3001/api/payroll', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ month: 11, year: 2026, companyId: 'comp_1' }),
+      body: JSON.stringify({ month: 10, year: 2026, companyId: 'comp_1' }),
     })
     const res = await POST(req)
     expect(res.status).toBe(200)

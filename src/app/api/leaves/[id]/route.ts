@@ -13,6 +13,7 @@ import {
   LeaveBalanceError,
 } from '@/lib/leave'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
+import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 // PATCH /api/leaves/:id - approve/reject/cancel (MANAGER of own reports, HR+)
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -86,6 +87,49 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
       if (updateRes.count === 0) {
         throw new ApiError(409, 'Already processed')
+      }
+
+      // Resolve company assignment: use leave type's company if employee assigned to it, else primary/earliest
+      let attendanceCompanyId: string
+      try {
+        attendanceCompanyId = await resolveAttendanceCompanyId(
+          leave.employeeId,
+          leave.leaveType?.companyId,
+          tx
+        )
+      } catch (err) {
+        console.error(
+          `[attendance-scope] Failed to resolve company for leave approval: leaveId=${id}, employeeId=${leave.employeeId}`,
+          err
+        )
+        if (err instanceof ApiError) throw err
+        throw new ApiError(400, err instanceof Error ? err.message : 'No company assignment found')
+      }
+
+      const leaveStart = new Date(leave.startDate)
+      const leaveEnd = new Date(leave.endDate)
+
+      // Lock coverage: verify dates are not inside a locked payroll month
+      if (
+        status === LEAVE_STATUS.APPROVED ||
+        ((status === LEAVE_STATUS.REJECTED || status === LEAVE_STATUS.CANCELLED) &&
+          expectedStatus === LEAVE_STATUS.APPROVED)
+      ) {
+        for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
+          const day = new Date(d)
+          day.setHours(0, 0, 0, 0)
+          try {
+            await assertAttendanceNotLocked(attendanceCompanyId, day, tx)
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 409) {
+              throw new ApiError(
+                409,
+                'Cannot process leave: attendance for this pay period is locked by a processed payroll run. Please ask Super Admin to revert the payroll run first.'
+              )
+            }
+            throw err
+          }
+        }
       }
 
       // 1. Balance management (only performed after atomic state transition succeeds)
@@ -185,31 +229,29 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             `
           }
         }
+
+        // C3: Remove the LEAVE attendance rows that leave created (only rows with status LEAVE and no punch data)
+        for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
+          const day = new Date(d)
+          day.setHours(0, 0, 0, 0)
+          await tx.attendance.deleteMany({
+            where: {
+              employeeId: leave.employeeId,
+              companyId: attendanceCompanyId,
+              date: day,
+              status: ATTENDANCE_STATUS.LEAVE,
+              checkIn: null,
+              checkOut: null,
+            },
+          })
+        }
       }
 
       const rec = await tx.leaveRequest.findUnique({ where: { id } })
 
       // On approval, mark attendance as LEAVE for the date range
       if (status === LEAVE_STATUS.APPROVED) {
-        // Resolve company assignment: use leave type's company if employee assigned to it, else primary/earliest
-        let attendanceCompanyId: string
-        try {
-          attendanceCompanyId = await resolveAttendanceCompanyId(
-            leave.employeeId,
-            leave.leaveType?.companyId,
-            tx
-          )
-        } catch (err) {
-          console.error(
-            `[attendance-scope] Failed to resolve company for leave approval: leaveId=${id}, employeeId=${leave.employeeId}`,
-            err
-          )
-          if (err instanceof ApiError) throw err
-          throw new ApiError(400, err instanceof Error ? err.message : 'No company assignment found')
-        }
-
-        const start = new Date(leave.startDate), end = new Date(leave.endDate)
-        for (let d = new Date(start); d <= end; d = new Date(d.getTime() + 86400000)) {
+        for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
           const day = new Date(d)
           day.setHours(0, 0, 0, 0)
           const existing = await tx.attendance.findUnique({

@@ -1,8 +1,9 @@
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
-import { HR_ROLES, STAFF_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
+import { HR_ROLES, STAFF_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, holidayUpdateSchema } from '@/lib/validation'
+import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 // GET /api/holidays/[id] - get holiday details
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -31,7 +32,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 // PATCH /api/holidays/[id] - update holiday
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const auth = await requireAuth(HR_ROLES)
+    const auth = await requireAuth([ROLES.SUPER_ADMIN])
     const { id } = await params
     if (!id) throw new ApiError(400, 'id required')
 
@@ -43,12 +44,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(existing.companyId, scopedIds)
 
+    // Lock coverage: cannot edit holiday inside a locked month
+    await assertAttendanceNotLocked(existing.companyId, existing.date, db)
+
     const body = validateBody(holidayUpdateSchema, await req.json())
 
     let newDate: Date | undefined
     if (body.date) {
       const dateKey = body.date.split('T')[0]
       newDate = new Date(`${dateKey}T00:00:00.000Z`)
+
+      await assertAttendanceNotLocked(existing.companyId, newDate, db)
 
       const conflict = await db.holiday.findUnique({
         where: {
@@ -85,10 +91,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   })
 }
 
-// DELETE /api/holidays/[id] - delete holiday
+// DELETE /api/holidays/[id] - delete holiday (SUPER_ADMIN only)
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const auth = await requireAuth(HR_ROLES)
+    const auth = await requireAuth([ROLES.SUPER_ADMIN])
     const { id } = await params
     if (!id) throw new ApiError(400, 'id required')
 
@@ -99,6 +105,9 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(existing.companyId, scopedIds)
+
+    // Lock coverage: cannot delete holiday inside a locked month
+    await assertAttendanceNotLocked(existing.companyId, existing.date, db)
 
     await db.$transaction(async (tx) => {
       await tx.holiday.delete({ where: { id } })

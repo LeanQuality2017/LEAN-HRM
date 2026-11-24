@@ -122,7 +122,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
     mockDb.payrollRun.create.mockResolvedValue({
       id: 'run_new_001',
       companyId: 'comp_alpha',
-      month: 11,
+      month: 10,
       year: 2026,
       status: PAYROLL_STATUS.DRAFT,
       runById: 'hr_user_id',
@@ -131,7 +131,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
     mockDb.payrollRun.update.mockImplementation(async ({ data }: any) => ({
       id: 'run_new_001',
       companyId: 'comp_alpha',
-      month: 11,
+      month: 10,
       year: 2026,
       status: PAYROLL_STATUS.DRAFT,
       ...data,
@@ -200,7 +200,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         companyId: 'comp_alpha',
-        month: 11,
+        month: 10,
         year: 2026,
       }),
     })
@@ -252,7 +252,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         companyId: 'comp_alpha',
-        month: 11,
+        month: 10,
         year: 2026,
       }),
     })
@@ -298,7 +298,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         companyId: 'comp_alpha',
-        month: 11,
+        month: 10,
         year: 2026,
       }),
     })

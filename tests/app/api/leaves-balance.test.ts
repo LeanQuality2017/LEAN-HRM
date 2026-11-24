@@ -41,6 +41,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       findUnique: vi.fn(),
       update: vi.fn(),
       create: vi.fn(),
+      deleteMany: vi.fn(),
     },
     employeeCompanyAssignment: {
       findFirst: vi.fn(),

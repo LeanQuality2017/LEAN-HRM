@@ -70,11 +70,11 @@ describe('2.3 Payroll LOP & Missing-Day Exceptions (Spec 4.d)', () => {
   it('hard blocks transition to PROCESSED with 400 when an employee has a missing attendance day', async () => {
     const { PATCH } = await import('@/app/api/payroll/route')
 
-    // Run in LOCKED status for Nov 2026
+    // Run in LOCKED status for Oct 2026
     mockDb.payrollRun.findUnique.mockResolvedValue({
       id: 'run_lock_1',
       companyId: 'comp_1',
-      month: 11,
+      month: 10,
       year: 2026,
       status: PAYROLL_STATUS.LOCKED,
       totalGross: new Prisma.Decimal('50000.00'),
@@ -87,9 +87,9 @@ describe('2.3 Payroll LOP & Missing-Day Exceptions (Spec 4.d)', () => {
     // 1 active employee
     mockDb.employee.findMany.mockResolvedValue([{ id: 'emp_1' }])
 
-    // Attendance only covers up to 2026-11-20, but working days continue past that without record or leave
+    // Attendance only covers up to 2026-10-02, but working days continue past that without record or leave
     mockDb.attendance.findMany.mockResolvedValue([
-      { employeeId: 'emp_1', date: new Date('2026-11-02T00:00:00.000Z'), status: 'PRESENT' },
+      { employeeId: 'emp_1', date: new Date('2026-10-02T00:00:00.000Z'), status: 'PRESENT' },
     ])
     mockDb.leaveRequest.findMany.mockResolvedValue([])
 
@@ -165,7 +165,7 @@ describe('2.3 Payroll LOP & Missing-Day Exceptions (Spec 4.d)', () => {
     const existingRun = {
       id: 'run_lock_clean',
       companyId: 'comp_1',
-      month: 11,
+      month: 10,
       year: 2026,
       status: PAYROLL_STATUS.LOCKED,
       totalGross: new Prisma.Decimal('50000.00'),
@@ -177,22 +177,18 @@ describe('2.3 Payroll LOP & Missing-Day Exceptions (Spec 4.d)', () => {
     mockDb.payrollRun.findUnique.mockResolvedValue(existingRun)
     mockDb.employee.findMany.mockResolvedValue([{ id: 'emp_1' }])
 
-    // Generate attendances for every working date in November up to today
-    // Let's mock attendance.findMany to return records covering all dates
-    const NovWorkingDates = [
-      '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07',
-      '2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14',
-      '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21',
-      '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28',
-      '2026-11-30',
-    ]
+    // Generate attendances for every working date in October
+    const octDates: string[] = []
+    for (let d = 1; d <= 31; d++) {
+      octDates.push(`2026-10-${String(d).padStart(2, '0')}`)
+    }
 
     mockDb.attendance.findMany.mockResolvedValue(
-      NovWorkingDates.map((d) => ({
+      octDates.map((d) => ({
         employeeId: 'emp_1',
         date: new Date(`${d}T00:00:00.000Z`),
-        status: d === '2026-11-03' ? 'ABSENT' : 'PRESENT', // 1 day LOP
-        isLop: d === '2026-11-03',
+        status: d === '2026-10-05' ? 'ABSENT' : 'PRESENT', // 1 day LOP
+        isLop: d === '2026-10-05',
       }))
     )
     mockDb.leaveRequest.findMany.mockResolvedValue([])

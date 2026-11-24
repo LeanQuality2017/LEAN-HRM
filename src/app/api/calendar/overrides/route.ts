@@ -1,9 +1,11 @@
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
-import { ROLES, STAFF_ROLES } from '@/lib/constants'
+import { ROLES, STAFF_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { normalizeDateKey, dateKeyToUtcDate } from '@/lib/calendar'
+import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { logAudit } from '@/lib/audit'
 
 const calendarOverrideSchema = z.object({
   companyId: z.string().min(1, 'companyId is required'),
@@ -47,6 +49,17 @@ export async function POST(req: Request) {
     const dateKey = normalizeDateKey(body.date, company.timezone || 'Asia/Kolkata')
     const normalizedDate = dateKeyToUtcDate(dateKey)
 
+    await assertAttendanceNotLocked(body.companyId, normalizedDate, db, company.timezone || 'Asia/Kolkata')
+
+    const existing = await db.calendarOverride.findUnique({
+      where: {
+        companyId_date: {
+          companyId: body.companyId,
+          date: normalizedDate,
+        },
+      },
+    })
+
     const override = await db.calendarOverride.upsert({
       where: {
         companyId_date: {
@@ -66,7 +79,79 @@ export async function POST(req: Request) {
       },
     })
 
+    await logAudit(
+      db,
+      auth.userId,
+      existing ? AUDIT_ACTIONS.CALENDAR_OVERRIDE_UPDATE : AUDIT_ACTIONS.CALENDAR_OVERRIDE_CREATE,
+      'CalendarOverride',
+      override.id,
+      {
+        companyId: body.companyId,
+        date: dateKey,
+        oldValues: existing ? { type: existing.type, description: existing.description } : null,
+        newValues: { type: override.type, description: override.description },
+      }
+    )
+
     return Response.json({ ok: true, data: override }, { status: 201 })
+  })
+}
+
+// DELETE /api/calendar/overrides?companyId=...&date=... or ?id=... (SUPER_ADMIN only)
+export async function DELETE(req: Request) {
+  return handle(async () => {
+    const auth = await requireAuth([ROLES.SUPER_ADMIN])
+    const url = new URL(req.url)
+    const id = url.searchParams.get('id')
+    const companyId = url.searchParams.get('companyId')
+    const dateStr = url.searchParams.get('date')
+
+    let override: any = null
+    if (id) {
+      override = await db.calendarOverride.findUnique({ where: { id } })
+    } else if (companyId && dateStr) {
+      const company = await db.company.findUnique({ where: { id: companyId } })
+      if (!company) {
+        throw new ApiError(404, 'Company not found')
+      }
+      const dateKey = normalizeDateKey(dateStr, company.timezone || 'Asia/Kolkata')
+      const normalizedDate = dateKeyToUtcDate(dateKey)
+      override = await db.calendarOverride.findUnique({
+        where: {
+          companyId_date: {
+            companyId,
+            date: normalizedDate,
+          },
+        },
+      })
+    } else {
+      throw new ApiError(400, 'id or (companyId and date) query parameter is required')
+    }
+
+    if (!override) {
+      throw new ApiError(404, 'Calendar override not found')
+    }
+
+    await assertAttendanceNotLocked(override.companyId, override.date, db)
+
+    await db.calendarOverride.delete({
+      where: { id: override.id },
+    })
+
+    await logAudit(
+      db,
+      auth.userId,
+      AUDIT_ACTIONS.CALENDAR_OVERRIDE_DELETE,
+      'CalendarOverride',
+      override.id,
+      {
+        companyId: override.companyId,
+        date: override.date,
+        oldValues: { type: override.type, description: override.description },
+      }
+    )
+
+    return Response.json({ ok: true, data: { deleted: true } })
   })
 }
 

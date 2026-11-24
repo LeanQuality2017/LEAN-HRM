@@ -309,7 +309,7 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
         type: 'ADDITION',
         reason: 'Late punch credit',
         status: 'PENDING',
-        targetMonth: 11,
+        targetMonth: 10,
         targetYear: 2026,
       },
     ])
@@ -318,7 +318,7 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
     const req = new Request('http://localhost/api/payroll', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ companyId: 'comp_1', month: 11, year: 2026 }),
+      body: JSON.stringify({ companyId: 'comp_1', month: 10, year: 2026 }),
     })
 
     const res = await POST(req)

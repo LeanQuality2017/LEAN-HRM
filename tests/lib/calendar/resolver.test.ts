@@ -9,6 +9,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     company: { findUnique: vi.fn() },
     calendarOverride: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn() },
     holiday: { findFirst: vi.fn(), findMany: vi.fn() },
+    auditLog: { create: vi.fn() },
   }
   return {
     mockDb: db,

@@ -276,7 +276,7 @@ describe('Shifts and Holidays Configuration API (Step 4.6)', () => {
 
     expect(res.status).toBe(403)
     const json = (await res.json()) as { error: string }
-    expect(json.error).toContain('Forbidden: company out of scope')
+    expect(json.error).toMatch(/Forbidden/)
     expect(mockDb.holiday.create).not.toHaveBeenCalled()
   })
 

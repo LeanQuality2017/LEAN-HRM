@@ -1,9 +1,10 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
-import { HR_ROLES, STAFF_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
+import { HR_ROLES, STAFF_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, holidayCreateSchema } from '@/lib/validation'
+import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 // GET /api/holidays - list holidays (scoped, filtered by companyId and/or year)
 export async function GET(req: Request) {
@@ -47,7 +48,7 @@ export async function GET(req: Request) {
 // POST /api/holidays - create holiday
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth(HR_ROLES)
+    const auth = await requireAuth([ROLES.SUPER_ADMIN])
     const body = validateBody(holidayCreateSchema, await req.json())
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(body.companyId, scopedIds)
@@ -59,6 +60,8 @@ export async function POST(req: Request) {
 
     const dateKey = body.date.split('T')[0]
     const holidayDate = new Date(`${dateKey}T00:00:00.000Z`)
+
+    await assertAttendanceNotLocked(body.companyId, holidayDate, db)
 
     const exists = await db.holiday.findUnique({
       where: {
