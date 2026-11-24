@@ -9,7 +9,7 @@ import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/cale
 const exceptionResolveSchema = z.object({
   employeeId: z.string().min(1, 'employeeId is required'),
   date: z.string().min(1, 'date is required'),
-  action: z.enum(['MARK_LOP', 'REGULARIZE']),
+  action: z.enum(['MARK_LOP', 'REGULARIZE', 'REGULARIZE_HALF_DAY']),
   reason: z.string().optional(),
 })
 
@@ -62,8 +62,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const normalizedDate = dateKeyToUtcDate(dateKey)
 
     const isLop = body.action === 'MARK_LOP'
-    const status = isLop ? 'ABSENT' : 'PRESENT'
-    const notes = body.reason || (isLop ? 'Marked LOP via payroll exception' : 'Regularized via payroll exception')
+    const status = body.action === 'MARK_LOP' ? 'ABSENT' : body.action === 'REGULARIZE_HALF_DAY' ? 'HALF_DAY' : 'PRESENT'
+    const notes = body.reason || (body.action === 'MARK_LOP' ? 'Marked LOP via payroll exception' : body.action === 'REGULARIZE_HALF_DAY' ? 'Regularized half day via payroll exception' : 'Regularized via payroll exception')
 
     const attendance = await db.attendance.upsert({
       where: {

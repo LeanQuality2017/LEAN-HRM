@@ -7,6 +7,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { GeneratePayrollButton, PayrollRowActions } from './actions'
+import { PayrollRunsSection, type PayrollRunData } from './payroll-runs-section'
+import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { fmtMoney, HR_ROLES } from '@/lib/constants'
 import { Download, Wallet, AlertTriangle } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
@@ -95,6 +97,57 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     netPay: Number(p.netPay),
   }))
 
+  const rawRuns = isPayrollAdmin
+    ? await db.payrollRun.findMany({
+        where: isSuperAdmin
+          ? {}
+          : administeredCompanyIds && administeredCompanyIds.length > 0
+            ? { companyId: { in: administeredCompanyIds } }
+            : { id: '__none__' },
+        orderBy: [{ year: 'desc' }, { month: 'desc' }],
+        include: { company: { select: { name: true } } },
+        take: 5,
+      })
+    : []
+
+  const runsData: PayrollRunData[] = await Promise.all(
+    rawRuns.map(async (r) => {
+      let exceptions: PayrollRunData['exceptions'] = []
+      if (r.status === 'DRAFT') {
+        try {
+          const rawExceptions = await getUnresolvedAttendanceExceptions(r.companyId, r.month, r.year, db)
+          if (rawExceptions.length > 0) {
+            const empIds = Array.from(new Set(rawExceptions.map((e) => e.employeeId)))
+            const emps = await db.employee.findMany({
+              where: { id: { in: empIds } },
+              select: { id: true, employeeCode: true, user: { select: { name: true } } },
+            })
+            const empMap = new Map(emps.map((e) => [e.id, { code: e.employeeCode, name: e.user.name }]))
+            exceptions = rawExceptions.map((e) => ({
+              ...e,
+              employeeCode: empMap.get(e.employeeId)?.code,
+              employeeName: empMap.get(e.employeeId)?.name,
+            }))
+          }
+        } catch {
+          exceptions = []
+        }
+      }
+      return {
+        id: r.id,
+        companyId: r.companyId,
+        companyName: r.company.name,
+        month: r.month,
+        year: r.year,
+        status: r.status,
+        totalNet: Number(r.totalNet),
+        totalGross: Number(r.totalGross),
+        totalDeductions: Number(r.totalDeductions),
+        exceptions,
+      }
+    })
+  )
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -128,6 +181,14 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
             <Link href="/attendance?tab=late-punches">Review Late Punches</Link>
           </Button>
         </div>
+      )}
+
+      {isPayrollAdmin && runsData.length > 0 && (
+        <PayrollRunsSection
+          runs={runsData}
+          isSuperAdmin={isSuperAdmin}
+          isCompanyAdmin={isCompanyAdmin}
+        />
       )}
 
       <Card>

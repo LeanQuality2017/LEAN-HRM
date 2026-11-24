@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { fmtDate } from '@/lib/constants'
 import { startOfZonedDay } from '@/lib/attendance'
 import { CompanyActionButtons, AssignmentRowActions } from './drilldown-client'
+import { CalendarOverridesSection } from './calendar-overrides-section'
 import {
   Building2,
   Users,
@@ -126,6 +127,12 @@ export default async function CompanyDrillDownPage({
         },
       })
     : []
+
+  // Calendar overrides for company
+  const calendarOverrides = await db.calendarOverride.findMany({
+    where: { companyId: id },
+    orderBy: { date: 'asc' },
+  })
 
   // Available employees for assignment modal (POOL_POLICY = b1)
   let candidateEmployees: { id: string; employeeCode: string; designation: string; user: { name: string } }[] = []
@@ -304,6 +311,9 @@ export default async function CompanyDrillDownPage({
               Students ({students.length})
             </TabsTrigger>
           )}
+          <TabsTrigger value="calendar-overrides" className="text-xs">
+            Calendar Overrides ({calendarOverrides.length})
+          </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Employees Table */}
@@ -493,6 +503,21 @@ export default async function CompanyDrillDownPage({
             </Card>
           </TabsContent>
         )}
+
+        <TabsContent value="calendar-overrides" className="mt-3">
+          <CalendarOverridesSection
+            companyId={company.id}
+            initialOverrides={calendarOverrides.map((o) => ({
+              id: o.id,
+              companyId: o.companyId,
+              date: o.date.toISOString(),
+              type: o.type,
+              description: o.description,
+              createdAt: o.createdAt.toISOString(),
+            }))}
+            isSuperAdmin={isSuperAdmin}
+          />
+        </TabsContent>
       </Tabs>
     </div>
   )
