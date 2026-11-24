@@ -73,32 +73,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
       // Conditional update guard: Prevents race conditions by ensuring the record is still in expected status
       const expectedStatus = status === LEAVE_STATUS.APPROVED ? LEAVE_STATUS.PENDING : leave.status
-      let rec: any = null
 
-      if (typeof tx.leaveRequest.updateMany === 'function') {
-        const updateRes = await tx.leaveRequest.updateMany({
-          where: { id, status: expectedStatus },
-          data: {
-            status,
-            reviewComment: body.comment ?? null,
-            reviewedById: auth.userId,
-            reviewedAt: new Date(),
-          },
-        })
+      const updateRes = await tx.leaveRequest.updateMany({
+        where: { id, status: expectedStatus },
+        data: {
+          status,
+          reviewComment: body.comment ?? null,
+          reviewedById: auth.userId,
+          reviewedAt: new Date(),
+        },
+      })
 
-        if (updateRes.count === 0) {
-          throw new ApiError(409, 'Already processed')
-        }
-      } else {
-        rec = await tx.leaveRequest.update({
-          where: { id },
-          data: {
-            status,
-            reviewComment: body.comment ?? null,
-            reviewedById: auth.userId,
-            reviewedAt: new Date(),
-          },
-        })
+      if (updateRes.count === 0) {
+        throw new ApiError(409, 'Already processed')
       }
 
       // 1. Balance management (only performed after atomic state transition succeeds)
@@ -152,10 +139,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
           const incDays = new Prisma.Decimal(leave.days.toString())
           if (leaveBalance) {
-            await tx.leaveBalance.update({
-              where: { id: leaveBalance.id },
-              data: { used: leaveBalance.used.add(incDays) },
-            })
+            const minRequiredRemaining = incDays.add(otherPendingDays)
+            const updatedCount = await tx.$executeRaw`
+              UPDATE "LeaveBalance"
+              SET "used" = "used" + ${incDays}
+              WHERE "id" = ${leaveBalance.id}
+                AND ("credited" + "carriedForward" - "lapsed") - "used" >= ${minRequiredRemaining}
+            `
+            if (updatedCount === 0) {
+              throw new ApiError(400, 'Insufficient leave balance')
+            }
           } else {
             await tx.leaveBalance.create({
               data: {
@@ -172,7 +165,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         (status === LEAVE_STATUS.REJECTED || status === LEAVE_STATUS.CANCELLED) &&
         expectedStatus === LEAVE_STATUS.APPROVED
       ) {
-        // Decrement used when previously approved request is rejected or cancelled, floored at 0
+        // Decrement used when previously approved request is rejected or cancelled, floored at 0 via atomic SQL GREATEST
         if (!isUnpaid) {
           const leaveBalance = await tx.leaveBalance.findUnique({
             where: {
@@ -185,27 +178,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           })
           if (leaveBalance) {
             const decDays = new Prisma.Decimal(leave.days.toString())
-            const nextUsed = Prisma.Decimal.max(new Prisma.Decimal('0.00'), leaveBalance.used.sub(decDays))
-            await tx.leaveBalance.update({
-              where: { id: leaveBalance.id },
-              data: { used: nextUsed },
-            })
+            await tx.$executeRaw`
+              UPDATE "LeaveBalance"
+              SET "used" = GREATEST("used" - ${decDays}, 0)
+              WHERE "id" = ${leaveBalance.id}
+            `
           }
         }
       }
 
-      if (!rec) {
-        rec =
-          (typeof tx.leaveRequest.findUnique === 'function'
-            ? await tx.leaveRequest.findUnique({ where: { id } })
-            : null) || {
-            ...leave,
-            status,
-            reviewComment: body.comment ?? null,
-            reviewedById: auth.userId,
-            reviewedAt: new Date(),
-          }
-      }
+      const rec = await tx.leaveRequest.findUnique({ where: { id } })
 
       // On approval, mark attendance as LEAVE for the date range
       if (status === LEAVE_STATUS.APPROVED) {

@@ -10,6 +10,14 @@ describe('FIX 1.4: CSV Formula Injection Sanitization (formatCsvCell)', () => {
     expect(formatCsvCell('\t=1+1')).toBe("'\t=1+1")
   })
 
+  it('prefixes "\\tabc" (raw string starting with tab) with a single quote', () => {
+    expect(formatCsvCell('\tabc')).toBe("'\tabc")
+  })
+
+  it('prefixes "\\r=1" (raw string starting with carriage return) with a single quote', () => {
+    expect(formatCsvCell('\r=1')).toBe('"\'\r=1"')
+  })
+
   it('prefixes "@SUM(1)" with a single quote', () => {
     expect(formatCsvCell('@SUM(1)')).toBe("'@SUM(1)")
   })
@@ -33,4 +41,3 @@ describe('FIX 1.4: CSV Formula Injection Sanitization (formatCsvCell)', () => {
     expect(formatCsvCell(' "=1+1')).toBe('"\' ""=1+1"')
   })
 })
-

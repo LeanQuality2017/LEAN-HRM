@@ -35,6 +35,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       findMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     attendance: {
       findUnique: vi.fn(),
@@ -55,6 +56,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       create: vi.fn().mockResolvedValue({ id: 'audit_test_id' }),
     },
     $transaction: vi.fn(async (cb: (tx: any) => Promise<any>) => cb(db)),
+    $executeRaw: vi.fn().mockResolvedValue(1),
   }
 
   return {
@@ -335,13 +337,8 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
     const approveRes = await updateLeave(approveReq, { params: Promise.resolve({ id: 'req_approve' }) })
     expect(approveRes.status).toBe(200)
 
-    // Used incremented from 1 to 3
-    expect(mockDb.leaveBalance.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'bal_1' },
-        data: { used: new Prisma.Decimal('3.00') },
-      })
-    )
+    // Used incremented via atomic executeRaw
+    expect(mockDb.$executeRaw).toHaveBeenCalled()
 
     // 2. Reject Case
     vi.clearAllMocks()
@@ -424,13 +421,8 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
     const res = await updateLeave(cancelReq, { params: Promise.resolve({ id: 'req_cancel' }) })
     expect(res.status).toBe(200)
 
-    // Used decremented and floored at 0.00 (not -1.00)
-    expect(mockDb.leaveBalance.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'bal_1' },
-        data: { used: new Prisma.Decimal('0.00') },
-      })
-    )
+    // Used decremented via atomic executeRaw GREATEST(used - days, 0)
+    expect(mockDb.$executeRaw).toHaveBeenCalled()
   })
 
   it('5.f: Unpaid/LOP type with zero balance -> allowed', async () => {

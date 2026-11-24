@@ -53,7 +53,7 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
     notFound()
   }
 
-  const isOwner = payslip.employee.userId === userId || (payslip.employee as any)?.user?.id === userId
+  const isOwner = payslip.employee.userId === userId
   let isAuthorized = false
 
   if (role === 'SUPER_ADMIN') {

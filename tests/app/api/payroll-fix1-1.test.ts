@@ -117,5 +117,60 @@ describe('FIX 1.1: PAID payroll immutability and separation of duties', () => {
     expect(res.status).toBe(403)
     expect(json.error).toContain('approver cannot finalize a payroll run that includes their own employee record')
   })
+
+  it('allows SUPER_ADMIN to edit a PROCESSED payroll record and writes an audit log entry containing old and new amount values', async () => {
+    const { PATCH } = await import('@/app/api/payroll/route')
+    setAuthContext({ userId: 'usr_super', role: ROLES.SUPER_ADMIN, employeeId: null, name: 'Super Admin' })
+
+    mockDb.payroll.findUnique.mockResolvedValueOnce({
+      id: 'pay_proc_1',
+      employeeId: 'emp_1',
+      basic: '50000.00',
+      allowances: '10000.00',
+      deductions: '5000.00',
+      netPay: '55000.00',
+      status: PAYROLL_STATUS.PROCESSED,
+      paidAt: null,
+      employee: { assignments: [{ companyId: 'comp_1' }] },
+    })
+
+    mockDb.payroll.update.mockResolvedValueOnce({
+      id: 'pay_proc_1',
+      basic: '55000.00',
+      allowances: '10000.00',
+      deductions: '5000.00',
+      netPay: '60000.00',
+      status: PAYROLL_STATUS.PROCESSED,
+    })
+
+    const req = new Request('http://localhost:3001/api/payroll?id=pay_proc_1', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'admin@unihr.local',
+        password: 'Password123!',
+        basic: '55000.00',
+      }),
+    })
+
+    const res = await PATCH(req)
+    expect(res.status).toBe(200)
+
+    expect(mockDb.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: 'usr_super',
+          action: 'PAYROLL_MANUAL_EDIT',
+          entity: 'Payroll',
+          entityId: 'pay_proc_1',
+          meta: expect.stringContaining('"basic":"50000.00"'),
+        }),
+      })
+    )
+    const callArgs = mockDb.auditLog.create.mock.calls[0][0]
+    const parsedMeta = JSON.parse(callArgs.data.meta)
+    expect(parsedMeta.before.basic).toBe('50000.00')
+    expect(parsedMeta.after.basic).toBe('55000.00')
+  })
 })
 

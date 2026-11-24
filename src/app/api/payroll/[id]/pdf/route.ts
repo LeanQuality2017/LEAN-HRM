@@ -25,7 +25,7 @@ export async function GET(
     }
 
     // Authorization check
-    const isOwner = record.employee?.userId === auth.userId || (record.employee as any)?.user?.id === auth.userId
+    const isOwner = record.employee?.userId === auth.userId
     const isSuperAdmin = auth.role === ROLES.SUPER_ADMIN
     const isHrOrAdmin = HR_ROLES.includes(auth.role)
 

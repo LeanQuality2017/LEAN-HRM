@@ -454,7 +454,7 @@ export function formatCsvCell(val: unknown): string {
   if (!isPureNumber) {
     // FORMULA INJECTION GUARD: check against str.trimStart(), and treat leading quotes/whitespace followed by =, +, -, @, \t, \r as dangerous
     const trimmed = str.trimStart()
-    if (/^[=+\-@\t\r]/.test(trimmed) || /^[\s"']+[=+\-@]/.test(str)) {
+    if (/^[=+\-@\t\r]/.test(str) || /^[=+\-@\t\r]/.test(trimmed) || /^[\s"']+[=+\-@]/.test(str)) {
       str = `'${str}`
     }
   }

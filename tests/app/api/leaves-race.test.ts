@@ -26,6 +26,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_id' }) },
     employeeCompanyAssignment: { findMany: vi.fn() },
     $transaction: vi.fn(async (cb: any) => cb(db)),
+    $executeRaw: vi.fn().mockResolvedValue(1),
   }
   return {
     mockDb: db,
@@ -124,7 +125,7 @@ describe('FIX 1.2: Leave double-approval race condition', () => {
     const errors = [json1.error, json2.error].filter(Boolean)
     expect(errors).toContain('Already processed')
 
-    // Leave balance must only have been updated ONCE
-    expect(mockDb.leaveBalance.update).toHaveBeenCalledTimes(1)
+    // Leave balance must only have been updated ONCE via atomic executeRaw
+    expect(mockDb.$executeRaw).toHaveBeenCalledTimes(1)
   })
 })
