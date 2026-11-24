@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic'
 
-import { redirect } from 'next/navigation'
+import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import { requirePageAuth } from '@/lib/page-auth'
 import { isPayrollEnabled } from '@/lib/feature-gates'
@@ -50,10 +50,10 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
   const payslip = await loadPayslipRecord(id)
 
   if (!payslip) {
-    redirect('/payroll')
+    notFound()
   }
 
-  const isOwner = payslip.employee.userId === userId
+  const isOwner = payslip.employee.userId === userId || (payslip.employee as any)?.user?.id === userId
   let isAuthorized = false
 
   if (role === 'SUPER_ADMIN') {
@@ -63,12 +63,19 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
     if (administeredCompanyIds && empCompanyIds.some((cid: string) => administeredCompanyIds.includes(cid))) {
       isAuthorized = true
     }
-  } else if (isOwner && role !== 'MANAGER') {
+  } else if (isOwner) {
     isAuthorized = true
   }
 
   if (!isAuthorized) {
     redirect('/payroll')
+  }
+
+  // For non-HR/Admin users, only PROCESSED or PAID payslips are visible (return 404 for DRAFT)
+  if (role !== 'SUPER_ADMIN' && !HR_ROLES.includes(role)) {
+    if (payslip.status !== 'PROCESSED' && payslip.status !== 'PAID') {
+      notFound()
+    }
   }
 
   const basic = Number(payslip.basic)

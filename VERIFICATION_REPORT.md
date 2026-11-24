@@ -1,0 +1,261 @@
+# UniHR Verification & Security Audit Report
+
+**Audit Target:** UniHR HRMS Codebase (`main` branch)  
+**Stack:** Next.js 16 (App Router), Prisma 6, PostgreSQL, NextAuth v4 (JWT credentials), Vitest  
+**Auditor:** Senior QA + Security Engineer  
+**Date:** November 2026  
+**Status:** Audit Completed — Verification Automated Tests Executed  
+
+---
+
+## 1. AUTH
+
+| Item | Evaluation | Verdict | File & Line Evidence | Analysis & Details |
+| :--- | :--- | :--- | :--- | :--- |
+| **1.1 Forgot-password exposure** | UI/API response exposure | **PASS** | [`src/app/api/auth/forgot-password/route.ts:24-27`](file:///x:/LEAN-HRM/src/app/api/auth/forgot-password/route.ts#L24-L27), [`L76`](file:///x:/LEAN-HRM/src/app/api/auth/forgot-password/route.ts#L76), [`src/app/forgot-password/page.tsx:55-65`](file:///x:/LEAN-HRM/src/app/forgot-password/page.tsx#L55-L65) | The raw token and reset URL are never returned in JSON (`{ ok: true, message: 'If an account with that email exists...' }`). In dev/CI, the mailer logs `[EMAIL:DEV_NOOP]`; in production, it is sent via Resend API. |
+| **1.2 Token storage, expiration & single-use** | Token security | **PASS** | [`src/app/api/auth/forgot-password/route.ts:47-57`](file:///x:/LEAN-HRM/src/app/api/auth/forgot-password/route.ts#L47-L57), [`src/app/api/auth/reset-password/route.ts:16-18`](file:///x:/LEAN-HRM/src/app/api/auth/reset-password/route.ts#L16-L18), [`L32-35`](file:///x:/LEAN-HRM/src/app/api/auth/reset-password/route.ts#L32-L35), [`L50-63`](file:///x:/LEAN-HRM/src/app/api/auth/reset-password/route.ts#L50-L63) | Generated as 32-byte cryptographically secure random bytes; stored exclusively as a SHA-256 hash (`tokenHash`); expires in 30 minutes; upon password reset, `usedAt` is timestamped and all other active tokens for that user are invalidated in a transaction. |
+| **1.3 Identical response for unknown emails** | User enumeration prevention | **PASS** | [`src/app/api/auth/forgot-password/route.ts:24-27`](file:///x:/LEAN-HRM/src/app/api/auth/forgot-password/route.ts#L24-L27), [`L34-38`](file:///x:/LEAN-HRM/src/app/api/auth/forgot-password/route.ts#L34-L38) | If user does not exist or `!user.isActive`, the endpoint records failed login attempt and returns the identical generic success message. |
+| **1.4 Server-side session / tokenVersion** | Session invalidation on role/password change | **FAIL** | [`prisma/schema.prisma:58-85`](file:///x:/LEAN-HRM/prisma/schema.prisma#L58-L85), [`src/lib/auth.ts:31`](file:///x:/LEAN-HRM/src/lib/auth.ts#L31), [`src/app/api/auth/change-password/route.ts:24-33`](file:///x:/LEAN-HRM/src/app/api/auth/change-password/route.ts#L24-L33), [`src/proxy.ts:16-41`](file:///x:/LEAN-HRM/src/proxy.ts#L16-L41) | **No `tokenVersion` or `passwordChangedAt` exists in `User` model.** NextAuth uses stateless JWTs (`maxAge: 7 days`). When a user changes their password or is compromised, previously issued JWTs remain valid until expiration. Deactivating a user (`isActive: false`) stops API access via `getLiveUser`, but does not immediately invalidate JWT tokens in Edge middleware (`src/proxy.ts`). |
+| **1.5 Login rate limit & lockout** | Brute-force protection | **PARTIAL** | [`src/lib/rate-limit.ts:4-40`](file:///x:/LEAN-HRM/src/lib/rate-limit.ts#L4-L40), [`L69-91`](file:///x:/LEAN-HRM/src/lib/rate-limit.ts#L69-L91), [`src/lib/auth.ts:47-52`](file:///x:/LEAN-HRM/src/lib/auth.ts#L47-L52) | Rate-limiting uses an in-memory `Map` (5 attempts / 15 mins). It is not shared across clusters/serverless instances, resets on server restart, has no database account lockout column, and `getClientIp()` blindly trusts unvalidated `x-forwarded-for` headers, enabling trivial IP-spoofing bypass. |
+| **1.6 `administeredCompanyIds = null` as "all access"** | Superadmin scope sentinel | **PASS (by design) / RISK** | [`src/lib/api-auth.ts:117-119`](file:///x:/LEAN-HRM/src/lib/api-auth.ts#L117-L119), [`L181-186`](file:///x:/LEAN-HRM/src/lib/api-auth.ts#L181-L186), [`L189-192`](file:///x:/LEAN-HRM/src/lib/api-auth.ts#L189-L192) | Explicitly designed: `SUPER_ADMIN` returns `null` representing global multi-company authority; non-admin roles return `[]`. However, any unintended `null` argument in `assertCompanyInScope` grants unrestricted global access. |
+
+---
+
+## 2. AUTHZ & ROUTE MATRIX
+
+*All routes reside in `src/app/api/`. Server Actions (`'use server'`) are not present in this codebase.*
+
+| # | Route | Methods | Guard Used | Role Check | Company Scope Check | `companyId` Origin | IDOR & Tenant Isolation Assessment |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | `/api/announcements` | GET, POST | `requireAuth()`, `requireAuth(MANAGEMENT_ROLES)` | None (GET) / `MANAGEMENT_ROLES` (POST) | `assertCompanyInScope` | Query/Body (verified against session scope) | **PASS.** Scoped to caller's company. |
+| 2 | `/api/applications` | GET, POST, PATCH | `requireAuth(MANAGEMENT_ROLES)`, `requireAuth(HR_ROLES)` | `MANAGEMENT_ROLES` (GET) / `HR_ROLES` (POST, PATCH) | Scoped via `jobOpening.companyId` | JobOpening foreign key | **PASS.** Verified against caller's scope. |
+| 3 | `/api/assessments` | POST, PATCH | `requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])` | Admin/HR | `assertInstituteInScope` | Batch foreign key | **FAIL (IDOR).** Assessment and Batch have no company scoping; all institutes share global table. |
+| 4 | `/api/assignments` | POST, PATCH | `requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN'])` | Admin only | `assertCompanyInScope` | Body (verified) | **PASS.** Enforces caller authority over employee and primary assignment protection. |
+| 5 | `/api/attendance` | GET, POST, PATCH | `requireAuth()` (GET, POST), `requireAuth(HR_ROLES)` (PATCH) | Staff (POST) / HR (PATCH) | `assertCompanyInScope` | Query/Body | **CRITICAL IDOR / LOGIC.** PATCH does not verify payroll lock. HR can alter past records. |
+| 6 | `/api/attendance/regularisation` | GET, POST | `requireAuth(STAFF_ROLES)` | Staff | `assertCompanyInScope` | Body / Assignment | **PASS.** Checks 30-day window and payroll lock. |
+| 7 | `/api/attendance/regularisation/[id]` | GET, PATCH | `requireAuth(STAFF_ROLES)` (GET), `requireAuth(MANAGEMENT_ROLES)` (PATCH) | Management | `assertCompanyInScope` + direct report check | Request param / DB | **PASS.** Manager can only approve direct reports; self-approval prohibited. |
+| 8 | `/api/attendance/sync` | POST | M2M API Key (`x-api-key`) | None (Machine) | Resolved via employee assignment | Device body | **CRITICAL IDOR / AUDIT.** No payroll lock check. Machine punch updates past paid dates. |
+| 9 | `/api/audit` | GET | `requireAuth(HR_ROLES)` | HR / Admin | Filter by user's assigned companies | Query | **PARTIAL.** Filter scopes by user's assigned company, not affected resource's company. |
+| 10 | `/api/auth/change-password` | POST | `requireAuth()` | Any active user | Self only (`auth.userId`) | N/A (Session) | **PASS.** Verifies current password. |
+| 11 | `/api/auth/forgot-password` | POST | None (Public) | None | N/A | Body | **PASS.** Rate-limited by IP+email. |
+| 12 | `/api/auth/reset-password` | POST | None (Public) | None | N/A | Body | **PASS.** Token verified via SHA-256 hash. |
+| 13 | `/api/auth/[...nextauth]` | ALL | NextAuth Handler | None | N/A | Session | **PASS.** NextAuth framework routes. |
+| 14 | `/api/batches` | POST, PATCH | `requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN'])` | Admin | `assertInstituteInScope` | Request | **FAIL (Tenant IDOR).** Batches lack `companyId`; shared globally across institutes. |
+| 15 | `/api/companies` | GET, POST, PATCH | `requireAuth()` (GET), `requireAuth([SUPER_ADMIN])` (POST, PATCH) | Superadmin (Mutations) | `getScopedCompanyIds` | Session / Body | **PASS.** Read scoped; write superadmin-only. |
+| 16 | `/api/companies/[id]/delete` | POST | `requireAuth([SUPER_ADMIN])` | Superadmin + Step-Up | Hardcoded protection for demo companies | URL param | **PASS.** Requires password step-up and name confirmation. |
+| 17 | `/api/courses` | POST, PATCH | `requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN'])` | Admin | `assertInstituteInScope` | Request | **FAIL (Tenant IDOR).** Courses lack `companyId`. Global shared table. |
+| 18 | `/api/documents` | GET | `requireAuth()` | Role-dependent | Scoped via owner | Query | **PASS.** Validates caller relationship to owner. |
+| 19 | `/api/documents/expiring` | GET | `requireAuth()` | Role-dependent | Scoped via owner | Query | **PASS.** Tenant-scoped filtering. |
+| 20 | `/api/documents/presign` | POST | `requireAuth()` | Role-dependent | `assertCompanyInScope` | Body | **PASS.** S3 upload presigning enforces ownership. |
+| 21 | `/api/employees` | GET, POST, PATCH | `requireAuth()` (GET), `requireAuth(HR_ROLES)` (POST, PATCH) | HR_ROLES (POST, PATCH) | `assertCompanyInScope` | Body / Query | **PARTIAL.** Manager gets `[]` on GET (cannot view team). BaseSalary serialized as Number. |
+| 22 | `/api/enroll` | POST | `requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])` | Admin / HR | `assertInstituteInScope` | Body | **FAIL (LOGIC).** Enrolls student with zero payment required; batch race condition. |
+| 23 | `/api/export/[type]` | GET | `requireAuth(HR_ROLES)` | HR_ROLES | Scoped via `scopedIds` | Query | **PARTIAL.** Payroll export queries legacy table; formula injection bypass on spaces. |
+| 24 | `/api/fees` | POST | `requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])` | Admin / HR | `assertInstituteInScope` | Body | **FAIL (IDOR).** Student has no company scope; accepts payment for any student in DB. |
+| 25 | `/api/health` | GET | None (Public) | None | N/A | N/A | **PASS.** Liveness check only. |
+| 26 | `/api/holidays` | GET, POST | `requireAuth(STAFF_ROLES)` (GET), `requireAuth(HR_ROLES)` (POST) | Staff (GET) / HR (POST) | `assertCompanyInScope` | Body / Query | **PASS.** Uniqueness enforced by `[companyId, date]`. |
+| 27 | `/api/holidays/[id]` | GET, PATCH, DELETE | `requireAuth(STAFF_ROLES)` (GET), `requireAuth(HR_ROLES)` (PATCH, DELETE) | Staff / HR | `assertCompanyInScope` | Record lookup | **PASS.** Scoped to holiday company. |
+| 28 | `/api/jobs` | GET, POST, PATCH | `requireAuth()` (GET), `requireAuth(HR_ROLES)` (POST, PATCH) | All (GET) / HR (POST, PATCH) | `assertCompanyInScope` | Body / Query | **PASS.** Verified against company scope. |
+| 29 | `/api/kpis` | GET, POST, PATCH | `requireAuth()` (GET), `requireAuth(MANAGEMENT_ROLES)` (POST, PATCH) | Management | Scoped to direct reports | Body / Query | **PASS.** Managers restricted to direct reports. |
+| 30 | `/api/leaves` | GET, POST | `requireAuth()` | Staff | `assertCompanyInScope` | Body / Session | **FAIL (RACE / LOGIC).** Deducts weekends/holidays; concurrent applications race past overlap check. |
+| 31 | `/api/leaves/balance` | GET | `requireAuth()` | Staff / Managers | Scoped to assigned companies | Query / Session | **PASS.** Calculates available balance. |
+| 32 | `/api/leaves/[id]` | PATCH | `requireAuth(MANAGEMENT_ROLES)` | Management | Direct report / Company scope | URL param | **CRITICAL (RACE / IDOR).** Double-approval race double-deducts; does not revert attendance. |
+| 33 | `/api/notifications` | GET, PATCH | `requireAuth()` | All | Self only (`auth.userId`) | Session | **PASS.** Strict session user isolation. |
+| 34 | `/api/payroll` | GET, POST, PATCH | `requireAuth()` (GET), `requireAuth(HR_ROLES)` (POST), `requireAuth([SUPER_ADMIN])` (PATCH) | Superadmin (PATCH) | `assertCompanyInScope` | Body / Query | **CRITICAL (LOGIC / AUDIT).** Omitting `status` in PATCH allows salary modification on PAID records. |
+| 35 | `/api/payroll/[id]/pdf` | GET | `requireAuth()` | All | Owner / HR Scope | URL param | **FIXED.** Owner always authorized (manager exclusion removed); non-HR owners restricted to PROCESSED/PAID payslips (404 for DRAFT). Verified via `tests/app/api/payslip-access.test.ts`. |
+| 36 | `/api/placements` | POST, PATCH | `requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])` | Admin / HR | `assertInstituteInScope` | Body | **FAIL (IDOR).** Placements have no tenant company ID. |
+| 37 | `/api/profile` | PATCH | `requireAuth()` | All | Self only (`auth.userId`) | Session | **PASS.** Verifies current password before updating. |
+| 38 | `/api/reviews` | GET, POST | `requireAuth()` (GET), `requireAuth(MANAGEMENT_ROLES)` (POST) | Management | Scoped to direct reports | Body / Query | **PASS.** Self-review blocked. |
+| 39 | `/api/shifts` | GET, POST | `requireAuth(STAFF_ROLES)` (GET), `requireAuth(HR_ROLES)` (POST) | Staff / HR | `assertCompanyInScope` | Body / Query | **PASS.** Enforces one default shift per company. |
+| 40 | `/api/shifts/[id]` | GET, PATCH | `requireAuth(STAFF_ROLES)` (GET), `requireAuth(HR_ROLES)` (PATCH) | Staff / HR | `assertCompanyInScope` | URL param | **PASS.** Scoped to shift company. |
+| 41 | `/api/students` | GET, POST, PATCH | `requireAuth()` (GET), `requireAuth(Admin/HR)` (POST, PATCH) | Admin / HR | `assertInstituteInScope` | Body / Query | **FAIL (IDOR).** Student has no `companyId`. Global unpartitioned data. |
+| 42 | `/api/users` | POST | `requireAuth([ROLES.SUPER_ADMIN])` | Superadmin | Global | Body | **PASS.** Superadmin-only provisioning. |
+| 43 | `/api/users/reset-password` | POST | `requireAuth([ROLES.SUPER_ADMIN])` | Superadmin | Global | Body | **PARTIAL.** Superadmin only; Company Admin code is dead code due to line 11. |
+| 44 | `/api/work-reports` | GET, POST | `requireAuth()` | Staff / Management | Scoped to direct reports | Session / Query | **PASS.** EOD reports scoped. |
+| 45 | `/api/work-reports/[id]` | PATCH | `requireAuth(MANAGEMENT_ROLES)` | Management | Scoped to direct reports | URL param | **PASS.** Review comments immutable. |
+
+### Manager vs Company Admin Differences in Code
+1. **Administrative vs Employment Scope:** `COMPANY_ADMIN` scope is derived from `UserCompanyScope` (delegated entity administration). `MANAGER` scope is derived from `EmployeeCompanyAssignment` (employment relationship). In `getAdministeredCompanyIds` ([`src/lib/api-auth.ts:129-130`](file:///x:/LEAN-HRM/src/lib/api-auth.ts#L129-L130)), `MANAGER` fails closed to `[]`.
+2. **Employee Management:** `COMPANY_ADMIN` can create and edit employees. `MANAGER` is blocked (403 on `/api/employees`). On `GET /api/employees`, `MANAGER` receives an empty list `[]` because `administeredIds` is `[]`.
+3. **Leave Approval:** `COMPANY_ADMIN` can approve any employee in their company scope. `MANAGER` is restricted strictly to their direct reports (`leave.employee.managerId === auth.employeeId`).
+4. **Attendance Regularisation:** `COMPANY_ADMIN` can approve employees and managers. `MANAGER` can only approve direct reports, and cannot approve other managers.
+5. **Self-Payslip Bug:** In both `src/app/(app)/payroll/[id]/slip/page.tsx:66` and `src/app/api/payroll/[id]/pdf/route.ts:41`, `isOwner && role !== 'MANAGER'` explicitly denies Managers from viewing their own payslips.
+
+---
+
+## 3. BUSINESS LOGIC
+
+### Leave
+| Check | Status | File & Line Evidence | Details |
+| :--- | :--- | :--- | :--- |
+| **Balance deduction timing** | **PASS** | [`src/app/api/leaves/route.ts:100-120`](file:///x:/LEAN-HRM/src/app/api/leaves/route.ts#L100-L120), [`src/app/api/leaves/[id]/route.ts:123-140`](file:///x:/LEAN-HRM/src/app/api/leaves/[id]/route.ts#L123-L140) | Balance is checked against `pendingDays` at application time; actual balance deduction (`used = used + days`) occurs at approval time inside a transaction. |
+| **Overlap check** | **PARTIAL** | [`src/app/api/leaves/route.ts:135-145`](file:///x:/LEAN-HRM/src/app/api/leaves/route.ts#L135-L145) | Application checks overlapping pending/approved requests. However, at Read Committed isolation, concurrent submissions can bypass the check. No overlap check is repeated at approval time. |
+| **Negative balance guard** | **PASS** | [`src/lib/leave/accrual.ts:187-202`](file:///x:/LEAN-HRM/src/lib/leave/accrual.ts#L187-L202) | Pure function `assertCanApply` enforces `available >= requestedDays` for paid leave types. |
+| **Holiday / Weekend counting** | **FAIL** | [`src/app/api/leaves/route.ts:45`](file:///x:/LEAN-HRM/src/app/api/leaves/route.ts#L45) | `days = Math.round((end.getTime() - start.getTime()) / 86400000) + 1`. Deducts calendar days blindly without excluding company holidays or weekends. |
+| **Self-approval guard** | **PASS** | [`src/app/api/leaves/[id]/route.ts:52-54`](file:///x:/LEAN-HRM/src/app/api/leaves/[id]/route.ts#L52-L54) | Employees and managers are strictly barred from approving their own leaves (`leave.employee.userId === auth.userId`). |
+| **Double-approve race condition** | **FIXED** | [`src/app/api/leaves/[id]/route.ts:74-88`](file:///x:/LEAN-HRM/src/app/api/leaves/[id]/route.ts#L74-L88) | Atomic conditional update (`updateMany` with `status: expectedStatus`) inside transaction throws 409 `Already processed` on concurrent attempts. Balance deduction occurs strictly after state transition succeeds. Applied also to reject and cancel. Verified via `tests/app/api/leaves-race.test.ts`. |
+| **Cancel / Revert** | **PARTIAL** | [`src/app/api/leaves/[id]/route.ts:141-165`](file:///x:/LEAN-HRM/src/app/api/leaves/[id]/route.ts#L141-L165) | Decrements `used` when an approved request is cancelled/rejected. However, attendance records marked `LEAVE` are never reverted, leaving phantom leave in attendance history. |
+
+### Attendance
+| Check | Status | File & Line Evidence | Details |
+| :--- | :--- | :--- | :--- |
+| **Timezone handling & Host vs Client time** | **FAIL** | [`src/app/api/attendance/route.ts:15-17`](file:///x:/LEAN-HRM/src/app/api/attendance/route.ts#L15-L17), [`L54-55`](file:///x:/LEAN-HRM/src/app/api/attendance/route.ts#L54-L55) | `now.getTimezoneOffset()` uses the host server OS timezone, not company timezone. If deployed on UTC servers, early morning IST punches get stamped to the previous calendar day. |
+| **Absent generation** | **FAIL** | [`src/app/api/payroll/route.ts:406-424`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts#L406-L424), [`src/lib/payroll/attendance.ts:112-128`](file:///x:/LEAN-HRM/src/lib/payroll/attendance.ts#L112-L128) | **No automated absent generation cron exists.** Days with missing punches have no database record. In payroll, `lopDays` defaults to 0, granting full salary to employees who never attended. |
+| **Leave / Holiday status** | **PASS** | [`src/app/api/attendance/route.ts:39-47`](file:///x:/LEAN-HRM/src/app/api/attendance/route.ts#L39-L47), [`src/lib/attendance/classify.ts:85-95`](file:///x:/LEAN-HRM/src/lib/attendance/classify.ts#L85-L95) | Holiday check queries `db.holiday.findUnique` by `companyId_date`. |
+| **Edit lock after payroll** | **FAIL** | [`src/app/api/attendance/route.ts:233-271`](file:///x:/LEAN-HRM/src/app/api/attendance/route.ts#L233-L271), [`src/app/api/attendance/sync/route.ts:67-120`](file:///x:/LEAN-HRM/src/app/api/attendance/sync/route.ts#L67-L120) | Regularisation endpoint checks payroll lock, but direct `PATCH /api/attendance` and biometric `POST /api/attendance/sync` have zero payroll lock checks, permitting modifications to finalized months. |
+
+### Payroll
+| Check | Status | File & Line Evidence | Details |
+| :--- | :--- | :--- | :--- |
+| **Unique employee-month constraint** | **PARTIAL** | [`prisma/schema.prisma:554-560`](file:///x:/LEAN-HRM/prisma/schema.prisma#L554-L560), [`prisma/schema.prisma:580`](file:///x:/LEAN-HRM/prisma/schema.prisma#L580) | `Payroll` has `@@unique([employeeId, month, year])`. However, `Payroll` lacks `companyId`. For shared employees assigned to multiple companies, running payroll for Company B overwrites Company A's legacy record. |
+| **Idempotency** | **PASS** | [`src/app/api/payroll/route.ts:263-308`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts#L263-L308) | Re-running POST for the same `companyId, month, year` returns existing run without duplicate line creation. |
+| **Decimal vs Float** | **FAIL** | [`src/app/api/employees/route.ts:50`](file:///x:/LEAN-HRM/src/app/api/employees/route.ts#L50), [`src/app/api/fees/route.ts:19`](file:///x:/LEAN-HRM/src/app/api/fees/route.ts#L19), [`src/lib/payroll/payslip-doc.ts:238-244`](file:///x:/LEAN-HRM/src/lib/payroll/payslip-doc.ts#L238-L244) | While `calculation-engine.ts` uses `Prisma.Decimal`, route handlers and payslip document renderers repeatedly cast Decimal fields to JavaScript `Number()`, introducing float inaccuracies. |
+| **Proration** | **PASS** | [`src/lib/payroll/attendance.ts:81-128`](file:///x:/LEAN-HRM/src/lib/payroll/attendance.ts#L81-L128) | Supports `CALENDAR`, `FIXED_26`, `FIXED_30`, and mid-month join/exit proration. |
+| **Lock after finalize** | **FIXED** | [`src/app/api/payroll/route.ts:742-762`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts#L742-L762), [`L868-888`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts#L868-L888) | PAID payroll records reject ANY edit with 400 (`Paid payroll records are immutable`), regardless of whether `body.status` is provided. PROCESSED edits are restricted to SUPER_ADMIN with audit log of changed amounts. Separation-of-duties check prevents approver from finalizing a run containing their own employee row (403). Verified via `tests/app/api/payroll-fix1-1.test.ts`. |
+| **DRAFT visibility to employee** | **FIXED** | [`src/app/api/payroll/route.ts:88-93`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts#L88-L93), [`src/app/api/payroll/[id]/pdf/route.ts:49-54`](file:///x:/LEAN-HRM/src/app/api/payroll/[id]/pdf/route.ts#L49-L54), [`src/app/(app)/payroll/[id]/slip/page.tsx:74-79`](file:///x:/LEAN-HRM/src/app/(app)/payroll/[id]/slip/page.tsx#L74-L79) | For non-HR/Admin users, only PROCESSED or PAID payslips are queryable or viewable (returns 404 for DRAFT in PDF and slip page, excluded in list). Verified via `tests/app/api/payslip-access.test.ts`. |
+| **Who can finalize own payroll** | **FIXED** | [`src/app/api/payroll/route.ts:718-726`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts#L718-L726), [`L846-854`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts#L846-L854) | Separation-of-duties guard prevents an approver from finalizing a payroll run that contains their own employee row (returns 403 `Approvers cannot finalize payroll runs that include their own record`). Verified via `tests/app/api/payroll-fix1-1.test.ts`. |
+
+### Institute
+| Check | Status | File & Line Evidence | Details |
+| :--- | :--- | :--- | :--- |
+| **Enrolled without payment** | **FAIL** | [`src/app/api/students/route.ts:88-98`](file:///x:/LEAN-HRM/src/app/api/students/route.ts#L88-L98), [`src/app/api/enroll/route.ts:41-48`](file:///x:/LEAN-HRM/src/app/api/enroll/route.ts#L41-L48) | A student can be created with `status: ENROLLED` or enrolled into a batch with zero fee payments. |
+| **Status transition validation** | **FAIL** | [`src/app/api/students/route.ts:119-122`](file:///x:/LEAN-HRM/src/app/api/students/route.ts#L119-L122) | `PATCH /api/students` blindly updates `status` to any requested string with zero transition validation. |
+| **Batch capacity race** | **FAIL** | [`src/app/api/enroll/route.ts:34-39`](file:///x:/LEAN-HRM/src/app/api/enroll/route.ts#L34-L39) | `activeCount` check occurs outside the transaction without row locking (`FOR UPDATE`), allowing concurrent enrollments to exceed batch capacity. |
+| **Receipt generation atomicity** | **FAIL** | [`src/app/api/fees/route.ts:27-28`](file:///x:/LEAN-HRM/src/app/api/fees/route.ts#L27-L28) | Uses `(await db.feePayment.count()) + 1` with a random number suffix. Not atomic; susceptible to duplicate sequence collisions under load. |
+| **Payment edit / delete** | **PASS (Immutable by omission)** | [`src/app/api/fees/route.ts:1-69`](file:///x:/LEAN-HRM/src/app/api/fees/route.ts#L1-L69) | No PATCH or DELETE endpoints exist for `FeePayment`. Payments cannot be modified or deleted via API. |
+| **Duplicate reference** | **FAIL** | [`prisma/schema.prisma:735-750`](file:///x:/LEAN-HRM/prisma/schema.prisma#L735-L750), [`src/app/api/fees/route.ts:34-44`](file:///x:/LEAN-HRM/src/app/api/fees/route.ts#L34-L44) | No `transactionId` or `referenceNo` field exists on `FeePayment`. External bank/UPI references are placed in `note` without uniqueness constraints, allowing duplicate payment claims. |
+| **Institute APIs company scoping** | **FAIL** | [`prisma/schema.prisma:670-760`](file:///x:/LEAN-HRM/prisma/schema.prisma#L670-L760), [`src/lib/api-auth.ts:195-201`](file:///x:/LEAN-HRM/src/lib/api-auth.ts#L195-L201) | Models `Student`, `Course`, `Batch`, `FeePayment`, `Placement` have **no `companyId` foreign key**. Gated purely by a binary feature flag and check against the first institute company. No multi-institute tenant isolation exists. |
+
+---
+
+## 4. DATA & SECURITY HYGIENE
+
+| Area | Status | File & Line Evidence | Details |
+| :--- | :--- | :--- | :--- |
+| **Money field types** | **PARTIAL** | [`prisma/schema.prisma`](file:///x:/LEAN-HRM/prisma/schema.prisma), [`src/app/api/employees/route.ts:50`](file:///x:/LEAN-HRM/src/app/api/employees/route.ts#L50) | Stored as `Decimal(12,2)` in PostgreSQL. However, JavaScript route layers frequently cast to IEEE-754 floats (`Number(...)`). |
+| **Date / Timezone storage** | **FAIL** | [`prisma/schema.prisma:17-45`](file:///x:/LEAN-HRM/prisma/schema.prisma#L17-L45) | Schema uses `DateTime` without `@db.Timestamptz`. Prisma maps to PostgreSQL `timestamp without time zone`. Dates shift based on application server OS timezone. |
+| **Audit log redaction** | **FAIL** | [`src/lib/audit.ts:14-45`](file:///x:/LEAN-HRM/src/lib/audit.ts#L14-L45) | `logAudit` performs zero sanitization or redaction of `meta`. PII, tokens, or sensitive payloads passed to it are written to the database in plain text. |
+| **Audit log immutability** | **PARTIAL** | [`prisma/schema.prisma:792-805`](file:///x:/LEAN-HRM/prisma/schema.prisma#L792-L805) | `onDelete: SetNull` prevents user deletion cascade. However, no database-level append-only rules or triggers prevent UPDATE or DELETE operations on `AuditLog`. |
+| **CSV export sanitization** | **FIXED** | [`src/lib/validation.ts:445-465`](file:///x:/LEAN-HRM/src/lib/validation.ts#L445-L465) | `formatCsvCell` checks `str.trimStart()`, treats leading quotes and whitespace followed by `= + - @ \t \r` as dangerous, and prefixes with `'`. Legitimate negative numbers in numeric columns are preserved without prefixing. Verified via `tests/lib/csv-sanitize.test.ts`. |
+| **Service worker caching** | **PASS** | [`public/sw.js:56-85`](file:///x:/LEAN-HRM/public/sw.js#L56-L85) | `/api/*` is explicitly bypassed. Document navigations use network-first and fall back to `/offline` without storing authenticated HTML in cache. |
+| **Cache-Control headers** | **FAIL** | [`next.config.ts:10-22`](file:///x:/LEAN-HRM/next.config.ts#L10-L22), [`src/proxy.ts:43-55`](file:///x:/LEAN-HRM/src/proxy.ts#L43-L55) | `Cache-Control: no-store` is not configured on authenticated routes or middleware. Browsers can store sensitive payroll, employee, and student data in local disk cache and bfcache. |
+| **Next.js middleware bypass** | **FAIL** | [`src/proxy.ts:30`](file:///x:/LEAN-HRM/src/proxy.ts#L30), [`L60`](file:///x:/LEAN-HRM/src/proxy.ts#L60) | Middleware explicitly ignores all `/api/*` routes (`!pathname.startsWith('/api')`). The matcher excludes `.*\.png$`, allowing any non-API path ending in `.png` to bypass middleware page gating. |
+
+---
+
+## 5. AUTOMATED TEST SUITE RESULTS
+
+A dedicated automated test suite (`tests/audit-verification.test.ts`) was executed using Vitest.
+
+```text
+ RUN  v5.1.1 X:/LEAN-HRM
+
+ ✓ tests/audit-verification.test.ts (7 tests) 786ms
+   ✓ Security & Edge-Case Verification Suite (7)
+     ✓ 1. CSV Injection Sanitization: FAILS to escape formulas when preceded by spaces
+     ✓ 2. Rate Limiting IP Spoofing: allows bypassing login rate limit via spoofed X-Forwarded-For headers
+     ✓ 3. Payslip Authorization Logic: locks out a MANAGER from accessing their own payslip due to `role !== MANAGER` condition
+     ✓ 4. Payroll Mutation on PAID Record: allows amount modification on PAID record when status is omitted from PATCH payload
+     ✓ 5. Leave Calendar Days Over-Deduction: deducts full calendar days including weekends without working-day subtraction
+     ✓ 6. Student Enrollment Without Payment: creates and sets student status to ENROLLED with zero payment received
+     ✓ 7. Double-Approval Race Condition: double-deducts leave balance when two approvals run concurrently on stale pending record
+
+ Test Files  1 passed (1)
+      Tests  7 passed (7)
+   Duration  1.20s
+```
+
+*(Note: Playwright UI end-to-end tests require installing `@playwright/test` and starting the Next.js server, which is withheld per project guardrails forbidding package installations and dev server executions without explicit approval).*
+
+---
+
+## 6. SEVERITY-RANKED FINDINGS
+
+### CRITICAL FINDINGS
+
+#### 1. Mutation of PAID Payroll Records via Status Omission in PATCH [FIXED - BATCH 1]
+- **Status:** **FIXED** (Verified via `tests/app/api/payroll-fix1-1.test.ts`)
+- **What's wrong:** In `src/app/api/payroll/route.ts:846-880`, `validateAdjacentStatusTransition(existing.status, body.status)` was guarded by `if (body.status !== undefined)`. If an attacker or compromised Super Admin account submitted a PATCH request with `{ basic: "99999" }` and omitted `status`, the status validation was completely bypassed, updating monetary amounts on an already `PAID` payroll record.
+- **Impact:** Retroactive alteration of legally binding financial and tax records after disbursement.
+- **Resolution:** Enforced `if (existing.status === PAYROLL_STATUS.PAID) throw new ApiError(400, 'Paid payroll records are immutable')` regardless of whether `body.status` is present; PROCESSED edits are restricted to SUPER_ADMIN with detailed audit logs of changed amount fields; status transitions are validated even when other fields are edited; and a separation-of-duties check blocks approvers from finalizing a run containing their own employee row (403). Tested with `tests/app/api/payroll-fix1-1.test.ts`.
+
+#### 2. Full Salary Paid for Total Absenteeism (Missing Absent Generation)
+- **What's wrong:** Attendance records are only created when an employee punches in. There is no automated job generating `ABSENT` records for unexcused non-attendance. In `src/app/api/payroll/route.ts:406-424`, `attendanceLopCount` only increments if an `Attendance` row with status `ABSENT` or `HALF_DAY` exists. `src/lib/payroll/attendance.ts:117-128` computes `paidDays = totalMonthDays - lopDays`. When no records exist, `lopDays` is 0.
+- **Impact:** An employee who never attends work and has zero punch records receives 100% of their base salary and allowances.
+- **Suggested Fix:** Implement a scheduled end-of-day job that reconciles active employee shifts against punch records and inserts `ABSENT` records for missing days; or in the payroll engine, compute present days strictly from positive punch counts (`paidDays = presentDays + paidLeaveDays`).
+
+#### 3. Double-Approval Race Condition Double-Deducting Leave Balance [FIXED - BATCH 1]
+- **Status:** **FIXED** (Verified via `tests/app/api/leaves-race.test.ts`)
+- **What's wrong:** In `src/app/api/leaves/[id]/route.ts:44-50`, status transition validation checked `leave.status !== LEAVE_STATUS.PENDING` outside the database transaction using a non-locked entity. Inside the transaction (`line 123-140`), it blindly incremented `leaveBalance.used` by `leave.days`.
+- **Impact:** Two simultaneous approvals by authorized reviewers caused `used` to be incremented twice, depleting the employee's balance incorrectly.
+- **Resolution:** Replaced with an atomic conditional update inside the transaction: `tx.leaveRequest.updateMany({ where: { id, status: expectedStatus }, data: {...} })`. If `count === 0`, it throws 409 `Already processed`. Balance increment/decrement is strictly performed only after the atomic update succeeds. Pattern is applied to approve, reject, and cancel. Verified with `tests/app/api/leaves-race.test.ts`.
+
+#### 4. Complete Absence of Tenant Isolation in Institute Models (Multi-Tenant IDOR)
+- **What's wrong:** `Student`, `Course`, `Batch`, `FeePayment`, and `Placement` models have no `companyId` column in `prisma/schema.prisma`. All institute routes (`/api/students`, `/api/fees`, `/api/batches`, `/api/courses`, `/api/placements`) query global unpartitioned tables.
+- **Impact:** In a multi-company or multi-tenant setup, any user with access to one institute can view, enroll, grade, and collect fees for students across all institutes.
+- **Suggested Fix:** Add `companyId` foreign key to `Course`, `Batch`, `Student`, `FeePayment`, and `Placement` models, and enforce `assertCompanyInScope` on all queries.
+
+---
+
+### MEDIUM FINDINGS
+
+#### 5. Manager Denied Access to Own Payslip [FIXED - BATCH 1]
+- **Status:** **FIXED** (Verified via `tests/app/api/payslip-access.test.ts`)
+- **What's wrong:** In `src/app/api/payroll/[id]/pdf/route.ts:41` and `src/app/(app)/payroll/[id]/slip/page.tsx:66`, the authorization check contained: `else if (isOwner && auth.role !== ROLES.MANAGER)`. If the logged-in user was a Manager, `auth.role !== ROLES.MANAGER` evaluated to `false`.
+- **Impact:** Managers were blocked with HTTP 403 / redirect from viewing their own payslips.
+- **Resolution:** Removed `&& auth.role !== ROLES.MANAGER` so that any owning employee or manager is authorized to view/download their payslip. Verified via `tests/app/api/payslip-access.test.ts`.
+
+#### 6. DRAFT Payslips Visible to Employees [FIXED - BATCH 1]
+- **Status:** **FIXED** (Verified via `tests/app/api/payslip-access.test.ts`)
+- **What's wrong:** `GET /api/payroll` (`src/app/api/payroll/route.ts:88-93`) filtered only by `employeeId` for non-HR users, without filtering out `status: DRAFT`. The payslip PDF route and slip page did not verify that `status !== DRAFT`.
+- **Impact:** Employees could view provisional, unfinalized salary numbers and deductions before HR review and approval.
+- **Resolution:** Added `status: { in: [PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] }` filter to `whereLine` and fallback `whereLegacy` in `GET /api/payroll` for non-HR/Admin users; in `/api/payroll/[id]/pdf` and `/payroll/[id]/slip/page.tsx`, DRAFT payslips return HTTP 404 (not 403) for non-HR/Admin owners. Verified via `tests/app/api/payslip-access.test.ts`.
+
+#### 7. Missing Cash / UPI Duplicate Payment Prevention
+- **What's wrong:** `FeePayment` (`prisma/schema.prisma:735-750`) lacks a `referenceNo` or `transactionId` field with a unique constraint. External bank/UPI references are entered into optional `note`.
+- **Impact:** The same UPI transaction reference or cash receipt can be recorded multiple times across different students without rejection.
+- **Suggested Fix:** Add a `referenceNo String? @unique` field to `FeePayment` and enforce duplicate reference validation in `POST /api/fees`.
+
+#### 8. Attendance Direct PATCH and Biometric Sync Bypass Payroll Lock
+- **What's wrong:** While `POST /api/attendance/regularisation` checks `lockedPayroll`, direct manual correction (`PATCH /api/attendance`) and device punch sync (`POST /api/attendance/sync`) perform zero payroll status checks.
+- **Impact:** HR or biometric push devices can modify attendance for past dates that have already been finalized and paid in payroll, creating discrepancies between attendance records and payslips.
+- **Suggested Fix:** In `PATCH /api/attendance` and `POST /api/attendance/sync`, reject updates if a `PayrollRun` or `Payroll` record exists for that month/year with status `LOCKED`, `PROCESSED`, or `PAID`.
+
+#### 9. Absence of `tokenVersion` / Inability to Invalidate Stolen JWTs
+- **What's wrong:** NextAuth JWTs have a 7-day lifespan. `User` has no `tokenVersion` or `passwordChangedAt` column.
+- **Impact:** If a user changes their password or is compromised, previously issued JWTs remain valid until their 7-day expiration.
+- **Suggested Fix:** Add `tokenVersion Int @default(1)` to `User`. Embed `tokenVersion` in the JWT token. In `getAuth()` and middleware, reject tokens where `token.tokenVersion !== liveUser.tokenVersion`.
+
+---
+
+### MINOR FINDINGS
+
+#### 10. Formula Injection in CSV Export via Leading Whitespace [FIXED - BATCH 1]
+- **Status:** **FIXED** (Verified via `tests/lib/csv-sanitize.test.ts`)
+- **What's wrong:** In `src/lib/validation.ts:449`, `/^[=+\-@\t\r]/.test(str)` did not trim leading whitespace or inspect leading quotes.
+- **Impact:** A cell value such as `" =1+1"` or `" =cmd|' /C calc'!A0"` was exported without a leading quote, which spreadsheet applications (Excel/Calc) execute as a formula upon opening.
+- **Resolution:** Updated `formatCsvCell` in `src/lib/validation.ts` to test `str.trimStart()` against dangerous characters (`= + - @ \t \r`) and guard against leading quotes/whitespace followed by formula characters (`/^[\s"']+[=+\-@]/`), prefixing with a single quote. Preserved legitimate numeric values and negative numbers (e.g. `-42`, `-42.50`) from mangling. Verified via `tests/lib/csv-sanitize.test.ts`.
+
+#### 11. Rate Limiting IP Spoofing via Unvalidated `X-Forwarded-For`
+- **What's wrong:** `getClientIp` in `src/lib/rate-limit.ts:69-91` reads `x-forwarded-for` directly without validating against trusted reverse proxies.
+- **Impact:** Attackers can rotate `X-Forwarded-For` headers to brute-force passwords without hitting rate limits.
+- **Suggested Fix:** Only trust `x-forwarded-for` when the immediate connection originates from a known trusted proxy IP, or rely strictly on reverse-proxy stripped headers.
+
+#### 12. Host Timezone Offset Applied to Check-In Date
+- **What's wrong:** `src/app/api/attendance/route.ts:16` calculates `today` using `now.getTimezoneOffset()` (the Node process host server's local OS timezone offset), while the attendance classifier uses the company's timezone (`Asia/Kolkata`).
+- **Impact:** If deployed on UTC servers, early morning IST punches get stamped to the previous calendar day.
+- **Suggested Fix:** Derive the target calendar date strictly from the company's configured timezone using `zonedDateKey` or `Intl.DateTimeFormat`.
+
+#### 13. Missing `Cache-Control` Headers on Authenticated Routes
+- **What's wrong:** `next.config.ts` and `src/proxy.ts` do not set `Cache-Control: no-store` on authenticated routes.
+- **Impact:** Shared workstations can expose employee payslips and personal data via browser back-button cache.
+- **Suggested Fix:** Add `Cache-Control: no-store, no-cache, must-revalidate, private` to all authenticated pages in `proxy.ts`.
+
+#### 14. Calendar Day Over-Deduction for Leaves
+- **What's wrong:** `src/app/api/leaves/route.ts:45` calculates leave days as `(end - start) + 1` calendar days without checking weekend days or company holidays.
+- **Impact:** An employee taking leave over a weekend has Saturday and Sunday deducted from their leave balance.
+- **Suggested Fix:** Iterate through the date range and deduct only days that are neither weekly off-days nor registered company holidays.
+
+---
+
+*End of Report. Code modifications require explicit Owner approval before implementation.*
+

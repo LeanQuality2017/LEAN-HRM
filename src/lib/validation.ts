@@ -445,10 +445,20 @@ export const exportQuerySchema = z.object({
 export function formatCsvCell(val: unknown): string {
   if (val === null || val === undefined) return ''
   let str = String(val)
-  // FORMULA INJECTION GUARD: any cell starting with =, +, -, @, \t, or \r gets a leading apostrophe
-  if (/^[=+\-@\t\r]/.test(str)) {
-    str = `'${str}`
+
+  // Legit numeric values (numbers or pure numeric strings like -42 or -42.50) must not be mangled
+  const isPureNumber =
+    (typeof val === 'number' && Number.isFinite(val)) ||
+    /^-?\d+(\.\d+)?$/.test(str.trim())
+
+  if (!isPureNumber) {
+    // FORMULA INJECTION GUARD: check against str.trimStart(), and treat leading quotes/whitespace followed by =, +, -, @, \t, \r as dangerous
+    const trimmed = str.trimStart()
+    if (/^[=+\-@\t\r]/.test(trimmed) || /^[\s"']+[=+\-@]/.test(str)) {
+      str = `'${str}`
+    }
   }
+
   // Standard CSV escaping: wrap in quotes if contains comma, quote, or newline; double inner quotes
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`

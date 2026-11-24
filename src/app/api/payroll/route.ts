@@ -86,11 +86,14 @@ export async function GET(req: Request) {
     const whereLine: Prisma.PayrollLineWhereInput = {}
 
     if (!isHrOrAdmin) {
-      // Employees see only their own lines
+      // Employees see only their own lines (and only PROCESSED/PAID)
       if (!auth.employeeId) {
         return Response.json({ ok: true, data: [], page, pageSize, total: 0 })
       }
       whereLine.employeeId = auth.employeeId
+      whereLine.run = {
+        status: { in: [PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] },
+      }
     } else {
       if (companyId) {
         whereLine.run = { companyId }
@@ -180,6 +183,7 @@ export async function GET(req: Request) {
     if (!isHrOrAdmin) {
       if (!auth.employeeId) return Response.json({ ok: true, data: [], page, pageSize, total: 0 })
       whereLegacy.employeeId = auth.employeeId
+      whereLegacy.status = { in: [PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] }
     } else {
       if (companyId) {
         whereLegacy.employee = { assignments: { some: { companyId } } }
@@ -718,6 +722,10 @@ export async function PATCH(req: Request) {
         assertCompanyInScope(existingRun.companyId, scopedIds)
       }
 
+      if (existingRun.status === PAYROLL_STATUS.PAID) {
+        throw new ApiError(400, 'Paid payroll records are immutable')
+      }
+
       if (body.status !== undefined) {
         if (!PAYROLL_STATUSES.includes(body.status)) {
           throw new ApiError(400, 'Invalid payroll status')
@@ -726,6 +734,20 @@ export async function PATCH(req: Request) {
       }
 
       const nextStatus = body.status ?? existingRun.status
+
+      if (nextStatus === PAYROLL_STATUS.PAID) {
+        let approverEmpId = auth.employeeId
+        if (!approverEmpId) {
+          const emp = await db.employee.findUnique({
+            where: { userId: auth.userId },
+            select: { id: true },
+          })
+          approverEmpId = emp?.id ?? null
+        }
+        if (approverEmpId && existingRun.lines.some((l) => l.employeeId === approverEmpId)) {
+          throw new ApiError(403, 'Forbidden: approver cannot finalize a payroll run that includes their own employee record')
+        }
+      }
       const { updatedRun, paidRecipients } = await db.$transaction(async (tx) => {
         const run = await tx.payrollRun.update({
           where: { id: existingRun.id },
@@ -843,11 +865,31 @@ export async function PATCH(req: Request) {
       }
     }
 
+    if (existing.status === PAYROLL_STATUS.PAID) {
+      throw new ApiError(400, 'Paid payroll records are immutable')
+    }
+
     if (body.status !== undefined) {
       if (!PAYROLL_STATUSES.includes(body.status)) {
         throw new ApiError(400, 'Invalid payroll status')
       }
       validateAdjacentStatusTransition(existing.status, body.status)
+    }
+
+    const nextStatus = body.status ?? existing.status
+
+    if (nextStatus === PAYROLL_STATUS.PAID) {
+      let approverEmpId = auth.employeeId
+      if (!approverEmpId) {
+        const emp = await db.employee.findUnique({
+          where: { userId: auth.userId },
+          select: { id: true },
+        })
+        approverEmpId = emp?.id ?? null
+      }
+      if (approverEmpId && existing.employeeId === approverEmpId) {
+        throw new ApiError(403, 'Forbidden: approver cannot finalize their own payroll record')
+      }
     }
 
     const hasAmountEdit =
@@ -866,7 +908,6 @@ export async function PATCH(req: Request) {
     }
 
     const netPayDec = basicDec.add(allowancesDec).sub(deductionsDec)
-    const nextStatus = body.status ?? existing.status
 
     const { updatedRec, singlePaidRecipient } = await db.$transaction(async (tx) => {
       const rec = await tx.payroll.update({

@@ -1,6 +1,6 @@
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
 import { isPayrollEnabled } from '@/lib/feature-gates'
-import { HR_ROLES, ROLES } from '@/lib/constants'
+import { HR_ROLES, ROLES, PAYROLL_STATUS } from '@/lib/constants'
 import { loadPayslipRecord, mapPayslipData, generatePayslipPdf } from '@/lib/payroll/payslip-doc'
 
 export async function GET(
@@ -25,7 +25,7 @@ export async function GET(
     }
 
     // Authorization check
-    const isOwner = record.employee?.userId === auth.userId
+    const isOwner = record.employee?.userId === auth.userId || (record.employee as any)?.user?.id === auth.userId
     const isSuperAdmin = auth.role === ROLES.SUPER_ADMIN
     const isHrOrAdmin = HR_ROLES.includes(auth.role)
 
@@ -38,12 +38,19 @@ export async function GET(
       if (!scopedIds || empCompanyIds.some((cid: string) => scopedIds.includes(cid))) {
         isAuthorized = true
       }
-    } else if (isOwner && auth.role !== ROLES.MANAGER) {
+    } else if (isOwner) {
       isAuthorized = true
     }
 
     if (!isAuthorized) {
       throw new ApiError(403, 'Forbidden: not authorized to view this payslip')
+    }
+
+    // For non-HR/Admin users, only PROCESSED or PAID payslips are visible (return 404 for DRAFT)
+    if (!isSuperAdmin && !isHrOrAdmin) {
+      if (record.status !== PAYROLL_STATUS.PROCESSED && record.status !== PAYROLL_STATUS.PAID) {
+        throw new ApiError(404, 'Payslip not found')
+      }
     }
 
     // Map pure payslip render data
