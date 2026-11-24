@@ -10,7 +10,6 @@ import {
 } from '@/lib/api-auth'
 import { isPayrollEnabled } from '@/lib/feature-gates'
 import {
-  HR_ROLES,
   PAYROLL_STATUS,
   PAYROLL_STATUSES,
   AUDIT_ACTIONS,
@@ -899,21 +898,58 @@ export async function PATCH(req: Request) {
           }
 
           await logAudit(tx, auth.userId, AUDIT_ACTIONS.PAYROLL_PAY, 'PayrollRun', existingRun.id, {
+            oldStatus: existingRun.status,
+            newStatus: nextStatus,
+            fromStatus: existingRun.status,
+            toStatus: nextStatus,
             month: existingRun.month,
             year: existingRun.year,
+            oldTotalGross: serializeMoney(existingRun.totalGross),
+            newTotalGross: serializeMoney(run.totalGross),
+            oldTotalNet: serializeMoney(existingRun.totalNet),
+            newTotalNet: serializeMoney(run.totalNet),
             totalNet: serializeMoney(existingRun.totalNet),
             ...(isSoleSuperAdminSelfFinalized ? { soleSuperAdminSelfFinalized: true } : {}),
           })
         } else if (nextStatus === PAYROLL_STATUS.PROCESSED && existingRun.status !== PAYROLL_STATUS.PROCESSED) {
           await logAudit(tx, auth.userId, AUDIT_ACTIONS.PAYROLL_PROCESS, 'PayrollRun', existingRun.id, {
+            oldStatus: existingRun.status,
+            newStatus: nextStatus,
+            fromStatus: existingRun.status,
+            toStatus: nextStatus,
             month: existingRun.month,
             year: existingRun.year,
+            oldTotalGross: serializeMoney(existingRun.totalGross),
+            newTotalGross: serializeMoney(run.totalGross),
+            oldTotalNet: serializeMoney(existingRun.totalNet),
+            newTotalNet: serializeMoney(run.totalNet),
             totalNet: serializeMoney(existingRun.totalNet),
           })
         } else if (nextStatus === PAYROLL_STATUS.LOCKED && existingRun.status !== PAYROLL_STATUS.LOCKED) {
           await logAudit(tx, auth.userId, AUDIT_ACTIONS.PAYROLL_LOCK, 'PayrollRun', existingRun.id, {
+            oldStatus: existingRun.status,
+            newStatus: nextStatus,
+            fromStatus: existingRun.status,
+            toStatus: nextStatus,
             month: existingRun.month,
             year: existingRun.year,
+            oldTotalGross: serializeMoney(existingRun.totalGross),
+            newTotalGross: serializeMoney(run.totalGross),
+            oldTotalNet: serializeMoney(existingRun.totalNet),
+            newTotalNet: serializeMoney(run.totalNet),
+          })
+        } else {
+          await logAudit(tx, auth.userId, AUDIT_ACTIONS.PAYROLL_MANUAL_EDIT, 'PayrollRun', existingRun.id, {
+            oldStatus: existingRun.status,
+            newStatus: nextStatus,
+            fromStatus: existingRun.status,
+            toStatus: nextStatus,
+            month: existingRun.month,
+            year: existingRun.year,
+            oldTotalGross: serializeMoney(existingRun.totalGross),
+            newTotalGross: serializeMoney(run.totalGross),
+            oldTotalNet: serializeMoney(existingRun.totalNet),
+            newTotalNet: serializeMoney(run.totalNet),
           })
         }
 

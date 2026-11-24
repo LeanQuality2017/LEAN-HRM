@@ -7,7 +7,7 @@ import { isPayrollEnabled } from '@/lib/feature-gates'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { fmtDate, fmtMoney, HR_ROLES } from '@/lib/constants'
+import { fmtDate, fmtMoney } from '@/lib/constants'
 import { ArrowLeft, Download } from 'lucide-react'
 import { PrintButton } from './print-button'
 import { loadPayslipRecord } from '@/lib/payroll/payslip-doc'
@@ -58,8 +58,8 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
 
   if (role === 'SUPER_ADMIN') {
     isAuthorized = true
-  } else if (HR_ROLES.includes(role)) {
-    const empCompanyIds = payslip.employee.assignments.map((a: any) => a.companyId)
+  } else if (role === 'COMPANY_ADMIN') {
+    const empCompanyIds = payslip.employee.assignments.map((a) => a.companyId)
     if (administeredCompanyIds && empCompanyIds.some((cid: string) => administeredCompanyIds.includes(cid))) {
       isAuthorized = true
     }
@@ -71,8 +71,8 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
     redirect('/payroll')
   }
 
-  // For non-HR/Admin users, only PROCESSED or PAID payslips are visible (return 404 for DRAFT)
-  if (role !== 'SUPER_ADMIN' && !HR_ROLES.includes(role)) {
+  // For non-Admin users (including HR/Manager viewing their own payslip), only PROCESSED or PAID payslips are visible (return 404 for DRAFT)
+  if (role !== 'SUPER_ADMIN' && role !== 'COMPANY_ADMIN') {
     if (payslip.status !== 'PROCESSED' && payslip.status !== 'PAID') {
       notFound()
     }

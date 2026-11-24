@@ -1,6 +1,6 @@
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
 import { isPayrollEnabled } from '@/lib/feature-gates'
-import { HR_ROLES, ROLES, PAYROLL_STATUS } from '@/lib/constants'
+import { ROLES, PAYROLL_STATUS } from '@/lib/constants'
 import { loadPayslipRecord, mapPayslipData, generatePayslipPdf } from '@/lib/payroll/payslip-doc'
 
 export async function GET(
@@ -24,17 +24,21 @@ export async function GET(
       throw new ApiError(404, 'Payslip not found')
     }
 
-    // Authorization check
+    // Authorization check:
+    // (a) Owner (PROCESSED/PAID only)
+    // (b) SUPER_ADMIN
+    // (c) COMPANY_ADMIN within scope
+    // HR and MANAGER see only their OWN payslip
     const isOwner = record.employee?.userId === auth.userId
     const isSuperAdmin = auth.role === ROLES.SUPER_ADMIN
-    const isHrOrAdmin = HR_ROLES.includes(auth.role)
+    const isCompanyAdmin = auth.role === ROLES.COMPANY_ADMIN
 
     let isAuthorized = false
     if (isSuperAdmin) {
       isAuthorized = true
-    } else if (isHrOrAdmin) {
+    } else if (isCompanyAdmin) {
       const scopedIds = await getScopedCompanyIds(auth)
-      const empCompanyIds = record.employee?.assignments?.map((a: any) => a.companyId) || []
+      const empCompanyIds = record.employee?.assignments?.map((a) => a.companyId) || []
       if (!scopedIds || empCompanyIds.some((cid: string) => scopedIds.includes(cid))) {
         isAuthorized = true
       }
@@ -46,8 +50,8 @@ export async function GET(
       throw new ApiError(403, 'Forbidden: not authorized to view this payslip')
     }
 
-    // For non-HR/Admin users, only PROCESSED or PAID payslips are visible (return 404 for DRAFT)
-    if (!isSuperAdmin && !isHrOrAdmin) {
+    // For non-Admin users (including HR/Manager viewing their own payslip), only PROCESSED or PAID payslips are visible (return 404 for DRAFT)
+    if (!isSuperAdmin && !isCompanyAdmin) {
       if (record.status !== PAYROLL_STATUS.PROCESSED && record.status !== PAYROLL_STATUS.PAID) {
         throw new ApiError(404, 'Payslip not found')
       }

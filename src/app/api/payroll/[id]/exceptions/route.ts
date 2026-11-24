@@ -13,10 +13,10 @@ const exceptionResolveSchema = z.object({
   reason: z.string().optional(),
 })
 
-// GET /api/payroll/[id]/exceptions - list unresolved attendance exceptions for this run
+// GET /api/payroll/[id]/exceptions - list unresolved attendance exceptions for this run (SUPER_ADMIN, COMPANY_ADMIN only)
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const auth = await requireAuth(STAFF_ROLES)
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
     const { id } = await params
 
     const run = await db.payrollRun.findUnique({

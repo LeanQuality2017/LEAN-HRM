@@ -12,6 +12,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
   const { role, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
+  const canSeeSalaries = role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN'
   const sp = searchParams ? await searchParams : {}
   const q = sp.q?.trim()
 
@@ -81,7 +82,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
                   <th className="p-3 font-medium">Role</th>
                   <th className="p-3 font-medium">Companies</th>
                   <th className="p-3 font-medium">Designation</th>
-                  <th className="p-3 font-medium text-right">Salary</th>
+                  {canSeeSalaries && <th className="p-3 font-medium text-right">Salary</th>}
                   <th className="p-3 font-medium">Manager</th>
                   <th className="p-3 font-medium">Joined</th>
                   <th className="p-3 font-medium">Status</th>
@@ -104,7 +105,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
                       </div>
                     </td>
                     <td className="p-3">{e.designation}</td>
-                    <td className="p-3 text-right">{fmtMoney(Number(e.baseSalary))}</td>
+                    {canSeeSalaries && <td className="p-3 text-right">{fmtMoney(Number(e.baseSalary))}</td>}
                     <td className="p-3 text-xs">{e.manager ? e.manager.user.name : '—'}</td>
                     <td className="p-3 whitespace-nowrap text-xs text-muted-foreground">{fmtDate(e.joinedAt)}</td>
                     <td className="p-3">

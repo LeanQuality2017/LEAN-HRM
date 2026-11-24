@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { AUDIT_ACTIONS } from '@/lib/constants'
 import { AuditView } from './audit-view'
+import { redactAuditMeta } from '@/lib/audit'
 
 export default async function AuditPage() {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
@@ -22,6 +23,11 @@ export default async function AuditPage() {
     } else {
       where.userId = userId
     }
+  }
+
+  if (role === 'HR') {
+    where.action = { not: { startsWith: 'PAYROLL_' } }
+    where.entity = { notIn: ['Payroll', 'PayrollRun', 'PayrollAdjustment'] }
   }
 
   const usersWhere: Record<string, unknown> = isSuperAdmin
@@ -62,6 +68,7 @@ export default async function AuditPage() {
 
   const serializedLogs = initialLogs.map((log) => ({
     ...log,
+    meta: (role === 'HR' && typeof log.meta === 'string' ? (redactAuditMeta(log.meta) as string) : log.meta),
     createdAt: log.createdAt.toISOString(),
   }))
 

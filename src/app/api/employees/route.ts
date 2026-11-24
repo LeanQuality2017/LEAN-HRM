@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getAdministeredCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
-import { HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
+import { HR_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { hashPassword } from '@/lib/password'
 import { logAudit } from '@/lib/audit'
 import { validateBody, employeeCreateSchema, employeeUpdateSchema } from '@/lib/validation'
@@ -44,7 +44,7 @@ export async function GET(req: Request) {
       },
     })
 
-    const canSeeSalaries = HR_ROLES.includes(auth.role)
+    const canSeeSalaries = auth.role === ROLES.SUPER_ADMIN || auth.role === ROLES.COMPANY_ADMIN
     const sanitized = data.map((emp) => {
       if (canSeeSalaries) {
         return { ...emp, baseSalary: Number(emp.baseSalary) }
@@ -82,6 +82,10 @@ export async function POST(req: Request) {
 
     if (!body.name || !body.email || !body.password || !body.companyId || !body.employeeCode) {
       throw new ApiError(400, 'name, email, password, companyId, employeeCode required')
+    }
+
+    if (auth.role === ROLES.HR && body.baseSalary !== undefined && Number(body.baseSalary) !== 0) {
+      throw new ApiError(403, 'Forbidden: HR cannot set employee salary')
     }
 
     const administeredIds = await getAdministeredCompanyIds(auth)
@@ -147,7 +151,7 @@ export async function POST(req: Request) {
           userId: user.id,
           employeeCode: body.employeeCode,
           designation: body.designation ?? 'Employee',
-          baseSalary: Number(body.baseSalary) || 0,
+          baseSalary: auth.role === ROLES.HR ? 0 : (Number(body.baseSalary) || 0),
           joinedAt: body.joinedAt ? new Date(body.joinedAt) : new Date(),
           managerId: body.managerId || null,
         },
@@ -196,6 +200,10 @@ export async function PATCH(req: Request) {
       if (!hasCurrentAdministeredCompany) {
         throw new ApiError(403, 'Forbidden: employee out of administrative scope')
       }
+    }
+
+    if (auth.role === ROLES.HR && body.baseSalary !== undefined) {
+      throw new ApiError(403, 'Forbidden: HR cannot modify employee salary')
     }
 
     // Correction C: Complete NEW-01 Self-Edit Restrictions (HR + COMPANY_ADMIN)
@@ -330,7 +338,7 @@ export async function PATCH(req: Request) {
         where: { id },
         data: {
           designation: body.designation ?? undefined,
-          baseSalary: body.baseSalary != null ? Number(body.baseSalary) : undefined,
+          baseSalary: body.baseSalary != null && auth.role !== ROLES.HR ? Number(body.baseSalary) : undefined,
           status: body.status ?? undefined,
           managerId: body.managerId !== undefined ? (body.managerId || null) : undefined,
         },

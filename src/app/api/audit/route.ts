@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { requireAuth, handle, getScopedCompanyIds } from '@/lib/api-auth'
 import { HR_ROLES, ROLES } from '@/lib/constants'
 import { parsePaginationParams } from '@/lib/pagination'
+import { redactAuditMeta } from '@/lib/audit'
 
 // GET /api/audit - list latest audit log events (HR_ROLES only: SUPER_ADMIN, COMPANY_ADMIN, HR)
 export async function GET(req: Request) {
@@ -30,7 +31,15 @@ export async function GET(req: Request) {
     if (userId) {
       where.userId = userId
     }
-    if (action) {
+
+    if (auth.role === ROLES.HR) {
+      where.action = action
+        ? action.startsWith('PAYROLL_')
+          ? '__BLOCKED__'
+          : action
+        : { not: { startsWith: 'PAYROLL_' } }
+      where.entity = { notIn: ['Payroll', 'PayrollRun', 'PayrollAdjustment'] }
+    } else if (action) {
       where.action = action
     }
 
@@ -56,7 +65,15 @@ export async function GET(req: Request) {
       }),
     ])
 
-    return Response.json({ ok: true, data, page, pageSize, total })
+    const sanitizedData =
+      auth.role === ROLES.HR
+        ? data.map((item) => ({
+            ...item,
+            meta: (typeof item.meta === 'string' ? redactAuditMeta(item.meta) : item.meta) as string | null,
+          }))
+        : data
+
+    return Response.json({ ok: true, data: sanitizedData, page, pageSize, total })
   })
 }
 
