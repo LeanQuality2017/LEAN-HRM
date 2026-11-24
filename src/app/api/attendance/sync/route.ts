@@ -11,6 +11,8 @@ import {
   ShiftResolutionError,
   type ResolvedShift,
 } from '@/lib/attendance'
+import { getCompanyDayStatus } from '@/lib/calendar'
+import { isAttendanceLocked } from '@/lib/attendance/lock'
 
 // NOTE: POST /api/attendance/sync is a machine-to-machine biometric device endpoint
 // exempt from NextAuth session authentication BY DESIGN; authenticated exclusively via x-api-key header.
@@ -120,19 +122,10 @@ export async function POST(req: Request) {
         throw err
       }
 
-      // Query holiday for target company and date
-      const holiday = await db.holiday.findUnique({
-        where: {
-          companyId_date: {
-            companyId: targetCompanyId,
-            date: targetDate,
-          },
-        },
-      })
-      const isHoliday = !!holiday
-
-      // Compute isWeekoff from shift/company rule (no weekoff model exists yet -> false per spec)
-      const isWeekoff = false
+      // Query day status for target company and date via calendar resolver
+      const dayStatus = await getCompanyDayStatus(targetCompanyId, targetDate, db)
+      const isHoliday = dayStatus === 'HOLIDAY'
+      const isWeekoff = dayStatus === 'WEEK_OFF'
 
       // Resolve company timezone
       const payRule = await db.companyPayRule.findUnique({ where: { companyId: targetCompanyId } })
@@ -141,6 +134,28 @@ export async function POST(req: Request) {
 
       // Per-item transaction for atomic merge upsert
       await db.$transaction(async (tx) => {
+        const lockInfo = await isAttendanceLocked(targetCompanyId, targetDate, tx)
+        if (lockInfo.locked) {
+          const punchTime = punch.checkIn
+            ? new Date(punch.checkIn)
+            : punch.checkOut
+              ? new Date(punch.checkOut)
+              : targetDate
+
+          await tx.latePunchQueue.create({
+            data: {
+              companyId: targetCompanyId,
+              employeeId: emp.id,
+              punchTime,
+              deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
+              status: 'PENDING',
+              targetMonth: lockInfo.month ?? targetDate.getUTCMonth() + 1,
+              targetYear: lockInfo.year ?? targetDate.getUTCFullYear(),
+            },
+          })
+          return
+        }
+
         const existing = await tx.attendance.findUnique({
           where: {
             employeeId_companyId_date: {

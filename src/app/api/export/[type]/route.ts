@@ -95,6 +95,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         formatCsvCell(r.source),
       ].join(','))
     } else if (type === 'payroll') {
+      if (auth.role !== 'SUPER_ADMIN' && auth.role !== 'COMPANY_ADMIN') {
+        throw new ApiError(403, 'Forbidden: Only Super Admin and Company Admin can export payroll')
+      }
       if (!isPayrollEnabled()) {
         throw new ApiError(
           403,

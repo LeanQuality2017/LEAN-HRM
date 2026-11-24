@@ -105,7 +105,21 @@ export function GeneratePayrollButton() {
   )
 }
 
-export function PayrollRowActions({ id, status, basic, allowances, deductions }: { id: string; status: string; basic: number; allowances: number; deductions: number }) {
+export function PayrollRowActions({
+  id,
+  status,
+  basic,
+  allowances,
+  deductions,
+  canFinalize = true,
+}: {
+  id: string
+  status: string
+  basic: number
+  allowances: number
+  deductions: number
+  canFinalize?: boolean
+}) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
@@ -147,7 +161,7 @@ export function PayrollRowActions({ id, status, basic, allowances, deductions }:
           <div className="flex gap-2">
             <Button onClick={() => save()} disabled={loading} variant="outline" className="flex-1">Save Draft</Button>
             {status === 'DRAFT' && <Button onClick={() => save('PROCESSED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800">Process</Button>}
-            {status !== 'DRAFT' && <Button onClick={() => save('PAID')} disabled={loading} className="flex-1 bg-emerald-600 hover:bg-emerald-700">Mark Paid</Button>}
+            {status !== 'DRAFT' && canFinalize && <Button onClick={() => save('PAID')} disabled={loading} className="flex-1 bg-emerald-600 hover:bg-emerald-700">Mark Paid</Button>}
           </div>
         </div>
       </DialogContent>

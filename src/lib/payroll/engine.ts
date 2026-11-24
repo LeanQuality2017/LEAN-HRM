@@ -31,6 +31,7 @@ export interface RunContext {
   summary?: AttendanceSummaryInput | null
   previousTdsDeducted?: Prisma.Decimal | string | number | null
   declaredDeductions?: DeclaredDeductionsInput | null
+  totalWorkingDays?: Prisma.Decimal | number
 }
 
 export interface PayrollLineDraft {
@@ -66,6 +67,7 @@ export function computePayslip(context: RunContext): PayrollLineDraft {
     employee: context.employee,
     month: context.month,
     year: context.year,
+    totalWorkingDays: context.totalWorkingDays,
   })
 
   // 2. Resolve Structure

@@ -5,6 +5,8 @@ import { HR_ROLES, ATTENDANCE_STATUSES, ATTENDANCE_SOURCES, ATTENDANCE_STATUS } 
 import { validateBody, attendancePatchSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
 import { resolveAttendanceCompanyId, resolveShiftForDate, classifyDay, zonedDateKey, type ResolvedShift } from '@/lib/attendance'
+import { getCompanyDayStatus } from '@/lib/calendar'
+import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 // POST /api/attendance - web check-in / check-out toggle for today
 export async function POST() {
@@ -25,6 +27,8 @@ export async function POST() {
       throw new ApiError(400, 'No company assignment found')
     }
 
+    await assertAttendanceNotLocked(companyId, today, db)
+
     // Resolve shift for employee on today's date
     let shift: ResolvedShift
     try {
@@ -35,19 +39,10 @@ export async function POST() {
       throw new ApiError(400, err instanceof Error ? err.message : 'No shift configured')
     }
 
-    // Query holiday for company and date
-    const holiday = await db.holiday.findUnique({
-      where: {
-        companyId_date: {
-          companyId,
-          date: today,
-        },
-      },
-    })
-    const isHoliday = !!holiday
-
-    // Compute isWeekoff from shift/company rule (no weekoff model exists yet -> false per spec)
-    const isWeekoff = false
+    // Query day status for company and date via calendar resolver
+    const dayStatus = await getCompanyDayStatus(companyId, today, db)
+    const isHoliday = dayStatus === 'HOLIDAY'
+    const isWeekoff = dayStatus === 'WEEK_OFF'
 
     // Resolve company timezone
     const payRule = await db.companyPayRule.findUnique({ where: { companyId } })
@@ -242,6 +237,7 @@ export async function PATCH(req: Request) {
 
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(existing.companyId, scopedIds)
+    await assertAttendanceNotLocked(existing.companyId, existing.date, db)
 
     const body = validateBody(attendancePatchSchema, await req.json())
 

@@ -69,9 +69,11 @@ export async function requireAuth(roles?: string[]): Promise<AuthContext> {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  details?: Record<string, unknown>
+  constructor(status: number, message: string, details?: Record<string, unknown>) {
     super(message)
     this.status = status
+    this.details = details
   }
 }
 
@@ -81,6 +83,12 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     return await fn()
   } catch (err) {
     if (err instanceof ApiError) {
+      if (err.details) {
+        return Response.json(
+          { error: err.message, ...err.details },
+          { status: err.status }
+        )
+      }
       return Response.json({ error: err.message }, { status: err.status })
     }
     if (err && typeof err === 'object' && 'name' in err && err.name === 'ZodError') {

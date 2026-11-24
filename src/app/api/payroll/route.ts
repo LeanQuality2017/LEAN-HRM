@@ -29,6 +29,8 @@ import {
   serializeMoney,
   toDecimal,
 } from '@/lib/payroll'
+import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
+import { getWorkingDaysInRange } from '@/lib/calendar'
 
 /**
  * Validates strict adjacent state transitions:
@@ -79,14 +81,14 @@ export async function GET(req: Request) {
       assertCompanyInScope(companyId, scopedIds)
     }
 
-    const isHrOrAdmin = HR_ROLES.includes(auth.role)
+    const isPayrollAdmin = auth.role === ROLES.SUPER_ADMIN || auth.role === ROLES.COMPANY_ADMIN
     const { page, pageSize, skip } = parsePaginationParams(url)
 
     // Build PayrollLine query filter
     const whereLine: Prisma.PayrollLineWhereInput = {}
 
-    if (!isHrOrAdmin) {
-      // Employees see only their own lines (and only PROCESSED/PAID)
+    if (!isPayrollAdmin) {
+      // Employees, HR, and Managers see only their own lines (and only PROCESSED/PAID)
       if (!auth.employeeId) {
         return Response.json({ ok: true, data: [], page, pageSize, total: 0 })
       }
@@ -180,7 +182,7 @@ export async function GET(req: Request) {
 
     // Fallback: Query legacy Payroll table if no v2 lines present yet
     const whereLegacy: Prisma.PayrollWhereInput = {}
-    if (!isHrOrAdmin) {
+    if (!isPayrollAdmin) {
       if (!auth.employeeId) return Response.json({ ok: true, data: [], page, pageSize, total: 0 })
       whereLegacy.employeeId = auth.employeeId
       whereLegacy.status = { in: [PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] }
@@ -229,7 +231,7 @@ export async function GET(req: Request) {
 // POST /api/payroll - generate payroll run through engine (HR+)
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth(HR_ROLES)
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
     if (!isPayrollEnabled()) {
       throw new ApiError(
         403,
@@ -361,11 +363,14 @@ export async function POST(req: Request) {
           year,
           status: PAYROLL_STATUS.DRAFT,
           runById: auth.userId,
+          preparedById: auth.userId,
         },
       })
 
       const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
       const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
+      const workingDaysRes = await getWorkingDaysInRange(targetCompanyId, monthStart, monthEnd, tx)
+      const totalWorkingDaysInMonth = workingDaysRes.totalWorkingDays
 
       let totalGross = new Prisma.Decimal('0.00')
       let totalDeductions = new Prisma.Decimal('0.00')
@@ -413,7 +418,7 @@ export async function POST(req: Request) {
           } else if (att.status === 'HALF_DAY') {
             presentCount += 0.5
             attendanceLopCount += 0.5
-          } else if (att.status === 'ABSENT') {
+          } else if (att.status === 'ABSENT' || att.status === 'LOP' || (att as any).isLop) {
             attendanceLopCount += 1
           }
 
@@ -514,6 +519,7 @@ export async function POST(req: Request) {
             summary,
             previousTdsDeducted,
             declaredDeductions,
+            totalWorkingDays: totalWorkingDaysInMonth,
           })
         } catch (err) {
           if (err instanceof PayrollCalculationError) {
@@ -530,6 +536,63 @@ export async function POST(req: Request) {
           throw err
         }
 
+        // Ingest pending adjustments for this employee (Late Biometric Punches / Adjustments)
+        let adjustmentAdditions = new Prisma.Decimal('0.00')
+        let adjustmentDeductions = new Prisma.Decimal('0.00')
+        const adjustmentBreakdownItems: Array<{ id: string; type: string; reason: string; amount: string }> = []
+        let pendingAdjustments: any[] = []
+
+        if ((tx as any).payrollAdjustment?.findMany) {
+          pendingAdjustments = await (tx as any).payrollAdjustment.findMany({
+            where: {
+              companyId: targetCompanyId,
+              employeeId: emp.id,
+              status: 'PENDING',
+              OR: [
+                { targetYear: { lt: year } },
+                { targetYear: year, targetMonth: { lte: month } },
+              ],
+            },
+          })
+
+          for (const adj of pendingAdjustments) {
+            const adjAmt = new Prisma.Decimal(adj.amount.toString())
+            if (adj.type === 'ADDITION') {
+              adjustmentAdditions = adjustmentAdditions.add(adjAmt)
+            } else if (adj.type === 'DEDUCTION') {
+              adjustmentDeductions = adjustmentDeductions.add(adjAmt)
+            }
+            adjustmentBreakdownItems.push({
+              id: adj.id,
+              type: adj.type,
+              reason: adj.reason,
+              amount: adjAmt.toString(),
+            })
+          }
+        }
+
+        const finalGross = draft.gross.add(adjustmentAdditions)
+        const finalDeductions = draft.deductions.add(adjustmentDeductions)
+        const finalNet = finalGross.sub(finalDeductions)
+
+        if (finalNet.isNegative()) {
+          throw new ApiError(
+            400,
+            `Negative net salary for employee ${emp.employeeCode} after applying adjustments (Net: ₹${finalNet.toString()})`
+          )
+        }
+
+        let finalComponentBreakdown = draft.componentBreakdown
+        if (adjustmentBreakdownItems.length > 0) {
+          try {
+            const parsed = JSON.parse(draft.componentBreakdown)
+            parsed.adjustments = adjustmentBreakdownItems
+            finalComponentBreakdown = JSON.stringify(parsed)
+          } catch {
+            // Keep unchanged if json parse fails
+          }
+        }
+
         createdLinesCount++
 
         // Create PayrollLine
@@ -537,22 +600,35 @@ export async function POST(req: Request) {
           data: {
             runId: payrollRun.id,
             employeeId: emp.id,
-            gross: draft.gross,
-            deductions: draft.deductions,
+            gross: finalGross,
+            deductions: finalDeductions,
             statutory: draft.statutory,
             tds: draft.tds,
-            net: draft.net,
+            net: finalNet,
             daysPaid: draft.daysPaid,
             lopDays: draft.lopDays,
-            componentBreakdown: draft.componentBreakdown,
+            componentBreakdown: finalComponentBreakdown,
           },
         })
 
+        if (pendingAdjustments.length > 0 && (tx as any).payrollAdjustment?.updateMany) {
+          await (tx as any).payrollAdjustment.updateMany({
+            where: {
+              id: { in: pendingAdjustments.map((a: any) => a.id) },
+            },
+            data: {
+              status: 'APPLIED',
+              appliedAt: new Date(),
+              appliedRunId: payrollRun.id,
+            },
+          })
+        }
+
         // Upsert legacy Payroll record for backwards compatibility
-        const basicAmount = draft.gross.greaterThan(draft.deductions)
-          ? draft.gross.mul(new Prisma.Decimal('0.50')).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-          : draft.gross
-        const allowancesAmount = draft.gross.sub(basicAmount)
+        const basicAmount = finalGross.greaterThan(finalDeductions)
+          ? finalGross.mul(new Prisma.Decimal('0.50')).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+          : finalGross
+        const allowancesAmount = finalGross.sub(basicAmount)
 
         await tx.payroll.upsert({
           where: {
@@ -568,23 +644,23 @@ export async function POST(req: Request) {
             year,
             basic: basicAmount,
             allowances: allowancesAmount,
-            deductions: draft.deductions,
-            netPay: draft.net,
+            deductions: finalDeductions,
+            netPay: finalNet,
             status: PAYROLL_STATUS.DRAFT,
             generatedById: auth.userId,
           },
           update: {
             basic: basicAmount,
             allowances: allowancesAmount,
-            deductions: draft.deductions,
-            netPay: draft.net,
+            deductions: finalDeductions,
+            netPay: finalNet,
           },
         })
 
-        totalGross = totalGross.add(draft.gross)
-        totalDeductions = totalDeductions.add(draft.deductions)
+        totalGross = totalGross.add(finalGross)
+        totalDeductions = totalDeductions.add(finalDeductions)
         totalStatutory = totalStatutory.add(draft.statutory)
-        totalNet = totalNet.add(draft.net)
+        totalNet = totalNet.add(finalNet)
 
         // Internal notification
         await tx.notification.create({
@@ -735,6 +811,14 @@ export async function PATCH(req: Request) {
 
       const nextStatus = body.status ?? existingRun.status
 
+      if (nextStatus === PAYROLL_STATUS.PROCESSED && existingRun.status !== PAYROLL_STATUS.PROCESSED) {
+        const exceptions = await getUnresolvedAttendanceExceptions(existingRun.companyId, existingRun.month, existingRun.year, db)
+        if (exceptions.length > 0) {
+          throw new ApiError(400, 'Unresolved attendance exceptions', { ok: false, exceptions })
+        }
+      }
+
+      let isSoleSuperAdminSelfFinalized = false
       if (nextStatus === PAYROLL_STATUS.PAID) {
         let approverEmpId = auth.employeeId
         if (!approverEmpId) {
@@ -746,6 +830,18 @@ export async function PATCH(req: Request) {
         }
         if (approverEmpId && existingRun.lines.some((l) => l.employeeId === approverEmpId)) {
           throw new ApiError(403, 'Forbidden: approver cannot finalize a payroll run that includes their own employee record')
+        }
+
+        if (existingRun.preparedById) {
+          if (existingRun.preparedById === auth.userId) {
+            const superAdminCount = await db.user.count({
+              where: { role: ROLES.SUPER_ADMIN, isActive: true },
+            })
+            if (superAdminCount > 1) {
+              throw new ApiError(403, 'Forbidden: preparer cannot finalize payroll when multiple Super Admins exist')
+            }
+            isSoleSuperAdminSelfFinalized = true
+          }
         }
       }
       const { updatedRun, paidRecipients } = await db.$transaction(async (tx) => {
@@ -806,6 +902,7 @@ export async function PATCH(req: Request) {
             month: existingRun.month,
             year: existingRun.year,
             totalNet: serializeMoney(existingRun.totalNet),
+            ...(isSoleSuperAdminSelfFinalized ? { soleSuperAdminSelfFinalized: true } : {}),
           })
         } else if (nextStatus === PAYROLL_STATUS.PROCESSED && existingRun.status !== PAYROLL_STATUS.PROCESSED) {
           await logAudit(tx, auth.userId, AUDIT_ACTIONS.PAYROLL_PROCESS, 'PayrollRun', existingRun.id, {
@@ -877,6 +974,17 @@ export async function PATCH(req: Request) {
     }
 
     const nextStatus = body.status ?? existing.status
+
+    if (nextStatus === PAYROLL_STATUS.PROCESSED && existing.status !== PAYROLL_STATUS.PROCESSED) {
+      const companyId = existing.employee.assignments[0]?.companyId
+      if (companyId) {
+        const exceptions = await getUnresolvedAttendanceExceptions(companyId, existing.month, existing.year, db)
+        const empExceptions = exceptions.filter((e) => e.employeeId === existing.employeeId)
+        if (empExceptions.length > 0) {
+          throw new ApiError(400, 'Unresolved attendance exceptions', { ok: false, exceptions: empExceptions })
+        }
+      }
+    }
 
     if (nextStatus === PAYROLL_STATUS.PAID) {
       let approverEmpId = auth.employeeId

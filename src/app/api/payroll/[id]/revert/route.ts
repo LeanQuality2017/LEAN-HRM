@@ -1,0 +1,82 @@
+import { z } from 'zod'
+import { db } from '@/lib/db'
+import { requireAuth, handle, ApiError, assertCompanyInScope, getScopedCompanyIds } from '@/lib/api-auth'
+import { ROLES, PAYROLL_STATUS } from '@/lib/constants'
+import { validateBody } from '@/lib/validation'
+import { logAudit } from '@/lib/audit'
+
+const revertSchema = z.object({
+  reason: z.string().min(5, 'Reason must be at least 5 characters'),
+})
+
+// POST /api/payroll/[id]/revert - SUPER_ADMIN only reverts PROCESSED payroll to DRAFT
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const auth = await requireAuth([ROLES.SUPER_ADMIN])
+    const { id } = await params
+
+    const run = await db.payrollRun.findUnique({
+      where: { id },
+    })
+    if (!run) {
+      throw new ApiError(404, 'Payroll run not found')
+    }
+
+    const scopedIds = await getScopedCompanyIds(auth)
+    assertCompanyInScope(run.companyId, scopedIds)
+
+    if (run.status === PAYROLL_STATUS.PAID) {
+      throw new ApiError(400, 'Paid payroll records are immutable')
+    }
+
+    if (run.status !== PAYROLL_STATUS.PROCESSED) {
+      throw new ApiError(
+        400,
+        `Cannot revert payroll in ${run.status} status; only PROCESSED runs can be reverted to DRAFT`
+      )
+    }
+
+    const body = validateBody(revertSchema, await req.json())
+
+    const updated = await db.$transaction(async (tx) => {
+      const updatedRun = await tx.payrollRun.update({
+        where: { id: run.id },
+        data: {
+          status: PAYROLL_STATUS.DRAFT,
+          processedAt: null,
+        },
+      })
+
+      // Update legacy payroll records for synchronization
+      await tx.payroll.updateMany({
+        where: {
+          employee: { assignments: { some: { companyId: run.companyId } } },
+          month: run.month,
+          year: run.year,
+        },
+        data: {
+          status: PAYROLL_STATUS.DRAFT,
+        },
+      })
+
+      // Write audit log entry
+      await logAudit(tx, auth.userId, 'PAYROLL_REVERT', 'PayrollRun', run.id, {
+        fromStatus: run.status,
+        toStatus: PAYROLL_STATUS.DRAFT,
+        reason: body.reason,
+        companyId: run.companyId,
+        month: run.month,
+        year: run.year,
+      })
+
+      return updatedRun
+    })
+
+    return Response.json({
+      ok: true,
+      message: 'Payroll run reverted to DRAFT',
+      data: updated,
+    })
+  })
+}
+

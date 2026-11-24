@@ -5,6 +5,7 @@ import { STAFF_ROLES, MANAGEMENT_ROLES, PAYROLL_STATUS, AUDIT_ACTIONS } from '@/
 import { logAudit } from '@/lib/audit'
 import { validateBody, regularisationSubmitSchema } from '@/lib/validation'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
+import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 // GET /api/attendance/regularisation - list regularisation requests
 export async function GET(req: Request) {
@@ -106,6 +107,8 @@ export async function POST(req: Request) {
     if (isNaN(targetDate.getTime())) {
       throw new ApiError(400, 'Invalid date format')
     }
+
+    await assertAttendanceNotLocked(targetCompanyId, targetDate, db)
 
     // -------------------------------------------------------------
     // GUARD 1: OD-A1 (Date Window Enforcement)

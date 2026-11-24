@@ -11,6 +11,7 @@ import {
 import { logAudit } from '@/lib/audit'
 import { validateBody, regularisationReviewSchema } from '@/lib/validation'
 import { resolveShiftForDate, classifyDay, type ResolvedShift } from '@/lib/attendance'
+import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 // GET /api/attendance/regularisation/[id] - get request details
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -92,6 +93,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     if (reg.status !== 'PENDING') {
       throw new ApiError(400, `Request is already ${reg.status}`)
+    }
+
+    if (isApprove) {
+      await assertAttendanceNotLocked(reg.companyId, reg.date, db)
     }
 
     // Company scoping: manager/HR must never approve outside their company scope

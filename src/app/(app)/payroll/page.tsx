@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { GeneratePayrollButton, PayrollRowActions } from './actions'
 import { fmtMoney, HR_ROLES } from '@/lib/constants'
-import { Download, Wallet } from 'lucide-react'
+import { Download, Wallet, AlertTriangle } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -24,8 +24,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
   const { role, employeeId, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
-  const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
-  const isAdmin = HR_ROLES.includes(role)
+  const isCompanyAdmin = role === 'COMPANY_ADMIN'
+  const isPayrollAdmin = isSuperAdmin || isCompanyAdmin
   const sp = await searchParams
   const page = Math.max(1, parseInt(sp.page || '1', 10) || 1)
   const pageSize = 25
@@ -34,7 +34,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   let where: Record<string, unknown> = {}
   if (isSuperAdmin) {
     where = {}
-  } else if (isCompanyAdminOrHr) {
+  } else if (isCompanyAdmin) {
     if (!administeredCompanyIds || administeredCompanyIds.length === 0) {
       where = { id: '__none__' }
     } else {
@@ -49,12 +49,15 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       }
     }
   } else if (employeeId) {
-    where = { employeeId }
+    where = {
+      employeeId,
+      status: { in: ['PROCESSED', 'PAID'] },
+    }
   } else {
     where = { id: '__none__' }
   }
 
-  const [totalCount, totalsAgg, payslips] = await Promise.all([
+  const [totalCount, totalsAgg, payslips, pendingLatePunchesCount] = await Promise.all([
     db.payroll.count({ where }),
     db.payroll.groupBy({
       by: ['status'],
@@ -68,6 +71,15 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       take: pageSize,
       include: { employee: { select: { employeeCode: true, user: { select: { name: true } } } } },
     }),
+    isPayrollAdmin
+      ? db.latePunchQueue.count({
+          where: isSuperAdmin
+            ? { status: 'PENDING' }
+            : administeredCompanyIds && administeredCompanyIds.length > 0
+              ? { companyId: { in: administeredCompanyIds }, status: 'PENDING' }
+              : { id: '__none__' },
+        })
+      : Promise.resolve(0),
   ])
 
   const totals = {
@@ -89,20 +101,34 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
         <div>
           <h1 className="text-xl font-bold">Payroll</h1>
           <p className="text-sm text-muted-foreground">
-            {isAdmin ? `${totalCount} payslips · Paid: ${fmtMoney(totals.paid)} · Draft: ${fmtMoney(totals.draft)}` : 'Your payslips'}
+            {isPayrollAdmin ? `${totalCount} payslips · Paid: ${fmtMoney(totals.paid)} · Draft: ${fmtMoney(totals.draft)}` : 'Your payslips'}
           </p>
         </div>
         <div className="flex gap-2 items-center">
-          {isAdmin && (
+          {isPayrollAdmin && (
             <Button asChild variant="outline" size="sm">
               <a href="/api/export/payroll" download>
                 <Download className="h-4 w-4 mr-1" /> Export CSV
               </a>
             </Button>
           )}
-          {isAdmin && <GeneratePayrollButton />}
+          {isPayrollAdmin && <GeneratePayrollButton />}
         </div>
       </div>
+
+      {pendingLatePunchesCount > 0 && (
+        <div className="flex items-center justify-between p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-sm">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+            <span>
+              <strong>{pendingLatePunchesCount}</strong> late biometric punch{pendingLatePunchesCount > 1 ? 'es' : ''} pending review in attendance queue.
+            </span>
+          </div>
+          <Button asChild size="sm" variant="outline" className="border-amber-300 hover:bg-amber-100 text-amber-900">
+            <Link href="/attendance?tab=late-punches">Review Late Punches</Link>
+          </Button>
+        </div>
+      )}
 
       <Card>
         <CardContent className="p-0">
@@ -110,7 +136,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
                 <tr>
-                  {isAdmin && <th className="p-3 font-medium">Employee</th>}
+                  {isPayrollAdmin && <th className="p-3 font-medium">Employee</th>}
                   <th className="p-3 font-medium">Period</th>
                   <th className="p-3 font-medium text-right">Basic</th>
                   <th className="p-3 font-medium text-right">Allowances</th>
@@ -122,10 +148,10 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
               </thead>
               <tbody>
                 {serializedPayslips.map((p) => {
-                  const canViewSlip = isAdmin || (employeeId && employeeId === p.employeeId)
+                  const canViewSlip = isPayrollAdmin || (employeeId && employeeId === p.employeeId)
                   return (
                     <tr key={p.id} className="border-t hover:bg-muted/40">
-                      {isAdmin && <td className="p-3"><div className="font-medium">{p.employee.user.name}</div><div className="text-xs text-muted-foreground">{p.employee.employeeCode}</div></td>}
+                      {isPayrollAdmin && <td className="p-3"><div className="font-medium">{p.employee.user.name}</div><div className="text-xs text-muted-foreground">{p.employee.employeeCode}</div></td>}
                       <td className="p-3 whitespace-nowrap font-medium">{MONTHS[p.month - 1]} {p.year}</td>
                       <td className="p-3 text-right">{fmtMoney(p.basic)}</td>
                       <td className="p-3 text-right text-emerald-700">+{fmtMoney(p.allowances)}</td>
@@ -141,7 +167,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                               </Link>
                             </Button>
                           )}
-                          {isAdmin && <PayrollRowActions id={p.id} status={p.status} basic={p.basic} allowances={p.allowances} deductions={p.deductions} />}
+                          {isPayrollAdmin && <PayrollRowActions id={p.id} status={p.status} basic={p.basic} allowances={p.allowances} deductions={p.deductions} canFinalize={isSuperAdmin} />}
                         </div>
                       </td>
                     </tr>

@@ -1,0 +1,99 @@
+import { z } from 'zod'
+import { db } from '@/lib/db'
+import { requireAuth, handle, ApiError, assertCompanyInScope, getScopedCompanyIds } from '@/lib/api-auth'
+import { ROLES, STAFF_ROLES } from '@/lib/constants'
+import { validateBody } from '@/lib/validation'
+import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
+import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
+
+const exceptionResolveSchema = z.object({
+  employeeId: z.string().min(1, 'employeeId is required'),
+  date: z.string().min(1, 'date is required'),
+  action: z.enum(['MARK_LOP', 'REGULARIZE']),
+  reason: z.string().optional(),
+})
+
+// GET /api/payroll/[id]/exceptions - list unresolved attendance exceptions for this run
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const auth = await requireAuth(STAFF_ROLES)
+    const { id } = await params
+
+    const run = await db.payrollRun.findUnique({
+      where: { id },
+      select: { id: true, companyId: true, month: true, year: true, status: true },
+    })
+    if (!run) {
+      throw new ApiError(404, 'Payroll run not found')
+    }
+
+    const scopedIds = await getScopedCompanyIds(auth)
+    assertCompanyInScope(run.companyId, scopedIds)
+
+    const exceptions = await getUnresolvedAttendanceExceptions(run.companyId, run.month, run.year)
+    return Response.json({ ok: true, data: exceptions, count: exceptions.length })
+  })
+}
+
+// POST /api/payroll/[id]/exceptions - resolve an attendance exception (MARK_LOP or REGULARIZE)
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
+    const { id } = await params
+
+    const run = await db.payrollRun.findUnique({
+      where: { id },
+      select: { id: true, companyId: true, month: true, year: true, status: true },
+    })
+    if (!run) {
+      throw new ApiError(404, 'Payroll run not found')
+    }
+
+    if (run.status === 'PAID') {
+      throw new ApiError(400, 'Paid payroll records are immutable')
+    }
+
+    const scopedIds = await getScopedCompanyIds(auth)
+    assertCompanyInScope(run.companyId, scopedIds)
+
+    const body = validateBody(exceptionResolveSchema, await req.json())
+
+    const dateKey = normalizeDateKey(body.date, DEFAULT_TIMEZONE)
+    const normalizedDate = dateKeyToUtcDate(dateKey)
+
+    const isLop = body.action === 'MARK_LOP'
+    const status = isLop ? 'ABSENT' : 'PRESENT'
+    const notes = body.reason || (isLop ? 'Marked LOP via payroll exception' : 'Regularized via payroll exception')
+
+    const attendance = await db.attendance.upsert({
+      where: {
+        employeeId_companyId_date: {
+          employeeId: body.employeeId,
+          companyId: run.companyId,
+          date: normalizedDate,
+        },
+      },
+      update: {
+        status,
+        isLop,
+        source: 'MANUAL',
+        note: notes,
+      },
+      create: {
+        employeeId: body.employeeId,
+        companyId: run.companyId,
+        date: normalizedDate,
+        status,
+        isLop,
+        source: 'MANUAL',
+        note: notes,
+      },
+    })
+
+    return Response.json({
+      ok: true,
+      message: `Exception resolved as ${body.action}`,
+      data: attendance,
+    })
+  })
+}

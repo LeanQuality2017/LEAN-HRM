@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic'
 
+import Link from 'next/link'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent } from '@/components/ui/card'
@@ -8,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { AttendanceWidget } from '@/components/attendance-widget'
 import { AttendanceEditButton } from './edit-button'
+import { LatePunchActions } from './late-punch-actions'
 import { fmtDate, fmtTime, HR_ROLES } from '@/lib/constants'
 import { CalendarCheck, Download, Search } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
@@ -22,16 +24,28 @@ function statusBadge(s: string) {
   return <Badge className={`${map[s] ?? 'bg-gray-100'} text-[10px] border-0`}>{s.replaceAll('_', ' ')}</Badge>
 }
 
-export default async function AttendancePage({ searchParams }: { searchParams: Promise<{ date?: string; companyId?: string; page?: string }> }) {
+export default async function AttendancePage({ searchParams }: { searchParams: Promise<{ date?: string; companyId?: string; page?: string; tab?: string }> }) {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
   const { role, employeeId, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
   const isAdmin = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'].includes(role)
+  const canManageLatePunches = isSuperAdmin || isCompanyAdminOrHr
   const sp = await searchParams
+  const isLatePunchTab = canManageLatePunches && sp.tab === 'late-punches'
   const page = Math.max(1, parseInt(sp.page || '1', 10) || 1)
   const pageSize = 25
   const skip = (page - 1) * pageSize
+
+  const pendingLatePunchesCount = canManageLatePunches
+    ? await db.latePunchQueue.count({
+        where: isSuperAdmin
+          ? { status: 'PENDING' }
+          : administeredCompanyIds && administeredCompanyIds.length > 0
+            ? { companyId: { in: administeredCompanyIds }, status: 'PENDING' }
+            : { id: '__none__' },
+      })
+    : 0
 
   const companies = isSuperAdmin
     ? await db.company.findMany({ select: { id: true, name: true, code: true }, orderBy: { createdAt: 'asc' } })
@@ -81,15 +95,44 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     where.date = dateFilter
   }
 
-  const [total, records] = await Promise.all([
-    db.attendance.count({ where }),
-    db.attendance.findMany({
-      where,
-      orderBy: { date: 'desc' },
-      skip,
-      take: pageSize,
-      include: { employee: { select: { employeeCode: true, user: { select: { name: true } } } }, company: { select: { code: true } } },
-    }),
+  let latePunchWhere: Record<string, unknown> = {}
+  if (isLatePunchTab) {
+    if (isSuperAdmin) {
+      if (sp.companyId) latePunchWhere.companyId = sp.companyId
+    } else if (isCompanyAdminOrHr) {
+      if (!administeredCompanyIds || administeredCompanyIds.length === 0) {
+        latePunchWhere.id = '__none__'
+      } else {
+        if (sp.companyId && administeredCompanyIds.includes(sp.companyId)) {
+          latePunchWhere.companyId = sp.companyId
+        } else {
+          latePunchWhere.companyId = { in: administeredCompanyIds }
+        }
+      }
+    }
+  }
+
+  const [total, records, latePunchTotal, latePunches] = await Promise.all([
+    isLatePunchTab ? Promise.resolve(0) : db.attendance.count({ where }),
+    isLatePunchTab
+      ? Promise.resolve([])
+      : db.attendance.findMany({
+          where,
+          orderBy: { date: 'desc' },
+          skip,
+          take: pageSize,
+          include: { employee: { select: { employeeCode: true, user: { select: { name: true } } } }, company: { select: { code: true } } },
+        }),
+    isLatePunchTab ? db.latePunchQueue.count({ where: latePunchWhere }) : Promise.resolve(0),
+    isLatePunchTab
+      ? db.latePunchQueue.findMany({
+          where: latePunchWhere,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: pageSize,
+          include: { employee: { select: { employeeCode: true, user: { select: { name: true } } } }, company: { select: { code: true } } },
+        })
+      : Promise.resolve([]),
   ])
 
   const myToday = employeeId
@@ -114,7 +157,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h1 className="text-xl font-bold">Attendance</h1>
-        {HR_ROLES.includes(role) && (
+        {HR_ROLES.includes(role) && !isLatePunchTab && (
           <Button asChild variant="outline" size="sm">
             <a href={exportUrl} download>
               <Download className="h-4 w-4 mr-1" /> Export CSV
@@ -122,11 +165,42 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           </Button>
         )}
       </div>
+
+      {canManageLatePunches && (
+        <div className="flex border-b text-sm">
+          <Link
+            href="/attendance"
+            className={`px-4 py-2 font-medium border-b-2 -mb-px transition-colors ${
+              !isLatePunchTab
+                ? 'border-teal-600 text-teal-700'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Attendance Records
+          </Link>
+          <Link
+            href="/attendance?tab=late-punches"
+            className={`px-4 py-2 font-medium border-b-2 -mb-px transition-colors flex items-center gap-1.5 ${
+              isLatePunchTab
+                ? 'border-teal-600 text-teal-700'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Late Punches Queue
+            {pendingLatePunchesCount > 0 && (
+              <Badge variant="secondary" className="px-1.5 py-0 text-[11px] bg-amber-100 text-amber-800 border-0">
+                {pendingLatePunchesCount}
+              </Badge>
+            )}
+          </Link>
+        </div>
+      )}
+
       {!isAdmin && employeeId && (
         <AttendanceWidget checkIn={myToday?.checkIn?.toISOString() ?? null} checkOut={myToday?.checkOut?.toISOString() ?? null} />
       )}
 
-      {isAdmin && (
+      {isAdmin && !isLatePunchTab && (
         <form className="flex flex-wrap items-center gap-2">
           <Input type="date" name="date" defaultValue={sp.date ?? ''} className="w-40" />
           {(isSuperAdmin || isCompanyAdminOrHr) && companies.length > 0 && (
@@ -140,52 +214,122 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         </form>
       )}
 
-      <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
-                <tr>
-                  <th className="p-3 font-medium">Date</th>
-                  {isAdmin && <th className="p-3 font-medium">Employee</th>}
-                  {isAdmin && <th className="p-3 font-medium">Co.</th>}
-                  <th className="p-3 font-medium">In</th>
-                  <th className="p-3 font-medium">Out</th>
-                  <th className="p-3 font-medium">Status</th>
-                  <th className="p-3 font-medium">Source</th>
-                  {['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role) && <th className="p-3 font-medium"></th>}
-                </tr>
-              </thead>
-              <tbody>
-                {records.map((r) => (
-                  <tr key={r.id} className="border-t hover:bg-muted/40">
-                    <td className="p-3 whitespace-nowrap">{fmtDate(r.date)}</td>
-                    {isAdmin && <td className="p-3"><div className="font-medium">{r.employee.user.name}</div><div className="text-xs text-muted-foreground">{r.employee.employeeCode}</div></td>}
-                    {isAdmin && <td className="p-3"><Badge variant="outline" className="text-[10px]">{r.company.code}</Badge></td>}
-                    <td className="p-3 whitespace-nowrap">{fmtTime(r.checkIn)}</td>
-                    <td className="p-3 whitespace-nowrap">{fmtTime(r.checkOut)}</td>
-                    <td className="p-3">{statusBadge(r.status)}</td>
-                    <td className="p-3 text-xs text-muted-foreground">{r.source}</td>
-                    {['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role) && (
-                      <td className="p-3"><AttendanceEditButton id={r.id} status={r.status} note={r.note} /></td>
-                    )}
+      {isLatePunchTab ? (
+        <Card>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
+                  <tr>
+                    <th className="p-3 font-medium">Punch Time</th>
+                    <th className="p-3 font-medium">Employee</th>
+                    <th className="p-3 font-medium">Co.</th>
+                    <th className="p-3 font-medium">Target Month</th>
+                    <th className="p-3 font-medium">Device / Source</th>
+                    <th className="p-3 font-medium">Status</th>
+                    <th className="p-3 font-medium text-right">Actions</th>
                   </tr>
-                ))}
-                {!records.length && (
-                  <tr><td colSpan={8} className="p-8 text-center text-muted-foreground"><CalendarCheck className="h-8 w-8 mx-auto mb-2 opacity-40" />No attendance records found.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <PaginationControls
-            page={page}
-            pageSize={pageSize}
-            total={total}
-            baseUrl="/attendance"
-            searchParams={{ date: sp.date, companyId: sp.companyId }}
-          />
-        </CardContent>
-      </Card>
+                </thead>
+                <tbody>
+                  {latePunches.map((lp) => (
+                    <tr key={lp.id} className="border-t hover:bg-muted/40">
+                      <td className="p-3 whitespace-nowrap">{fmtDate(lp.punchTime)} {fmtTime(lp.punchTime)}</td>
+                      <td className="p-3">
+                        <div className="font-medium">{lp.employee.user.name}</div>
+                        <div className="text-xs text-muted-foreground">{lp.employee.employeeCode}</div>
+                      </td>
+                      <td className="p-3">
+                        <Badge variant="outline" className="text-[10px]">{lp.company.code}</Badge>
+                      </td>
+                      <td className="p-3 whitespace-nowrap">{lp.targetMonth}/{lp.targetYear}</td>
+                      <td className="p-3 text-xs text-muted-foreground">{lp.deviceId || 'BIOMETRIC'}</td>
+                      <td className="p-3">
+                        <Badge
+                          variant="secondary"
+                          className={`text-[10px] border-0 ${
+                            lp.status === 'PENDING'
+                              ? 'bg-amber-100 text-amber-800'
+                              : lp.status === 'APPLIED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-red-100 text-red-800'
+                          }`}
+                        >
+                          {lp.status}
+                        </Badge>
+                      </td>
+                      <td className="p-3 text-right">
+                        <LatePunchActions id={lp.id} status={lp.status} />
+                      </td>
+                    </tr>
+                  ))}
+                  {!latePunches.length && (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-muted-foreground">
+                        <CalendarCheck className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                        No late punches queued.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <PaginationControls
+              page={page}
+              pageSize={pageSize}
+              total={latePunchTotal}
+              baseUrl="/attendance"
+              searchParams={{ tab: 'late-punches', companyId: sp.companyId }}
+            />
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
+                  <tr>
+                    <th className="p-3 font-medium">Date</th>
+                    {isAdmin && <th className="p-3 font-medium">Employee</th>}
+                    {isAdmin && <th className="p-3 font-medium">Co.</th>}
+                    <th className="p-3 font-medium">In</th>
+                    <th className="p-3 font-medium">Out</th>
+                    <th className="p-3 font-medium">Status</th>
+                    <th className="p-3 font-medium">Source</th>
+                    {['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role) && <th className="p-3 font-medium"></th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {records.map((r) => (
+                    <tr key={r.id} className="border-t hover:bg-muted/40">
+                      <td className="p-3 whitespace-nowrap">{fmtDate(r.date)}</td>
+                      {isAdmin && <td className="p-3"><div className="font-medium">{r.employee.user.name}</div><div className="text-xs text-muted-foreground">{r.employee.employeeCode}</div></td>}
+                      {isAdmin && <td className="p-3"><Badge variant="outline" className="text-[10px]">{r.company.code}</Badge></td>}
+                      <td className="p-3 whitespace-nowrap">{fmtTime(r.checkIn)}</td>
+                      <td className="p-3 whitespace-nowrap">{fmtTime(r.checkOut)}</td>
+                      <td className="p-3">{statusBadge(r.status)}</td>
+                      <td className="p-3 text-xs text-muted-foreground">{r.source}</td>
+                      {['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role) && (
+                        <td className="p-3"><AttendanceEditButton id={r.id} status={r.status} note={r.note} /></td>
+                      )}
+                    </tr>
+                  ))}
+                  {!records.length && (
+                    <tr><td colSpan={8} className="p-8 text-center text-muted-foreground"><CalendarCheck className="h-8 w-8 mx-auto mb-2 opacity-40" />No attendance records found.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <PaginationControls
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              baseUrl="/attendance"
+              searchParams={{ date: sp.date, companyId: sp.companyId }}
+            />
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

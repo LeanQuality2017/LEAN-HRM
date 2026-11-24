@@ -31,6 +31,7 @@ export interface ComputeLopOptions {
   employee?: EmployeeDatesInput | null
   month?: number
   year?: number
+  totalWorkingDays?: Prisma.Decimal | number
 }
 
 /**
@@ -53,14 +54,18 @@ export function computeLop(
 
   // Determine working days basis
   let totalMonthDays: Prisma.Decimal
-  const basis = payRule.workingDaysBasis?.toUpperCase() ?? 'CALENDAR'
-  if (basis === 'FIXED_26') {
-    totalMonthDays = new Prisma.Decimal('26.00')
-  } else if (basis === 'FIXED_30') {
-    totalMonthDays = new Prisma.Decimal('30.00')
+  if (options?.totalWorkingDays) {
+    totalMonthDays = toDecimal(options.totalWorkingDays)
   } else {
-    // Default: 'CALENDAR'
-    totalMonthDays = calendarDaysDecimal
+    const basis = payRule.workingDaysBasis?.toUpperCase() ?? 'CALENDAR'
+    if (basis === 'FIXED_26') {
+      totalMonthDays = new Prisma.Decimal('26.00')
+    } else if (basis === 'FIXED_30') {
+      totalMonthDays = new Prisma.Decimal('30.00')
+    } else {
+      // Default: 'CALENDAR'
+      totalMonthDays = calendarDaysDecimal
+    }
   }
 
   // Divisor for per-day calculations

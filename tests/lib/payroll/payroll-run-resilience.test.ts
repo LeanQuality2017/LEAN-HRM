@@ -47,6 +47,10 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     notification: {
       create: vi.fn(),
     },
+    payrollAdjustment: {
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn(),
+    },
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'audit_test_id' }),
     },
@@ -94,10 +98,10 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
     vi.clearAllMocks()
     process.env.ENABLE_DEMO_MODULES = 'true'
     setAuthContext({
-      userId: 'hr_user_id',
-      role: ROLES.HR,
+      userId: 'admin_user_id',
+      role: ROLES.COMPANY_ADMIN,
       employeeId: null,
-      name: 'HR Officer',
+      name: 'Company Admin',
     })
 
     // No existing run
