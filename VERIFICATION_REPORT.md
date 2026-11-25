@@ -502,6 +502,32 @@ cafe4e6 feat(p1-part-f): minimal ui additions for exceptions, revert, overrides,
 ### Final Status
 **INTEGRATION VERIFIED**
 
+---
+
+## 10. Batch 3A – Institute Tenant Isolation + RBAC
+
+### Step 0: 2.4 Gap Closures & Dev Dry-Run
+- **0.1 & 0.2 Migration Order & Fresh Reset:** `prisma migrate reset --force --skip-seed` + `prisma migrate deploy` applied all migrations cleanly on `127.0.0.1:5433/unihr_test`. `20261121_attendance_foundation` applies **before** `20261121010000_attendance_classification_fields` (Prisma sorts punctuation `_` before `0`), and the fresh chain succeeds.
+- **0.3 Dev DB Snapshot:** 13 users total (`COMPANY_ADMIN: 2`, `EMPLOYEE: 4`, `HR: 2`, `MANAGER: 2`, `STUDENT: 2`, `SUPER_ADMIN: 1`) across 3 companies (`ALPHA`, `BETA`, `SKILL`).
+- **0.5 Dev Dry-Run:** `pg_dump` (read-only) restored into scratch DB `unihr_dryrun` on port 5433. `"LatePunchQueue"` has **0 rows** on dev. `prisma migrate deploy` applied `20261124160000`, `20261125160000`, and `20261125180000` cleanly against dev data; `unihr_dryrun` was dropped afterwards.
+
+### Step 1 & Step 2: Institute Tenant Isolation (`T1`–`T4`)
+- **T1 (`d45a861`):** Added indexed `companyId` FK (`Company`) to `Student`, `Course`, `Batch`, `StudentEnrollment`, `FeePayment`, `Assessment`, `AssessmentResult`, and `Placement` with deterministic backfill migration `20261125180000_institute_tenant_isolation` (applied to `unihr-test-db` and dry-run verified).
+- **T2 (`e1f05d3`):** Created shared helper [`src/lib/institute/scope.ts`](file:///x:/LEAN-HRM/src/lib/institute/scope.ts) enforcing:
+  - `SUPER_ADMIN` (`null` scope); `COMPANY_ADMIN`/`HR` (assigned active `INSTITUTE` companies); `MANAGER`/`EMPLOYEE` (`403`).
+  - Cross-company by-id access returns `404` (`assertRecordInInstituteScope`).
+  - Parent/child company mismatch on create returns `400` (`resolveCreateCompanyId`, `assertSameInstituteCompany`).
+- **T3 (`b058d41`):** Enforced shared scope helper across all institute APIs (`students`, `courses`, `batches`, `enroll`, `fees`, `placements`, `assessments`), CSV exports (`export/[type]`), document access (`documents`, `documents/presign`), and Server Component pages (`institute/*`, `companies`, `companies/[id]`, `dashboard`).
+- **T4:** Existing `STUDENT` role login and own-record scoping preserved untouched.
+
+### Step 3: Integration & Sabotage Proofs (`A1`–`A4`)
+- **A1–A3 (`90a6043`):** `tests/integration/batch3a-institute-isolation.test.ts` passed 3/3 against live PostgreSQL `unihr-test-db` (`404` on cross-company GET/PATCH/DELETE, list scoping, `400` on cross-company child create, `403` for `MANAGER`/`EMPLOYEE`, and CSV export tenant isolation).
+- **A4 Sabotage Proof:** Removed `assertRecordInInstituteScope` in `src/app/api/students/route.ts` `GET ?id=` -> `A1` & `A2` turned RED (`expected 200 to be 404`), restored via `git checkout -- src/app/api/students/route.ts` -> GREEN (3/3 passed).
+
+### Batch 3A Status
+**VERIFIED**
+
+
 
 
 
