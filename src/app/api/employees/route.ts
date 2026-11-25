@@ -84,7 +84,7 @@ export async function POST(req: Request) {
       throw new ApiError(400, 'name, email, password, companyId, employeeCode required')
     }
 
-    if (auth.role === ROLES.HR && body.baseSalary !== undefined && Number(body.baseSalary) !== 0) {
+    if (auth.role === ROLES.HR && body.baseSalary !== undefined) {
       throw new ApiError(403, 'Forbidden: HR cannot set employee salary')
     }
 
