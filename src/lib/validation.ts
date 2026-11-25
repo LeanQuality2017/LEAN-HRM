@@ -311,7 +311,6 @@ export const payrollCreateSchema = z.object({
   companyId: shortString.optional(),
   month: z.coerce.number().int().min(1, 'month must be between 1 and 12').max(12, 'month must be between 1 and 12'),
   year: z.coerce.number().int().min(2000, 'year must be >= 2000').max(2100, 'year must be <= 2100'),
-  confirmNegativeNet: z.boolean().optional(),
 })
 
 export const payrollUpdateSchema = z.object({
@@ -322,7 +321,6 @@ export const payrollUpdateSchema = z.object({
   gross: nonNegativeAmount.optional(),
   net: nonNegativeAmount.optional(),
   email: emailSchema.optional(),
-  confirmNegativeNet: z.boolean().optional(),
 })
 
 // 18. Placements

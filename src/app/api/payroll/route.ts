@@ -722,7 +722,7 @@ export async function POST(req: Request) {
         }
       }
 
-      if (negativeNetErrors.length > 0 && !body.confirmNegativeNet) {
+      if (negativeNetErrors.length > 0) {
         throw new ApiError(400, 'Calculation errors: negative net pay detected', {
           ok: false,
           errors: negativeNetErrors,
@@ -1224,7 +1224,7 @@ export async function PATCH(req: Request) {
             runningNet = runningNet.add(finalNet)
           }
 
-          if (negativeNetErrors.length > 0 && !body.confirmNegativeNet) {
+          if (negativeNetErrors.length > 0) {
             throw new ApiError(400, 'Calculation errors: negative net pay detected', {
               ok: false,
               errors: negativeNetErrors,
