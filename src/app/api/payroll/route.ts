@@ -904,6 +904,19 @@ export async function PATCH(req: Request) {
         }
       }
       const { updatedRun, paidRecipients } = await db.$transaction(async (tx) => {
+        const lockedRun = await tx.payrollRun.updateMany({
+          where: {
+            id: existingRun.id,
+            status: existingRun.status,
+          },
+          data: {
+            status: existingRun.status,
+          },
+        })
+        if (lockedRun.count === 0) {
+          throw new ApiError(409, 'Payroll run is no longer in ' + existingRun.status + ' status')
+        }
+
         let runningGross = existingRun.totalGross
         let runningDeductions = existingRun.totalDeductions
         let runningStatutory = existingRun.totalStatutory
@@ -956,6 +969,25 @@ export async function PATCH(req: Request) {
           const negativeNetErrors: Array<{ employeeId: string; employeeCode: string; error: string }> = []
 
           for (const emp of employees) {
+            const existingLine = existingRun.lines.find((l) => l.employeeId === emp.id)
+            let isManualLine = false
+            if (existingLine?.componentBreakdown) {
+              try {
+                const parsed = JSON.parse(existingLine.componentBreakdown)
+                if (parsed.isManual === true) {
+                  isManualLine = true
+                }
+              } catch {}
+            }
+
+            if (isManualLine && existingLine) {
+              runningGross = runningGross.add(existingLine.gross)
+              runningDeductions = runningDeductions.add(existingLine.deductions)
+              runningStatutory = runningStatutory.add(existingLine.statutory)
+              runningNet = runningNet.add(existingLine.net)
+              continue
+            }
+
             const attendances = await tx.attendance.findMany({
               where: {
                 employeeId: emp.id,
@@ -1468,6 +1500,37 @@ export async function PATCH(req: Request) {
             netPay: serializeMoney(netPayDec),
           },
         })
+
+        const existingLine = await tx.payrollLine.findFirst({
+          where: {
+            employeeId: existing.employeeId,
+            run: {
+              month: existing.month,
+              year: existing.year,
+            },
+          },
+        })
+        if (existingLine) {
+          let cbObj: any = {}
+          try {
+            cbObj = existingLine.componentBreakdown ? JSON.parse(existingLine.componentBreakdown) : {}
+          } catch {}
+          cbObj.isManual = true
+          cbObj.manualBasic = basicDec.toString()
+          cbObj.manualAllowances = allowancesDec.toString()
+          cbObj.manualDeductions = deductionsDec.toString()
+          cbObj.manualNet = netPayDec.toString()
+
+          await tx.payrollLine.update({
+            where: { id: existingLine.id },
+            data: {
+              gross: basicDec.add(allowancesDec),
+              deductions: deductionsDec,
+              net: netPayDec,
+              componentBreakdown: JSON.stringify(cbObj),
+            },
+          })
+        }
       }
 
       let paidRecipient: { email: string; name: string; netPay: string; id: string } | null = null
