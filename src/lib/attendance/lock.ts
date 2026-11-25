@@ -14,12 +14,9 @@ export async function assertAttendanceNotLocked(
   tx?: Prisma.TransactionClient | PrismaClient,
   companyTimezone?: string
 ): Promise<void> {
-  const client = (tx || db) as any
-  if (!client.payrollRun?.findUnique) {
-    return
-  }
+  const client = tx || db
   let tz = companyTimezone
-  if (!tz && client.company?.findUnique) {
+  if (!tz) {
     const comp = await client.company.findUnique({
       where: { id: companyId },
       select: { timezone: true },
@@ -54,12 +51,9 @@ export async function isAttendanceLocked(
   tx?: Prisma.TransactionClient | PrismaClient,
   companyTimezone?: string
 ): Promise<{ locked: boolean; status?: string; month?: number; year?: number }> {
-  const client = (tx || db) as any
-  if (!client.payrollRun?.findUnique) {
-    return { locked: false }
-  }
+  const client = tx || db
   let tz = companyTimezone
-  if (!tz && client.company?.findUnique) {
+  if (!tz) {
     const comp = await client.company.findUnique({
       where: { id: companyId },
       select: { timezone: true },

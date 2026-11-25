@@ -54,6 +54,14 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'audit_test_id' }),
     },
+    calendarOverride: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    holiday: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
     $transaction: vi.fn(async (cb: (tx: any) => Promise<any>) => {
       return cb(db)
     }),
@@ -117,6 +125,16 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
       currency: 'INR',
       timezone: 'Asia/Kolkata',
     })
+
+    mockDb.company.findUnique.mockResolvedValue({
+      id: 'comp_alpha',
+      timezone: 'Asia/Kolkata',
+      weeklyOffDays: [0],
+    })
+    mockDb.calendarOverride.findMany.mockResolvedValue([])
+    mockDb.calendarOverride.findUnique.mockResolvedValue(null)
+    mockDb.holiday.findMany.mockResolvedValue([])
+    mockDb.holiday.findFirst.mockResolvedValue(null)
 
     // Default transaction mocks
     mockDb.payrollRun.create.mockResolvedValue({

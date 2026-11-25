@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from '@prisma/client'
 import { db } from '@/lib/db'
+import { ApiError } from '@/lib/api-auth'
 import { getWorkingDaysInRange, normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
 
 export interface AttendanceExceptionItem {
@@ -30,6 +31,14 @@ export async function getUnresolvedAttendanceExceptions(
   customEmployees?: EmployeeExceptionFilterInput[]
 ): Promise<AttendanceExceptionItem[]> {
   const client = tx || db
+
+  const payRule = await client.companyPayRule.findUnique({
+    where: { companyId },
+  })
+  if (!payRule) {
+    throw new ApiError(400, 'Company pay rule is not configured')
+  }
+
   const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
   const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
 

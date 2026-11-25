@@ -17,6 +17,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     calendarOverride: { findMany: vi.fn(), findUnique: vi.fn() },
     holiday: { findMany: vi.fn(), findFirst: vi.fn() },
     companyPayRule: { findUnique: vi.fn() },
+    attendanceSummary: { upsert: vi.fn(), create: vi.fn() },
+    payrollAdjustment: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn() },
+    latePunchQueue: { updateMany: vi.fn() },
     notification: { create: vi.fn() },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_id' }) },
     $transaction: vi.fn(async (cb: any) => cb(db)),
@@ -56,11 +59,18 @@ describe('2.3 Payroll LOP & Missing-Day Exceptions (Spec 4.d)', () => {
     vi.clearAllMocks()
     setAuthContext({ userId: 'usr_super', role: ROLES.SUPER_ADMIN, employeeId: null, name: 'Super Admin' })
 
+    const mockPayRule = {
+      id: 'cpr_1',
+      companyId: 'comp_1',
+      workingDaysBasis: 'CALENDAR',
+    }
     mockDb.company.findUnique.mockResolvedValue({
       id: 'comp_1',
       timezone: 'Asia/Kolkata',
       weeklyOffDays: [0], // Sundays off
+      payRule: mockPayRule,
     })
+    mockDb.companyPayRule.findUnique.mockResolvedValue(mockPayRule)
     mockDb.calendarOverride.findMany.mockResolvedValue([])
     mockDb.calendarOverride.findUnique.mockResolvedValue(null)
     mockDb.holiday.findMany.mockResolvedValue([])

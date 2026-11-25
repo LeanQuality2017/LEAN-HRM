@@ -23,6 +23,13 @@ const { mockDb, getAuthContext, setAuthContext, getScopedIds, setScopedIds } = v
   }
 
   const db = {
+    company: {
+      findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }),
+    },
+    payrollRun: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
     employee: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),

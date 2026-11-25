@@ -57,6 +57,10 @@ describe('2.1 Payroll RBAC & Separation of Duties', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setAuthContext(null)
+    mockDb.company.findUnique.mockResolvedValue({
+      id: 'comp_1',
+      timezone: 'Asia/Kolkata',
+    })
   })
 
   it('2.1 (a) HR CANNOT POST /api/payroll (returns 403)', async () => {

@@ -24,15 +24,28 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     holiday: {
       findUnique: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     companyPayRule: {
       findUnique: vi.fn(),
+    },
+    company: {
+      findUnique: vi.fn().mockResolvedValue({ id: 'company_alpha', timezone: 'Asia/Kolkata', weeklyOffDays: [0] }),
+    },
+    payrollRun: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
+    calendarOverride: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     attendance: {
       findUnique: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
     },
+    $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 
   return {

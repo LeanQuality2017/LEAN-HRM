@@ -13,6 +13,13 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
   let currentAuth: AuthContext | null = null
 
   const db = {
+    company: {
+      findUnique: vi.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }),
+    },
+    payrollRun: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
     employee: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),

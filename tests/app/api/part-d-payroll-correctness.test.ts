@@ -137,6 +137,12 @@ describe('PART D - Payroll Correctness (Recompute, Proration, Exceptions)', () =
   beforeEach(() => {
     vi.clearAllMocks()
     setAuthContext({ role: ROLES.SUPER_ADMIN, userId: 'u_super' })
+    mockDb.payrollAdjustment.findMany.mockResolvedValue([])
+    mockDb.companyPayRule.findUnique.mockResolvedValue({
+      id: 'cpr_1',
+      companyId: 'comp_alpha',
+      workingDaysBasis: 'CALENDAR',
+    })
   })
 
   // D2: Exception detector: mid-month joiner and mid-month leaver

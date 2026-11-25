@@ -46,6 +46,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     holiday: {
       findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }

@@ -53,6 +53,14 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     notification: {
       create: vi.fn(),
     },
+    calendarOverride: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    holiday: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 

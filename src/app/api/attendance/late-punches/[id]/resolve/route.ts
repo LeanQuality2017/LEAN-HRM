@@ -72,7 +72,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const result = await db.$transaction(async (tx) => {
       // Validate employee was NOT already credit-earning on punchDate
-      const targetDate = (queueItem as any).punchDate || queueItem.punchTime
+      const targetDate = queueItem.punchDate || queueItem.punchTime
       const dateKey = normalizeDateKey(targetDate, DEFAULT_TIMEZONE)
       const normalizedDate = dateKeyToUtcDate(dateKey)
 
@@ -86,7 +86,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       })
 
       if (att) {
-        const isExcluded = att.status === 'ABSENT' || att.status === 'LOP' || (att as any).isLop
+        const isExcluded = att.status === 'ABSENT' || att.status === 'LOP' || att.isLop
         if (!isExcluded) {
           throw new ApiError(409, `Date already credited: employee has non-LOP attendance on this date`)
         }
@@ -117,9 +117,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const payRule = await tx.companyPayRule.findUnique({
         where: { companyId: queueItem.companyId },
       })
+      if (!payRule) {
+        throw new ApiError(400, 'Company pay rule is not configured')
+      }
 
       let divisor: Prisma.Decimal
-      const basis = payRule?.workingDaysBasis?.toUpperCase() ?? 'CALENDAR'
+      const basis = payRule.workingDaysBasis?.toUpperCase() ?? 'CALENDAR'
       if (basis === 'FIXED_26') {
         divisor = new Prisma.Decimal('26.00')
       } else if (basis === 'FIXED_30') {
@@ -127,7 +130,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       } else {
         divisor = new Prisma.Decimal(calendarDaysInMonth)
       }
-      if (payRule?.lopDivisor && !new Prisma.Decimal(payRule.lopDivisor.toString()).isZero()) {
+      if (payRule.lopDivisor && !new Prisma.Decimal(payRule.lopDivisor.toString()).isZero()) {
         divisor = new Prisma.Decimal(payRule.lopDivisor.toString())
       }
 
@@ -144,9 +147,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         },
       })
 
-      const structure = empRecord ? resolveStructure(empRecord as any, punchMonth, punchYear) : null
+      const structure = empRecord ? resolveStructure(empRecord, punchMonth, punchYear) : null
+      const lopMode = (payRule as { lopDeductionMode?: string } | null)?.lopDeductionMode?.toUpperCase() ?? 'GROSS'
       const baseAmount = structure
-        ? structure.gross
+        ? (lopMode === 'BASIC' ? structure.basic : structure.gross)
         : (empRecord?.baseSalary ?? new Prisma.Decimal('0.00'))
 
       const perDayRate = baseAmount.dividedBy(divisor).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)

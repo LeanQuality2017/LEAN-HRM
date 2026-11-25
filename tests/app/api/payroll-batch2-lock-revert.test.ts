@@ -5,7 +5,8 @@ import type { AuthContext } from '@/lib/api-auth'
 const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
   let currentAuth: AuthContext | null = null
   const db = {
-    payrollRun: { findUnique: vi.fn(), update: vi.fn() },
+    company: { findUnique: vi.fn().mockResolvedValue({ id: 'comp_1', timezone: 'Asia/Kolkata' }) },
+    payrollRun: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     payroll: { updateMany: vi.fn() },
     payrollAdjustment: { updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     latePunchQueue: { updateMany: vi.fn(), update: vi.fn() },

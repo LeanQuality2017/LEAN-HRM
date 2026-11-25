@@ -68,6 +68,16 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setAuthContext(null)
+    mockDb.company.findUnique.mockResolvedValue({
+      id: 'comp_1',
+      timezone: 'Asia/Kolkata',
+      weeklyOffDays: [0],
+    })
+    mockDb.companyPayRule.findUnique.mockResolvedValue({
+      id: 'cpr_1',
+      companyId: 'comp_1',
+      workingDaysBasis: 'CALENDAR',
+    })
   })
 
   it('2.5 (a) GET /api/attendance/late-punches blocks unauthorized roles with 403', async () => {

@@ -114,12 +114,10 @@ export async function POST(req: Request) {
     // GUARD 1: OD-A1 (Date Window Enforcement)
     // -------------------------------------------------------------
     const now = new Date()
-    const targetComp = (db as any).company?.findUnique
-      ? await db.company.findUnique({
-          where: { id: targetCompanyId },
-          select: { timezone: true },
-        })
-      : null
+    const targetComp = await db.company.findUnique({
+      where: { id: targetCompanyId },
+      select: { timezone: true },
+    })
     const tz = targetComp?.timezone || 'Asia/Kolkata'
     const today = startOfZonedDay(now, tz)
 

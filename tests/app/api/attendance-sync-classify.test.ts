@@ -26,9 +26,23 @@ const { mockDb } = vi.hoisted(() => {
     },
     holiday: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
+    },
+    calendarOverride: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    company: {
+      findUnique: vi.fn().mockResolvedValue({ id: 'company_alpha', weeklyOffDays: [0] }),
     },
     companyPayRule: {
       findUnique: vi.fn(),
+    },
+    payrollRun: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
+    latePunchQueue: {
+      upsert: vi.fn(),
     },
     attendance: {
       findUnique: vi.fn(),
@@ -114,6 +128,7 @@ describe('Biometric Sync Attendance Classification Wiring (Step 4.5)', () => {
       timezone: 'Asia/Kolkata',
     })
     mockDb.holiday.findUnique.mockResolvedValue(null)
+    mockDb.holiday.findFirst.mockResolvedValue(null)
     mockDb.attendance.findUnique.mockResolvedValue(null)
     mockDb.attendance.create.mockResolvedValue({ id: 'att_created_id' })
     mockDb.attendance.update.mockResolvedValue({ id: 'att_updated_id' })
@@ -197,12 +212,14 @@ describe('Biometric Sync Attendance Classification Wiring (Step 4.5)', () => {
     mockDb.shift.findFirst.mockResolvedValue(shift930)
 
     // Mark 2026-06-10 as a holiday
-    mockDb.holiday.findUnique.mockResolvedValue({
+    const mockHol = {
       id: 'hol_1',
       companyId: 'company_alpha',
       date: new Date('2026-06-10T00:00:00.000Z'),
       name: 'Foundation Day',
-    })
+    }
+    mockDb.holiday.findUnique.mockResolvedValue(mockHol)
+    mockDb.holiday.findFirst.mockResolvedValue(mockHol)
 
     const res = await syncPost(
       createSyncRequest({

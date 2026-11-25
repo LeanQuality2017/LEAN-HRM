@@ -8,6 +8,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
   let currentAuth: AuthContext | null = null
 
   const db: any = {
+    company: {
+      findUnique: vi.fn().mockResolvedValue({ id: 'c1', timezone: 'Asia/Kolkata', weeklyOffDays: [0] }),
+    },
     latePunchQueue: {
       findUnique: vi.fn(),
       update: vi.fn(),
@@ -141,3 +144,4 @@ describe('F3: Late Punch Credit Calculation at Approval Time', () => {
     )
   })
 })
+

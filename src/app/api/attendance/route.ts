@@ -20,18 +20,16 @@ export async function POST() {
     // Resolve primary/earliest assignment for web check-in (employee self-punch)
     let companyId: string
     try {
-      companyId = await resolveAttendanceCompanyId(employeeId)
+      companyId = await resolveAttendanceCompanyId(auth.employeeId)
     } catch (err) {
       console.error('[attendance-scope]', err)
       throw new ApiError(400, 'No company assignment found')
     }
 
-    const company = (db as any).company?.findUnique
-      ? await db.company.findUnique({
-          where: { id: companyId },
-          select: { timezone: true },
-        })
-      : null
+    const company = await db.company.findUnique({
+      where: { id: companyId },
+      select: { timezone: true },
+    })
     const tz = company?.timezone || 'Asia/Kolkata'
     const today = startOfZonedDay(now, tz)
 
@@ -40,7 +38,7 @@ export async function POST() {
     // Resolve shift for employee on today's date
     let shift: ResolvedShift
     try {
-      const resolved = await resolveShiftForDate(employeeId, companyId, today, db)
+      const resolved = await resolveShiftForDate(auth.employeeId, companyId, today, db)
       shift = resolved.shift
     } catch (err) {
       console.error('[attendance-shift]', err)

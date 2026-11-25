@@ -267,13 +267,14 @@ export async function POST(req: Request) {
     }
 
     // Month rule: payroll creation is allowed only when month M has fully ended in the company timezone
-    const targetComp = (db as any).company?.findUnique
-      ? await db.company.findUnique({
-          where: { id: targetCompanyId },
-          select: { timezone: true },
-        })
-      : null
-    const tz = targetComp?.timezone || 'Asia/Kolkata'
+    const targetComp = await db.company.findUnique({
+      where: { id: targetCompanyId },
+      select: { timezone: true },
+    })
+    if (!targetComp) {
+      throw new ApiError(404, 'Company not found')
+    }
+    const tz = targetComp.timezone || 'Asia/Kolkata'
     const nowZoned = toZonedParts(new Date().toISOString(), tz)
     const isEnded = nowZoned.year > year || (nowZoned.year === year && nowZoned.month > month)
     if (!isEnded) {
@@ -353,21 +354,12 @@ export async function POST(req: Request) {
 
     // Execute Payroll Run Orchestration in ONE atomic transaction
     const { run, linesCreated, recipients, skipped } = await db.$transaction(async (tx) => {
-      // 1. Get or create default CompanyPayRule
-      let payRule = await tx.companyPayRule.findUnique({
+      // 1. Verify CompanyPayRule
+      const payRule = await tx.companyPayRule.findUnique({
         where: { companyId: targetCompanyId },
       })
       if (!payRule) {
-        payRule = await tx.companyPayRule.create({
-          data: {
-            companyId: targetCompanyId,
-            workingDaysBasis: 'CALENDAR',
-            otMultiplier: new Prisma.Decimal('1.50'),
-            payrollCutoffDay: 25,
-            currency: 'INR',
-            timezone: 'Asia/Kolkata',
-          },
-        })
+        throw new ApiError(400, 'Company pay rule is not configured')
       }
 
       // 2. Create PayrollRun header in DRAFT status
@@ -568,35 +560,32 @@ export async function POST(req: Request) {
         let adjustmentAdditions = new Prisma.Decimal('0.00')
         let adjustmentDeductions = new Prisma.Decimal('0.00')
         const adjustmentBreakdownItems: Array<{ id: string; type: string; reason: string; amount: string }> = []
-        let pendingAdjustments: any[] = []
 
-        if ((tx as any).payrollAdjustment?.findMany) {
-          pendingAdjustments = (await (tx as any).payrollAdjustment.findMany({
-            where: {
-              companyId: targetCompanyId,
-              employeeId: emp.id,
-              status: 'PENDING',
-              OR: [
-                { targetYear: { lt: year } },
-                { targetYear: year, targetMonth: { lte: month } },
-              ],
-            },
-          })) || []
+        const pendingAdjustments = await tx.payrollAdjustment.findMany({
+          where: {
+            companyId: targetCompanyId,
+            employeeId: emp.id,
+            status: 'PENDING',
+            OR: [
+              { targetYear: { lt: year } },
+              { targetYear: year, targetMonth: { lte: month } },
+            ],
+          },
+        })
 
-          for (const adj of pendingAdjustments) {
-            const adjAmt = new Prisma.Decimal(adj.amount.toString())
-            if (adj.type === 'ADDITION') {
-              adjustmentAdditions = adjustmentAdditions.add(adjAmt)
-            } else if (adj.type === 'DEDUCTION') {
-              adjustmentDeductions = adjustmentDeductions.add(adjAmt)
-            }
-            adjustmentBreakdownItems.push({
-              id: adj.id,
-              type: adj.type,
-              reason: adj.reason,
-              amount: adjAmt.toString(),
-            })
+        for (const adj of pendingAdjustments) {
+          const adjAmt = new Prisma.Decimal(adj.amount.toString())
+          if (adj.type === 'ADDITION') {
+            adjustmentAdditions = adjustmentAdditions.add(adjAmt)
+          } else if (adj.type === 'DEDUCTION') {
+            adjustmentDeductions = adjustmentDeductions.add(adjAmt)
           }
+          adjustmentBreakdownItems.push({
+            id: adj.id,
+            type: adj.type,
+            reason: adj.reason,
+            amount: adjAmt.toString(),
+          })
         }
 
         const finalGross = draft.gross.add(adjustmentAdditions)
@@ -641,10 +630,10 @@ export async function POST(req: Request) {
           },
         })
 
-        if (pendingAdjustments.length > 0 && (tx as any).payrollAdjustment?.updateMany) {
-          await (tx as any).payrollAdjustment.updateMany({
+        if (pendingAdjustments.length > 0) {
+          await tx.payrollAdjustment.updateMany({
             where: {
-              id: { in: pendingAdjustments.map((a: any) => a.id) },
+              id: { in: pendingAdjustments.map((a) => a.id) },
             },
             data: {
               status: 'APPLIED',
@@ -652,9 +641,9 @@ export async function POST(req: Request) {
               appliedRunId: payrollRun.id,
             },
           })
-          const lpIds = pendingAdjustments.map((a: any) => a.sourceLatePunchId).filter(Boolean)
-          if (lpIds.length > 0 && (tx as any).latePunchQueue?.updateMany) {
-            await (tx as any).latePunchQueue.updateMany({
+          const lpIds = pendingAdjustments.map((a) => a.sourceLatePunchId).filter((id): id is string => Boolean(id))
+          if (lpIds.length > 0) {
+            await tx.latePunchQueue.updateMany({
               where: { id: { in: lpIds } },
               data: { status: 'APPLIED' },
             })
@@ -856,13 +845,14 @@ export async function PATCH(req: Request) {
       const nextStatus = body.status ?? existingRun.status
 
       if (nextStatus === PAYROLL_STATUS.PROCESSED && existingRun.status !== PAYROLL_STATUS.PROCESSED) {
-        const runComp = (db as any).company?.findUnique
-          ? await db.company.findUnique({
-              where: { id: existingRun.companyId },
-              select: { timezone: true },
-            })
-          : null
-        const tz = runComp?.timezone || 'Asia/Kolkata'
+        const runComp = await db.company.findUnique({
+          where: { id: existingRun.companyId },
+          select: { timezone: true },
+        })
+        if (!runComp) {
+          throw new ApiError(404, 'Company not found')
+        }
+        const tz = runComp.timezone || 'Asia/Kolkata'
         const nowZoned = toZonedParts(new Date().toISOString(), tz)
         const isEnded =
           nowZoned.year > existingRun.year ||
@@ -935,13 +925,17 @@ export async function PATCH(req: Request) {
           }
 
           // 2. Recompute every employee's PayrollLine and run totals INSIDE the transaction
-          const comp = (tx as any).company?.findUnique
-            ? await (tx as any).company.findUnique({
-                where: { id: existingRun.companyId },
-                include: { payRule: true },
-              })
-            : null
-          const payRule: CompanyPayRuleInput = comp?.payRule || { workingDaysBasis: 'CALENDAR' }
+          const comp = await tx.company.findUnique({
+            where: { id: existingRun.companyId },
+            include: { payRule: true },
+          })
+          if (!comp) {
+            throw new ApiError(404, 'Company not found')
+          }
+          if (!comp.payRule) {
+            throw new ApiError(400, 'Company pay rule is not configured')
+          }
+          const payRule: CompanyPayRuleInput = comp.payRule
 
           const employees = await tx.employee.findMany({
             where: {
@@ -1035,32 +1029,30 @@ export async function PATCH(req: Request) {
               }
             }
 
-            const summary = (tx as any).attendanceSummary?.upsert
-              ? await (tx as any).attendanceSummary.upsert({
-                  where: {
-                    employeeId_companyId_month_year: {
-                      employeeId: emp.id,
-                      companyId: existingRun.companyId,
-                      month: existingRun.month,
-                      year: existingRun.year,
-                    },
-                  },
-                  create: {
-                    employeeId: emp.id,
-                    companyId: existingRun.companyId,
-                    month: existingRun.month,
-                    year: existingRun.year,
-                    presentDays: new Prisma.Decimal(presentCount),
-                    lopDays: new Prisma.Decimal(attendanceLopCount),
-                    otHours: new Prisma.Decimal(otHoursCount),
-                  },
-                  update: {
-                    presentDays: new Prisma.Decimal(presentCount),
-                    lopDays: new Prisma.Decimal(attendanceLopCount),
-                    otHours: new Prisma.Decimal(otHoursCount),
-                  },
-                })
-              : null
+            const summary = await tx.attendanceSummary.upsert({
+              where: {
+                employeeId_companyId_month_year: {
+                  employeeId: emp.id,
+                  companyId: existingRun.companyId,
+                  month: existingRun.month,
+                  year: existingRun.year,
+                },
+              },
+              create: {
+                employeeId: emp.id,
+                companyId: existingRun.companyId,
+                month: existingRun.month,
+                year: existingRun.year,
+                presentDays: new Prisma.Decimal(presentCount),
+                lopDays: new Prisma.Decimal(attendanceLopCount),
+                otHours: new Prisma.Decimal(otHoursCount),
+              },
+              update: {
+                presentDays: new Prisma.Decimal(presentCount),
+                lopDays: new Prisma.Decimal(attendanceLopCount),
+                otHours: new Prisma.Decimal(otHoursCount),
+              },
+            })
 
             const fyStartYear = existingRun.month >= 4 ? existingRun.year : existingRun.year - 1
             const fyEndYear = fyStartYear + 1
@@ -1136,35 +1128,32 @@ export async function PATCH(req: Request) {
             let adjustmentAdditions = new Prisma.Decimal('0.00')
             let adjustmentDeductions = new Prisma.Decimal('0.00')
             const adjustmentBreakdownItems: Array<{ id: string; type: string; reason: string; amount: string }> = []
-            let pendingAdjustments: any[] = []
 
-            if ((tx as any).payrollAdjustment?.findMany) {
-              pendingAdjustments = (await (tx as any).payrollAdjustment.findMany({
-                where: {
-                  companyId: existingRun.companyId,
-                  employeeId: emp.id,
-                  status: 'PENDING',
-                  OR: [
-                    { targetYear: { lt: existingRun.year } },
-                    { targetYear: existingRun.year, targetMonth: { lte: existingRun.month } },
-                  ],
-                },
-              })) || []
+            const pendingAdjustments = await tx.payrollAdjustment.findMany({
+              where: {
+                companyId: existingRun.companyId,
+                employeeId: emp.id,
+                status: 'PENDING',
+                OR: [
+                  { targetYear: { lt: existingRun.year } },
+                  { targetYear: existingRun.year, targetMonth: { lte: existingRun.month } },
+                ],
+              },
+            })
 
-              for (const adj of pendingAdjustments) {
-                const adjAmt = new Prisma.Decimal(adj.amount.toString())
-                if (adj.type === 'ADDITION') {
-                  adjustmentAdditions = adjustmentAdditions.add(adjAmt)
-                } else if (adj.type === 'DEDUCTION') {
-                  adjustmentDeductions = adjustmentDeductions.add(adjAmt)
-                }
-                adjustmentBreakdownItems.push({
-                  id: adj.id,
-                  type: adj.type,
-                  reason: adj.reason,
-                  amount: adjAmt.toString(),
-                })
+            for (const adj of pendingAdjustments) {
+              const adjAmt = new Prisma.Decimal(adj.amount.toString())
+              if (adj.type === 'ADDITION') {
+                adjustmentAdditions = adjustmentAdditions.add(adjAmt)
+              } else if (adj.type === 'DEDUCTION') {
+                adjustmentDeductions = adjustmentDeductions.add(adjAmt)
               }
+              adjustmentBreakdownItems.push({
+                id: adj.id,
+                type: adj.type,
+                reason: adj.reason,
+                amount: adjAmt.toString(),
+              })
             }
 
             const finalGross = draft.gross.add(adjustmentAdditions)
@@ -1222,10 +1211,10 @@ export async function PATCH(req: Request) {
               },
             })
 
-            if (pendingAdjustments.length > 0 && (tx as any).payrollAdjustment?.updateMany) {
-              await (tx as any).payrollAdjustment.updateMany({
+            if (pendingAdjustments.length > 0) {
+              await tx.payrollAdjustment.updateMany({
                 where: {
-                  id: { in: pendingAdjustments.map((a: any) => a.id) },
+                  id: { in: pendingAdjustments.map((a) => a.id) },
                 },
                 data: {
                   status: 'APPLIED',
@@ -1233,9 +1222,9 @@ export async function PATCH(req: Request) {
                   appliedRunId: existingRun.id,
                 },
               })
-              const lpIds = pendingAdjustments.map((a: any) => a.sourceLatePunchId).filter(Boolean)
-              if (lpIds.length > 0 && (tx as any).latePunchQueue?.updateMany) {
-                await (tx as any).latePunchQueue.updateMany({
+              const lpIds = pendingAdjustments.map((a) => a.sourceLatePunchId).filter((id): id is string => Boolean(id))
+              if (lpIds.length > 0) {
+                await tx.latePunchQueue.updateMany({
                   where: { id: { in: lpIds } },
                   data: { status: 'APPLIED' },
                 })

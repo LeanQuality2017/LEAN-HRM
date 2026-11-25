@@ -54,28 +54,24 @@ export async function getCompanyDayStatus(
   const dayOfWeek = new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).getUTCDay()
 
   // 1. Check CalendarOverride (highest priority)
-  const override = (client as any).calendarOverride?.findUnique
-    ? await (client as any).calendarOverride.findUnique({
-        where: {
-          companyId_date: {
-            companyId,
-            date: normalizedDate,
-          },
-        },
-      })
-    : null
+  const override = await client.calendarOverride.findUnique({
+    where: {
+      companyId_date: {
+        companyId,
+        date: normalizedDate,
+      },
+    },
+  })
 
   if (override) {
     return override.type as DayStatus
   }
 
   // 2. Check company.weeklyOffDays
-  const company = (client as any).company?.findUnique
-    ? await (client as any).company.findUnique({
-        where: { id: companyId },
-        select: { weeklyOffDays: true },
-      })
-    : null
+  const company = await client.company.findUnique({
+    where: { id: companyId },
+    select: { weeklyOffDays: true },
+  })
 
   const weeklyOffDays = company?.weeklyOffDays?.length ? company.weeklyOffDays : [0]
   if (weeklyOffDays.includes(dayOfWeek)) {
@@ -83,23 +79,12 @@ export async function getCompanyDayStatus(
   }
 
   // 3. Check Holiday table
-  const holiday = (client as any).holiday?.findFirst
-    ? await (client as any).holiday.findFirst({
-        where: {
-          companyId,
-          date: normalizedDate,
-        },
-      })
-    : (client as any).holiday?.findUnique
-      ? await (client as any).holiday.findUnique({
-          where: {
-            companyId_date: {
-              companyId,
-              date: normalizedDate,
-            },
-          },
-        })
-      : null
+  const holiday = await client.holiday.findFirst({
+    where: {
+      companyId,
+      date: normalizedDate,
+    },
+  })
 
   if (holiday) {
     return 'HOLIDAY'
@@ -137,23 +122,19 @@ export async function getWorkingDaysInRange(
   }
 
   // 1. Fetch company weeklyOffDays
-  const company = (client as any).company?.findUnique
-    ? await (client as any).company.findUnique({
-        where: { id: companyId },
-        select: { weeklyOffDays: true },
-      })
-    : null
+  const company = await client.company.findUnique({
+    where: { id: companyId },
+    select: { weeklyOffDays: true },
+  })
   const weeklyOffDays = company?.weeklyOffDays?.length ? company.weeklyOffDays : [0]
 
   // 2. Batch fetch all CalendarOverrides in the range
-  const overrides = (client as any).calendarOverride?.findMany
-    ? await (client as any).calendarOverride.findMany({
-        where: {
-          companyId,
-          date: { gte: startUtc, lte: endUtc },
-        },
-      })
-    : []
+  const overrides = await client.calendarOverride.findMany({
+    where: {
+      companyId,
+      date: { gte: startUtc, lte: endUtc },
+    },
+  })
   const overrideMap = new Map<string, DayStatus>()
   for (const o of overrides) {
     const k = normalizeDateKey(o.date, DEFAULT_TIMEZONE)
@@ -161,14 +142,12 @@ export async function getWorkingDaysInRange(
   }
 
   // 3. Batch fetch all Holidays in the range
-  const holidays = (client as any).holiday?.findMany
-    ? await (client as any).holiday.findMany({
-        where: {
-          companyId,
-          date: { gte: startUtc, lte: endUtc },
-        },
-      })
-    : []
+  const holidays = await client.holiday.findMany({
+    where: {
+      companyId,
+      date: { gte: startUtc, lte: endUtc },
+    },
+  })
   const holidaySet = new Set<string>()
   for (const h of holidays) {
     const k = normalizeDateKey(h.date, DEFAULT_TIMEZONE)
