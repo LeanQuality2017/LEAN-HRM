@@ -251,7 +251,7 @@ describe('PART E - Late Punch Queue & Payroll Adjustments', () => {
       },
     })
 
-    const req = new Request('http://localhost:3000/api/payroll/adjustments/adj_1', {
+    const req = new Request('http://localhost:3000/api/payroll/adjustments/adj_1?reason=Test%20drop', {
       method: 'DELETE',
     })
 

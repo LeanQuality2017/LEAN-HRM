@@ -13,6 +13,13 @@ export async function DELETE(
     const { id } = await params
     if (!id) throw new ApiError(400, 'id is required')
 
+    const url = new URL(req.url)
+    const rawBody = await req.json().catch(() => ({}))
+    const reason = (typeof rawBody?.reason === 'string' ? rawBody.reason : url.searchParams.get('reason') || '').trim()
+    if (!reason || reason.length < 3) {
+      throw new ApiError(400, 'Reason is required (at least 3 characters) to drop an adjustment')
+    }
+
     const adjustment = await db.payrollAdjustment.findUnique({
       where: { id },
       include: { appliedRun: true },
@@ -52,6 +59,7 @@ export async function DELETE(
         companyId: adjustment.companyId,
         employeeId: adjustment.employeeId,
         sourceLatePunchId: adjustment.sourceLatePunchId,
+        reason,
       })
 
       return updated
