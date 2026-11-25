@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { ADMIN_ROLES, ATTENDANCE_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
@@ -152,28 +153,50 @@ export async function POST(req: Request) {
 
           const normalizedPunchDate = startOfZonedDay(punchInstant, timeZone)
 
-          await tx.latePunchQueue.upsert({
-            where: {
-              employeeId_punchDate: {
+          try {
+            await tx.latePunchQueue.upsert({
+              where: {
+                employeeId_punchDate: {
+                  employeeId: emp.id,
+                  punchDate: normalizedPunchDate,
+                },
+              },
+              create: {
+                companyId: targetCompanyId,
                 employeeId: emp.id,
                 punchDate: normalizedPunchDate,
+                punchTime: punchInstant,
+                deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
+                status: 'PENDING',
+                targetMonth: lockInfo.month ?? normalizedPunchDate.getUTCMonth() + 1,
+                targetYear: lockInfo.year ?? normalizedPunchDate.getUTCFullYear(),
               },
-            },
-            create: {
-              companyId: targetCompanyId,
-              employeeId: emp.id,
-              punchDate: normalizedPunchDate,
-              punchTime: punchInstant,
-              deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
-              status: 'PENDING',
-              targetMonth: lockInfo.month ?? normalizedPunchDate.getUTCMonth() + 1,
-              targetYear: lockInfo.year ?? normalizedPunchDate.getUTCFullYear(),
-            },
-            update: {
-              punchTime: punchInstant,
-              deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
-            },
-          })
+              update: {
+                punchTime: punchInstant,
+                deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
+              },
+            })
+          } catch (err: unknown) {
+            if (
+              err instanceof Prisma.PrismaClientKnownRequestError &&
+              err.code === 'P2002'
+            ) {
+              await tx.latePunchQueue.update({
+                where: {
+                  employeeId_punchDate: {
+                    employeeId: emp.id,
+                    punchDate: normalizedPunchDate,
+                  },
+                },
+                data: {
+                  punchTime: punchInstant,
+                  deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
+                },
+              })
+            } else {
+              throw err
+            }
+          }
           return
         }
 
