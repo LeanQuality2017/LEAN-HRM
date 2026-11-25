@@ -902,7 +902,7 @@ export async function PATCH(req: Request) {
           }
         }
       }
-      const { updatedRun, paidRecipients } = await db.$transaction(async (tx) => {
+      const { updatedRun, paidRecipients, manualEmployeeCodes } = await db.$transaction(async (tx) => {
         const lockedRun = await tx.payrollRun.updateMany({
           where: {
             id: existingRun.id,
@@ -920,6 +920,7 @@ export async function PATCH(req: Request) {
         let runningDeductions = existingRun.totalDeductions
         let runningStatutory = existingRun.totalStatutory
         let runningNet = existingRun.totalNet
+        const manualEmployeeCodes: string[] = []
 
         if (nextStatus === PAYROLL_STATUS.PROCESSED && existingRun.status !== PAYROLL_STATUS.PROCESSED) {
           // 1. Validate exceptions first inside the same transaction; if any exist, abort
@@ -972,8 +973,8 @@ export async function PATCH(req: Request) {
 
           for (const emp of activeEmployees) {
             const existingLine = existingRun.lines.find((l) => l.employeeId === emp.id)
-            let isManualLine = false
-            if (existingLine?.componentBreakdown) {
+            let isManualLine = existingLine?.isManual ?? false
+            if (!isManualLine && existingLine?.componentBreakdown) {
               try {
                 const parsed = JSON.parse(existingLine.componentBreakdown)
                 if (parsed.isManual === true) {
@@ -983,10 +984,7 @@ export async function PATCH(req: Request) {
             }
 
             if (isManualLine && existingLine) {
-              runningGross = runningGross.add(existingLine.gross)
-              runningDeductions = runningDeductions.add(existingLine.deductions)
-              runningStatutory = runningStatutory.add(existingLine.statutory)
-              runningNet = runningNet.add(existingLine.net)
+              manualEmployeeCodes.push(emp.employeeCode)
               continue
             }
 
@@ -1201,6 +1199,7 @@ export async function PATCH(req: Request) {
                 net: finalNet,
                 daysPaid: draft.daysPaid,
                 lopDays: draft.lopDays,
+                isManual: false,
                 componentBreakdown: finalComponentBreakdown,
               },
               update: {
@@ -1211,6 +1210,7 @@ export async function PATCH(req: Request) {
                 net: finalNet,
                 daysPaid: draft.daysPaid,
                 lopDays: draft.lopDays,
+                isManual: false,
                 componentBreakdown: finalComponentBreakdown,
               },
             })
@@ -1344,6 +1344,8 @@ export async function PATCH(req: Request) {
             oldTotalNet: serializeMoney(existingRun.totalNet),
             newTotalNet: serializeMoney(run.totalNet),
             totalNet: serializeMoney(existingRun.totalNet),
+            manualLinesPreserved: manualEmployeeCodes.length,
+            manualEmployeeCodes,
           })
         } else if (nextStatus === PAYROLL_STATUS.LOCKED && existingRun.status !== PAYROLL_STATUS.LOCKED) {
           await logAudit(tx, auth.userId, AUDIT_ACTIONS.PAYROLL_LOCK, 'PayrollRun', existingRun.id, {
@@ -1373,7 +1375,7 @@ export async function PATCH(req: Request) {
           })
         }
 
-        return { updatedRun: run, paidRecipients: paidRecipientsList }
+        return { updatedRun: run, paidRecipients: paidRecipientsList, manualEmployeeCodes }
       })
 
       // Queue payslipReady email on PAYROLL PAID transition (respects EMAIL_ENABLED inside mailer)
@@ -1396,6 +1398,8 @@ export async function PATCH(req: Request) {
           totalDeductions: serializeMoney(updatedRun.totalDeductions),
           totalStatutory: serializeMoney(updatedRun.totalStatutory),
           totalNet: serializeMoney(updatedRun.totalNet),
+          manualLinesPreserved: manualEmployeeCodes.length,
+          manualEmployeeCodes,
         },
       })
     }
@@ -1549,6 +1553,7 @@ export async function PATCH(req: Request) {
           await tx.payrollLine.update({
             where: { id: existingLine.id },
             data: {
+              isManual: true,
               gross: basicDec.add(allowancesDec),
               deductions: deductionsDec,
               net: netPayDec,

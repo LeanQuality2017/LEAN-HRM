@@ -229,6 +229,17 @@ describe('F6: Atomic Recompute Lock & Manual Line Preservation', () => {
 
     const res = await patchPayroll(req)
     expect(res.status).toBe(200)
+    const json = await res.json()
+    expect(json.data.manualLinesPreserved).toBe(1)
+    expect(json.data.manualEmployeeCodes).toEqual(['EMP_MANUAL'])
+
+    expect(mockDb.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          meta: expect.stringContaining('"manualLinesPreserved":1'),
+        }),
+      })
+    )
 
     // Verify payrollLine.upsert was NOT called for emp_manual (manual line preserved)
     expect(mockDb.payrollLine.upsert).not.toHaveBeenCalled()
