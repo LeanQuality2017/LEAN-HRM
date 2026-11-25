@@ -12,6 +12,7 @@ import {
   type ResolvedShift,
 } from '@/lib/attendance'
 import { getCompanyDayStatus } from '@/lib/calendar'
+import { startOfZonedDay } from '@/lib/attendance/timezone'
 import { isAttendanceLocked } from '@/lib/attendance/lock'
 
 // NOTE: POST /api/attendance/sync is a machine-to-machine biometric device endpoint
@@ -134,33 +135,35 @@ export async function POST(req: Request) {
 
       // Per-item transaction for atomic merge upsert
       await db.$transaction(async (tx) => {
-        const lockInfo = await isAttendanceLocked(targetCompanyId, targetDate, tx)
+        const lockInfo = await isAttendanceLocked(targetCompanyId, targetDate, tx, timeZone)
         if (lockInfo.locked) {
-          const punchTime = punch.checkIn
+          const punchInstant = punch.checkIn
             ? new Date(punch.checkIn)
             : punch.checkOut
               ? new Date(punch.checkOut)
               : targetDate
 
+          const normalizedPunchDate = startOfZonedDay(punchInstant, timeZone)
+
           await tx.latePunchQueue.upsert({
             where: {
               employeeId_punchDate: {
                 employeeId: emp.id,
-                punchDate: targetDate,
+                punchDate: normalizedPunchDate,
               },
             },
             create: {
               companyId: targetCompanyId,
               employeeId: emp.id,
-              punchDate: targetDate,
-              punchTime,
+              punchDate: normalizedPunchDate,
+              punchTime: punchInstant,
               deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
               status: 'PENDING',
-              targetMonth: lockInfo.month ?? targetDate.getUTCMonth() + 1,
-              targetYear: lockInfo.year ?? targetDate.getUTCFullYear(),
+              targetMonth: lockInfo.month ?? normalizedPunchDate.getUTCMonth() + 1,
+              targetYear: lockInfo.year ?? normalizedPunchDate.getUTCFullYear(),
             },
             update: {
-              punchTime,
+              punchTime: punchInstant,
               deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
             },
           })
