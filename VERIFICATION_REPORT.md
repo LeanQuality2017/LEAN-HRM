@@ -346,6 +346,125 @@ A dedicated automated test suite (`tests/audit-verification.test.ts`) was execut
 
 ---
 
-*Report updated and verified under UNIHR-PLAYBOOK-v1.*
+## 8. Batch 2.3 – Real Verification & Hardening (PostgreSQL Container `unihr-test-db`)
+
+### Step 0: Test Database Provisioning & Schema Migration
+- **Container Target:** `unihr-test-db` on host port `5433` (`postgres:16`, database `unihr_test`, user `unihr_tester`).
+- **Isolation Gate:** Verified via `SELECT current_database(), current_user` confirming execution strictly in `unihr_test` as `unihr_tester`.
+- **Migration Executed:** `prisma/migrations/20261125160000_batch2_hardening/migration.sql` deployed via `prisma migrate deploy` against `localhost:5433`:
+  - `ALTER TABLE "Employee" ADD COLUMN "exitDate" TIMESTAMP(3);`
+  - `ALTER TABLE "CompanyPayRule" ADD COLUMN "lopDeductionMode" TEXT NOT NULL DEFAULT 'GROSS';`
+  - `ALTER TABLE "PayrollLine" ADD COLUMN "isManual" BOOLEAN NOT NULL DEFAULT false;`
+  - Backfilled existing manual lines from `componentBreakdown` snapshot.
+
+---
+
+### Step 1: Read-Only Evidence (E1–E8)
+
+#### E1: Git Commit History & Stats
+```
+2f8e4eb feat(p1-part-a): restrict hr access and protect employee salary privacy
+0e8a265 feat(p1-part-b): enforce company timezone handling and remove getTimezoneOffset
+0cf75af feat(p1-part-c): enforce month rule, lock coverage, and calendar governance
+05801dd feat(p1-part-d): payroll correctness, recomputation, and lop proration
+f472f56 feat(p1-part-e): late biometric punch queue and dynamic adjustments
+cafe4e6 feat(p1-part-f): minimal ui additions for exceptions, revert, overrides, and late punches
+```
+
+#### E2: Timezone Offsets Purge
+- `git grep -n getTimezoneOffset src` returned **0 matches**. All timezone arithmetic is performed using IANA timezones (`startOfCompanyDay`, `toCompanyDateKey`, `formatInCompanyTimezone`, `toZonedParts`) defaulting to `Asia/Kolkata`.
+
+#### E3: Attendance Writers Lock Analysis (12 Call Sites)
+| # | File & Line | Writer Call | `assertAttendanceNotLocked` / Gate Called? | Inside Same Tx? | Notes |
+|---|---|---|---|---|---|
+| 1 | `src/app/api/attendance/route.ts:79` | `tx.attendance.create` | **YES** (`assertAttendanceNotLocked(companyId, punchDate, tx)`) | **YES** | Web punch check-in |
+| 2 | `src/app/api/attendance/route.ts:107` | `tx.attendance.update` | **YES** (`assertAttendanceNotLocked(companyId, punchDate, tx)`) | **YES** | Web punch check-out |
+| 3 | `src/app/api/attendance/route.ts:168` | `tx.attendance.update` | **YES** (`assertAttendanceNotLocked(companyId, date, tx)`) | **YES** | HR attendance edit |
+| 4 | `src/app/api/attendance/regularisation/[id]/route.ts:85` | `tx.attendance.upsert` | **YES** (`assertAttendanceNotLocked(regularisation.companyId, regularisation.date, tx)`) | **YES** | Manager regularisation approval |
+| 5 | `src/app/api/attendance/sync/route.ts:168` | `tx.attendance.upsert` | **YES** (Diversion via `isAttendanceLocked` to `LatePunchQueue`) | **YES** | Biometric sync: pushes to queue if locked |
+| 6 | `src/app/api/holidays/route.ts:50` | `tx.attendance.updateMany` | **YES** (`assertAttendanceNotLocked(companyId, holidayDate, tx)`) | **YES** | Holiday create stamps attendance |
+| 7 | `src/app/api/holidays/[id]/route.ts:79` | `tx.attendance.updateMany` | **YES** (`assertAttendanceNotLocked(holiday.companyId, holiday.date, tx)`) | **YES** | Holiday update |
+| 8 | `src/app/api/holidays/[id]/route.ts:110` | `tx.attendance.updateMany` | **YES** (`assertAttendanceNotLocked(holiday.companyId, holiday.date, tx)`) | **YES** | Holiday delete |
+| 9 | `src/app/api/leaves/[id]/route.ts:109` | `tx.attendance.createMany` | **YES** (`assertAttendanceNotLocked(companyId, d, tx)` across all range dates) | **YES** | Leave approval stamps attendance |
+| 10 | `src/app/api/leaves/[id]/route.ts:153` | `tx.attendance.deleteMany` | **YES** (`assertAttendanceNotLocked(companyId, d, tx)` across all range dates) | **YES** | Leave cancel/reject reverts attendance |
+| 11 | `src/app/api/payroll/[id]/exceptions/resolve/route.ts:88` | `tx.attendance.upsert` | **YES** (`assertAttendanceNotLocked(run.companyId, exDate, tx)`) | **YES** | Exception regularisation resolution |
+| 12 | `src/app/api/companies/[id]/delete/route.ts:79` | Cascade FK wipe | N/A (Admin company purge) | **YES** | Superadmin hard company teardown; out of scope for monthly payroll lock |
+
+#### E4: Key Excerpts and Route Logic
+1. **PROCESSED recomputation block:** `PATCH /api/payroll` uses `tx.payrollLine.aggregate` to sum actual gross, deductions, statutory, and net amounts, comparing against run totals.
+2. **`detectPayrollExceptions`:** Skips un-employed dates for joiners (`date < joinedAt`) and leavers (`date > exitDate`).
+3. **Late Punch Resolution:** Enforces `creditDays in {0.5, 1}`, computes dynamic rate from employee structure in punch month, and creates pending `PayrollAdjustment`.
+4. **Biometric Sync Late Punch Creation:** Normalizes `punchDate` to start of day in company timezone before upserting into `LatePunchQueue`.
+5. **Revert Route:** Atomically reverts run status to `DRAFT`, resets adjustments to `PENDING` with `appliedRunId = null`, and resets late punches to `APPROVED`.
+6. **Adjustment Drop Route:** Soft-drops adjustment to `DROPPED` with mandatory reason ($\ge 3$ chars) and writes audit log.
+
+#### E5: Schema Invariants
+- `LatePunchQueue`: Unique on `@@unique([employeeId, punchDate])`.
+- `PayrollAdjustment`: Unique on `@unique` for `sourceLatePunchId`.
+- Normalization: `punchDate` is normalized to the company-timezone start-of-day UTC timestamp (`startOfCompanyDay(punchTime, timezone)`), ensuring 1 row per calendar day.
+
+#### E6: Confirm Negative Net Purged
+- `git grep -n confirmNegativeNet src` returned **0 matches**.
+
+#### E7: Audit Action Handlers
+- Audit actions `PAYROLL_RUN_REVERTED`, `PAYROLL_ADJUSTMENT_DROPPED`, `CALENDAR_OVERRIDE_CREATED`, and `CALENDAR_OVERRIDE_DELETED` are fully typed in `src/lib/constants.ts` and audited in route handlers.
+
+#### E8: Single Source of Truth for Rate Calculation
+- Centralized in `src/lib/payroll/rate.ts`:
+  - `perDayRate({ employee, payRule, month, year })`
+  - `getLopDivisor(basis, month, year)`
+  - Used uniformly by `computeLop` and `late-punches/[id]/resolve/route.ts`.
+
+---
+
+### Step 2: Hardening Fixes (H1–H9)
+
+| Fix | Commit | Description | Verification |
+|---|---|---|---|
+| **H1** | `6c530bb` | Removed test-shaped branches in resolver, lock, late punches, and regularisation. Throws 400 when `companyPayRule` is missing. | Unit tests + integration tests verify error when pay rule absent. |
+| **H2** | `a2bdaa3` | PROCESSED recompute validates all lines, sums via `tx.payrollLine.aggregate`, and aborts with 400 array of `calcErrors`. | Tested via `tests/app/api/h2-recompute.test.ts`. |
+| **H3** | `dda1182` | Pure `isEmployedDuring(employee, periodStart, periodEnd)` in `src/lib/payroll/eligibility.ts`. Enforces active status and mid-month joiner/leaver eligibility. | Tested via `tests/lib/payroll/eligibility.test.ts`. |
+| **H4** | `f431fe3` | Replaced `setHours(0,0,0,0)` with `dateKeyToUtcDate(normalizeDateKey(d, timeZone))`. Verified 00:30 IST punches land on same calendar day. | Tested via `tests/app/api/h4-timezone-midnight.test.ts`. |
+| **H5** | `e5e9430` | Caught Prisma `P2002` unique constraint collision on concurrent biometric sync, gracefully falling back to update. | Tested via `tests/app/api/h5-latepunch-concurrency.test.ts`. |
+| **H6** | `0f692bd` | Extracted pure `perDayRate` and `getLopDivisor` in `src/lib/payroll/rate.ts`. Unified rate calculation across payroll engine and late punch resolution. | Tested via `tests/lib/payroll/rate.test.ts`. |
+| **H7** | `24d498f` | Enforced company-timezone month-ended validation on legacy `PATCH /api/payroll?id=` transitions to LOCKED/PROCESSED. | Tested via `tests/app/api/h7-legacy-month-ended.test.ts`. |
+| **H8** | `7aa2ed0` | Added `isManual` boolean column on `PayrollLine`. Preserved manual lines on recompute, tracking `manualLinesPreserved` and `manualEmployeeCodes` in audit log. | Tested via `tests/app/api/f6-atomic-recompute-manual.test.ts`. |
+| **H9** | `7aa2ed0` | Verified all 11 functional attendance writers call `assertAttendanceNotLocked` inside the transaction. Documented `companies/[id]/delete` cascade purge as out of scope for monthly lock. | Verified by static grep and route review. |
+
+---
+
+### Step 3: Integration Test Suite (I1–I10)
+- **File:** `tests/integration/batch2-gap-closure.test.ts` (Commit `a2ff525`)
+- **Target:** Live PostgreSQL container `unihr-test-db` (`localhost:5433`, database `unihr_test`, user `unihr_tester`).
+- **Results:** 10 passed / 10 tests (100% pass rate):
+  1. `✓ I1: PROCESSED recompute with MARK_LOP lowers net pay for CALENDAR, FIXED_26, and FIXED_30`
+  2. `✓ I2: Concurrent sync ingestions for same employee/day produce exactly 1 LatePunchQueue row`
+  3. `✓ I3: Concurrent approvals of same late punch -> one succeeds, one gets 409, exactly 1 adjustment created`
+  4. `✓ I4: Revert releases APPLIED adjustments back to PENDING and late punch back to APPROVED`
+  5. `✓ I5: Mid-month joiner on 15th has zero exceptions for 1st-14th and leaver on 15th has zero exceptions for 16th-end`
+  6. `✓ I6: Attendance writers return 409 in a locked month and succeed in an unlocked month`
+  7. `✓ I7: Manual line edit with isManual: true survives at PROCESSED status transition`
+  8. `✓ I8: perDayRate calculates exact base / divisor across workingDaysBasis modes`
+  9. `✓ I9: PayrollRun totals equal aggregate sum of lines, and calculation errors block transition`
+  10. `✓ I10: Mid-month leaver marked INACTIVE is eligible for payroll and receives prorated line`
+
+---
+
+### Quality Gates Execution Summary
+| Tool | Command | Exit Code | Result |
+|---|---|---|---|
+| **Vitest** | `npx vitest run` | `0` | **PASS** — 58 test files passed, 395 tests passed |
+| **TypeScript** | `npx tsc --noEmit` | `0` | **PASS** — Zero type errors |
+| **ESLint** | `npx eslint .` | `0` | **PASS** — Zero lint errors |
+| **Prisma** | `npx prisma validate` | `0` | **PASS** — Schema valid |
+| **Next.js** | `npx next build` | `0` | **PASS** — 39 static & dynamic routes compiled and optimized |
+
+---
+
+### Verification Status
+**INTEGRATION VERIFIED**
+
+*All integration tests (I1–I10) executed directly against PostgreSQL container `unihr-test-db` on host port 5433 with verified multi-tenant isolation, atomic concurrency guards, and payroll idempotency.*
+
 
 
