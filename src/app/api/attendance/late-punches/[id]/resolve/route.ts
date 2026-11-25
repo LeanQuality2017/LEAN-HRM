@@ -5,7 +5,7 @@ import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScop
 import { HR_ROLES } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE, getCompanyDayStatus } from '@/lib/calendar'
-import { resolveStructure } from '@/lib/payroll/salary'
+import { perDayRate } from '@/lib/payroll/rate'
 
 const resolveSchema = z.object({
   action: z.enum(['APPROVE', 'REJECT']),
@@ -112,26 +112,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       // F3: Calculate amount = creditDays * perDayRate of original punch month at approval time
       const punchMonth = queueItem.targetMonth
       const punchYear = queueItem.targetYear
-      const calendarDaysInMonth = new Date(Date.UTC(punchYear, punchMonth, 0)).getUTCDate()
-
       const payRule = await tx.companyPayRule.findUnique({
         where: { companyId: queueItem.companyId },
       })
       if (!payRule) {
         throw new ApiError(400, 'Company pay rule is not configured')
-      }
-
-      let divisor: Prisma.Decimal
-      const basis = payRule.workingDaysBasis?.toUpperCase() ?? 'CALENDAR'
-      if (basis === 'FIXED_26') {
-        divisor = new Prisma.Decimal('26.00')
-      } else if (basis === 'FIXED_30') {
-        divisor = new Prisma.Decimal('30.00')
-      } else {
-        divisor = new Prisma.Decimal(calendarDaysInMonth)
-      }
-      if (payRule.lopDivisor && !new Prisma.Decimal(payRule.lopDivisor.toString()).isZero()) {
-        divisor = new Prisma.Decimal(payRule.lopDivisor.toString())
       }
 
       const empRecord = await tx.employee.findUnique({
@@ -147,14 +132,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         },
       })
 
-      const structure = empRecord ? resolveStructure(empRecord, punchMonth, punchYear) : null
-      const lopMode = (payRule as { lopDeductionMode?: string } | null)?.lopDeductionMode?.toUpperCase() ?? 'GROSS'
-      const baseAmount = structure
-        ? (lopMode === 'BASIC' ? structure.basic : structure.gross)
-        : (empRecord?.baseSalary ?? new Prisma.Decimal('0.00'))
-
-      const perDayRate = baseAmount.dividedBy(divisor).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-      const creditAmount = perDayRate.mul(new Prisma.Decimal(approvedCreditDays)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+      const dailyRate = perDayRate({
+        employee: empRecord,
+        payRule,
+        month: punchMonth,
+        year: punchYear,
+      })
+      const creditAmount = dailyRate.mul(new Prisma.Decimal(approvedCreditDays)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
 
       // Mark queue item APPROVED
       const updatedQueue = await tx.latePunchQueue.update({

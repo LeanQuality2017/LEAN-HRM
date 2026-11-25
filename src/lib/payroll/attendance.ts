@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { add, div, max, min, round, sub, toDecimal, ZERO } from './money'
+import { getLopDivisor } from './rate'
 
 export interface AttendanceSummaryInput {
   presentDays?: Prisma.Decimal | string | number | null
@@ -68,10 +69,7 @@ export function computeLop(
   }
 
   // Divisor for per-day calculations
-  const lopDivisor =
-    payRule.lopDivisor !== null && payRule.lopDivisor !== undefined && !toDecimal(payRule.lopDivisor).isZero()
-      ? toDecimal(payRule.lopDivisor)
-      : totalMonthDays
+  const lopDivisor = getLopDivisor(payRule, month, year)
 
   // Calculate unworked calendar days due to mid-month join or exit
   const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
