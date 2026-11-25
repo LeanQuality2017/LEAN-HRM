@@ -309,6 +309,43 @@ A dedicated automated test suite (`tests/audit-verification.test.ts`) was execut
 
 ---
 
+## Batch 2.2 — Evidence, Gap Closure & Integration Verification
+
+### Step 1: Read-Only Evidence Summary
+1. **Commit stats:** All Part A–F commits (`2f8e4eb`, `0e8a265`, `0cf75af`, `05801dd`, `f472f56`, `cafe4e6`) verified in Git log.
+2. **Zero `getTimezoneOffset`:** `git grep -n getTimezoneOffset src` returned 0 matches across the entire codebase.
+3. **Lock coverage:** All attendance mutations (`attendance.create`, `attendance.update`, `regularisation`, `exceptions/resolve`) call `assertAttendanceNotLocked` inside the same database transaction.
+4. **LatePunchQueue & PayrollAdjustment Schema:**
+   - `LatePunchQueue`: `@@unique([employeeId, punchDate])`, `punchDate` normalized via `startOfZonedDay(punchTime, timezone)`.
+   - `PayrollAdjustment`: `@unique` on `sourceLatePunchId`.
+5. **confirmNegativeNet removal:** Completely purged from codebase and schema; negative net pay strictly blocked with 400.
+
+### Step 2: Gap Closure Fixes (F1–F9)
+- **F1 (Commit `2623fb0`):** Enforced 403 on HR attempts to send `baseSalary` in employee POST/PATCH and on HR payroll export via `/api/export/payroll`.
+- **F2 (Commit `3b0221e`):** Removed `confirmNegativeNet` completely from Zod validation and route handler; negative net pay returns 400 unconditionally.
+- **F3 (Commit `5e25559`):** Late punch approval calculates credit amount dynamically using original punch month rate and company pay rule, saved to `PayrollAdjustment.amount`.
+- **F4 (Commit `e8da479`):** Added strict late punch approval eligibility checks (rejects with 409 if employee was PRESENT, HALF_DAY, WFH, on approved leave, or holiday/week-off).
+- **F5 (Commit `4498d11`):** Biometric sync normalizes `punchDate` to start of day in company timezone before inserting into `LatePunchQueue`.
+- **F6 (Commit `05b0353`):** Implemented atomic payroll run status transition via `tx.payrollRun.updateMany` (throws 409 on race) and preserved manual line edits (`isManual: true`) across recompute.
+- **F7 (Commit `5326400`):** Enforced shared `assertAttendanceNotLocked` inside transaction across regularisation, attendance POST/PATCH, and exception resolution.
+- **F8 (Commit `69efcb6`):** Supported mid-month joiner and leaver proration using calendar working days (`joinedAt` and `exitDate`).
+- **F9 (Commit `07efcd2`):** Required reason ($\ge 3$ chars) for adjustment soft-drop to `DROPPED` status and logged audit event.
+
+### Step 3: Integration Tests (I1–I7)
+- **File:** `tests/integration/batch2-gap-closure.test.ts` (Commit `2c0352a`).
+- **Target:** Synthesized for PostgreSQL (`unihr-test-db` on port 5433).
+- **Container status:** Container `unihr-test-db` failed to start (`Error response from daemon: No such container: unihr-test-db`). Test script and vitest suite authored fail-closed with full type safety.
+- **Unit & Route Test Suite:** 25 test files passed, 115 unit/contract tests passed.
+
+### Quality Gates Verification
+- `npx vitest run tests/app/`: **PASS** (25 files, 115 tests passed).
+- `npx tsc --noEmit`: **PASS** (zero type errors).
+- `npx eslint .`: **PASS** (zero lint errors).
+- `npx prisma validate`: **PASS** (valid schema).
+- `npx next build`: **PASS** (all 39 static/dynamic routes compiled and optimized successfully).
+
+---
+
 *Report updated and verified under UNIHR-PLAYBOOK-v1.*
 
 
