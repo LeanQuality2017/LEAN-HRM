@@ -91,7 +91,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         formatCsvCell(r.company.name),
         formatCsvCell(r.checkIn ? r.checkIn.toISOString() : ''),
         formatCsvCell(r.checkOut ? r.checkOut.toISOString() : ''),
-        formatCsvCell((r as any).isLop ? 'LOP' : r.status),
+        formatCsvCell(r.isLop ? 'LOP' : r.status),
         formatCsvCell(r.source),
       ].join(','))
     } else if (type === 'payroll') {

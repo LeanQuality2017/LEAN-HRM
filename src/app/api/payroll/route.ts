@@ -385,7 +385,8 @@ export async function POST(req: Request) {
 
       const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
       const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
-      const workingDaysRes = await getWorkingDaysInRange(targetCompanyId, monthStart, monthEnd, tx)
+      const monthEndDay = new Date(Date.UTC(year, month, 0, 0, 0, 0, 0))
+      const workingDaysRes = await getWorkingDaysInRange(targetCompanyId, monthStart, monthEndDay, tx)
       const totalWorkingDaysInMonth = workingDaysRes.totalWorkingDays
 
       let totalGross = new Prisma.Decimal('0.00')
@@ -439,7 +440,7 @@ export async function POST(req: Request) {
           } else if (att.status === 'HALF_DAY') {
             presentCount += 0.5
             attendanceLopCount += 0.5
-          } else if (att.status === 'ABSENT' || att.status === 'LOP' || (att as any).isLop) {
+          } else if (att.status === 'ABSENT' || att.status === 'LOP' || att.isLop) {
             attendanceLopCount += 1
           }
 
@@ -1016,7 +1017,7 @@ export async function PATCH(req: Request) {
               } else if (att.status === 'HALF_DAY') {
                 presentCount += 0.5
                 attendanceLopCount += 0.5
-              } else if (att.status === 'ABSENT' || att.status === 'LOP' || (att as any).isLop) {
+              } else if (att.status === 'ABSENT' || att.status === 'LOP' || att.isLop) {
                 attendanceLopCount += 1
               }
 
@@ -1540,7 +1541,7 @@ export async function PATCH(req: Request) {
           },
         })
         if (existingLine) {
-          let cbObj: any = {}
+          let cbObj: Record<string, unknown> = {}
           try {
             cbObj = existingLine.componentBreakdown ? JSON.parse(existingLine.componentBreakdown) : {}
           } catch {}

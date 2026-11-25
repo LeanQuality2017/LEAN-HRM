@@ -43,8 +43,9 @@ export async function getUnresolvedAttendanceExceptions(
 
   const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
   const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
+  const monthEndDay = new Date(Date.UTC(year, month, 0, 0, 0, 0, 0))
 
-  const rangeRes = await getWorkingDaysInRange(companyId, monthStart, monthEnd, client)
+  const rangeRes = await getWorkingDaysInRange(companyId, monthStart, monthEndDay, client)
   const expectedWorkingDates = rangeRes.workingDates
   if (expectedWorkingDates.length === 0) {
     return []

@@ -5,6 +5,7 @@ import { STAFF_ROLES, MANAGEMENT_ROLES, PAYROLL_STATUS, AUDIT_ACTIONS } from '@/
 import { logAudit } from '@/lib/audit'
 import { validateBody, regularisationSubmitSchema } from '@/lib/validation'
 import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
+import { normalizeDateKey, dateKeyToUtcDate } from '@/lib/calendar'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 // GET /api/attendance/regularisation - list regularisation requests
@@ -101,15 +102,6 @@ export async function POST(req: Request) {
       }
     }
 
-    // Parse target work date
-    const dateStr = (body.workDate || body.date)!.split('T')[0]
-    const targetDate = new Date(`${dateStr}T00:00:00.000Z`)
-    if (isNaN(targetDate.getTime())) {
-      throw new ApiError(400, 'Invalid date format')
-    }
-
-    await assertAttendanceNotLocked(targetCompanyId, targetDate, db)
-
     // -------------------------------------------------------------
     // GUARD 1: OD-A1 (Date Window Enforcement)
     // -------------------------------------------------------------
@@ -120,6 +112,16 @@ export async function POST(req: Request) {
     })
     const tz = targetComp?.timezone || 'Asia/Kolkata'
     const today = startOfZonedDay(now, tz)
+
+    // Parse target work date in company timezone
+    const rawDateInput = body.workDate || body.date!
+    const dateKey = normalizeDateKey(rawDateInput, tz)
+    const targetDate = dateKeyToUtcDate(dateKey)
+    if (isNaN(targetDate.getTime())) {
+      throw new ApiError(400, 'Invalid date format')
+    }
+
+    await assertAttendanceNotLocked(targetCompanyId, targetDate, db, tz)
 
     if (targetDate > today) {
       throw new ApiError(400, 'Cannot regularise attendance for future dates')
@@ -201,7 +203,7 @@ export async function POST(req: Request) {
       await logAudit(tx, auth.userId, AUDIT_ACTIONS.REGULARISATION_SUBMIT, 'AttendanceRegularisation', created.id, {
         employeeId: auth.employeeId,
         companyId: targetCompanyId,
-        workDate: dateStr,
+        workDate: dateKey,
         reason: body.reason,
       })
 

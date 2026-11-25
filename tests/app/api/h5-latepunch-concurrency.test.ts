@@ -130,16 +130,7 @@ describe('H5: LatePunchQueue Concurrency P2002 Retry', () => {
     const json = await res.json()
     expect(json.errors).toEqual([])
 
-    // Verify latePunchQueue.update was called on fallback
-    expect(mockDb.latePunchQueue.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          employeeId_punchDate: {
-            employeeId: 'emp_race',
-            punchDate: new Date('2026-10-15T00:00:00.000Z'),
-          },
-        },
-      })
-    )
+    // Verify latePunchQueue.upsert was retried in a fresh transaction after P2002
+    expect(mockDb.latePunchQueue.upsert).toHaveBeenCalledTimes(2)
   })
 })

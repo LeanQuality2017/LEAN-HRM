@@ -141,64 +141,44 @@ export async function POST(req: Request) {
 
       const dateKey = punch.date
 
-      // Per-item transaction for atomic merge upsert
-      await db.$transaction(async (tx) => {
-        const lockInfo = await isAttendanceLocked(targetCompanyId, targetDate, tx, timeZone)
-        if (lockInfo.locked) {
-          const punchInstant = punch.checkIn
-            ? new Date(punch.checkIn)
-            : punch.checkOut
-              ? new Date(punch.checkOut)
-              : targetDate
+      // Per-item transaction for atomic merge upsert (retry outside tx on P2002 so aborted tx is never reused)
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await db.$transaction(async (tx) => {
+            const lockInfo = await isAttendanceLocked(targetCompanyId, targetDate, tx, timeZone)
+            if (lockInfo.locked) {
+              const punchInstant = punch.checkIn
+                ? new Date(punch.checkIn)
+                : punch.checkOut
+                  ? new Date(punch.checkOut)
+                  : targetDate
 
-          const normalizedPunchDate = startOfZonedDay(punchInstant, timeZone)
+              const normalizedPunchDate = startOfZonedDay(punchInstant, timeZone)
 
-          try {
-            await tx.latePunchQueue.upsert({
-              where: {
-                employeeId_punchDate: {
-                  employeeId: emp.id,
-                  punchDate: normalizedPunchDate,
-                },
-              },
-              create: {
-                companyId: targetCompanyId,
-                employeeId: emp.id,
-                punchDate: normalizedPunchDate,
-                punchTime: punchInstant,
-                deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
-                status: 'PENDING',
-                targetMonth: lockInfo.month ?? normalizedPunchDate.getUTCMonth() + 1,
-                targetYear: lockInfo.year ?? normalizedPunchDate.getUTCFullYear(),
-              },
-              update: {
-                punchTime: punchInstant,
-                deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
-              },
-            })
-          } catch (err: unknown) {
-            if (
-              err instanceof Prisma.PrismaClientKnownRequestError &&
-              err.code === 'P2002'
-            ) {
-              await tx.latePunchQueue.update({
+              await tx.latePunchQueue.upsert({
                 where: {
                   employeeId_punchDate: {
                     employeeId: emp.id,
                     punchDate: normalizedPunchDate,
                   },
                 },
-                data: {
+                create: {
+                  companyId: targetCompanyId,
+                  employeeId: emp.id,
+                  punchDate: normalizedPunchDate,
+                  punchTime: punchInstant,
+                  deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
+                  status: 'PENDING',
+                  targetMonth: lockInfo.month ?? normalizedPunchDate.getUTCMonth() + 1,
+                  targetYear: lockInfo.year ?? normalizedPunchDate.getUTCFullYear(),
+                },
+                update: {
                   punchTime: punchInstant,
                   deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
                 },
               })
-            } else {
-              throw err
+              return
             }
-          }
-          return
-        }
 
         const existing = await tx.attendance.findUnique({
           where: {
@@ -308,7 +288,19 @@ export async function POST(req: Request) {
             skipped++
           }
         }
-      })
+          })
+          break
+        } catch (txErr: unknown) {
+          if (
+            txErr instanceof Prisma.PrismaClientKnownRequestError &&
+            txErr.code === 'P2002' &&
+            attempt < 2
+          ) {
+            continue
+          }
+          throw txErr
+        }
+      }
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : 'Transaction error'
       errors.push({
