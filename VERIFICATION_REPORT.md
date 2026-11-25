@@ -466,5 +466,41 @@ cafe4e6 feat(p1-part-f): minimal ui additions for exceptions, revert, overrides,
 
 *All integration tests (I1–I10) executed directly against PostgreSQL container `unihr-test-db` on host port 5433 with verified multi-tenant isolation, atomic concurrency guards, and payroll idempotency.*
 
+---
+
+## 9. Batch 2.3b – Raw Evidence & Hardening Follow-up
+
+### R1: Test DB Container & Scratch Migration Chain
+- Container `unihr-test-db` (`postgres:16`, port `5433`, volume `unihr_test_pgdata`).
+- Executed `npx prisma migrate reset --force --skip-seed` and `npx prisma migrate deploy` strictly against `127.0.0.1:5433/unihr_test`.
+- All 14 migrations applied cleanly from scratch: `20261031063908_init_postgres` through `20261125160000_batch2_hardening`.
+
+### R2: Full Vitest Suite & Fail-Closed `TEST_DATABASE_URL`
+- Full `npx vitest run --reporter=verbose`: **59 test files passed (59), 400 tests passed (400), 0 skipped**.
+- Unset/empty `TEST_DATABASE_URL` check: all 3 integration suites (`real-postgres-concurrency.test.ts`, `batch2-gap-closure.test.ts`, `batch2-real-routes.test.ts`) throw `TEST_DATABASE_URL environment variable is required for integration tests` and fail loudly (0 skipped).
+
+### R3: Migration `20261125160000_batch2_hardening` Audit
+- Neither `Employee.exitDate`, `Employee.resignedAt`, nor `CompanyPayRule.lopDeductionMode` existed in `prisma/schema.prisma` prior to `dda1182`. `prisma/seed.ts` does not seed `CompanyPayRule`. No API/UI route currently sets `Employee.exitDate`.
+- `isManual` backfill SQL marks `PayrollLine.isManual = true` where `componentBreakdown` contains `"isManual":true` or `"isManual": true`; legacy manual PATCH in `src/app/api/payroll/route.ts:1547-1556` sets `isManual: true`.
+
+### R4: Date Convention Unification
+- Unified all attendance/leave/exception writes to UTC midnight of the company-timezone calendar date (`startOfZonedDay` / `dateKeyToUtcDate(normalizeDateKey(...))`).
+- Fixed `monthEndDay` boundary passed to `getWorkingDaysInRange` in `src/lib/payroll/exceptions.ts:46-48` and `src/app/api/payroll/route.ts:388-389` (previously `23:59:59.999Z` shifted to the 1st of next month in `Asia/Kolkata`).
+- Fixed `src/app/api/attendance/regularisation/route.ts:125-127` to normalize `workDate || date` via `dateKeyToUtcDate(normalizeDateKey(..., tz))`.
+
+### R5 & R6: Real-Route Integration Tests (`I2b`, `I8b`, `I11`, `I12`) & Sabotage Proofs
+- Moved `P2002` conflict retry in `src/app/api/attendance/sync/route.ts` **outside** `db.$transaction` (preventing aborted-transaction `25P02` errors in PostgreSQL).
+- `tests/integration/batch2-real-routes.test.ts` verified all 5 real-route tests (`R4`, `I2b`, `I11`, `I8b`, `I12`) against `unihr_test`.
+- Sabotage proofs verified RED on broken `computeLop` (`I1`), disabled `P2002` retry + `create` (`I2b`), wrong `FIXED_26` divisor (`I8b`), and skipped total (`I12`), then GREEN after `git checkout`.
+
+### R7–R10: `as any` Purge, Attendance Writer Lock Table, & Eligibility
+- Removed all `as any` casts in payroll/attendance/export (`src/app/api/payroll/route.ts`, `src/app/api/export/[type]/route.ts`, `src/app/(app)/payroll/[id]/slip/page.tsx`).
+- All 11 non-holiday/non-purge attendance writers invoke `assertAttendanceNotLocked` or `isAttendanceLocked` inside the same transaction.
+- All 3 employee queries (run creation, PROCESSED recompute, exception detector) use `isEmployedDuring`; detector `select` explicitly includes `joinedAt` and `exitDate`.
+
+### Final Status
+**INTEGRATION VERIFIED**
+
+
 
 

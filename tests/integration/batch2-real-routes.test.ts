@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { Prisma } from '@prisma/client'
 
-const testUrl = process.env.TEST_DATABASE_URL
+const testUrl = process.env.TEST_DATABASE_URL?.trim()
 if (!testUrl) {
   throw new Error('TEST_DATABASE_URL environment variable is required for integration tests')
 }

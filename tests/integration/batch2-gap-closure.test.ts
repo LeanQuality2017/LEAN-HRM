@@ -4,7 +4,7 @@ import { computePayslip } from '@/lib/payroll/engine'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
-const testUrl = process.env.TEST_DATABASE_URL
+const testUrl = process.env.TEST_DATABASE_URL?.trim()
 if (!testUrl) {
   throw new Error('TEST_DATABASE_URL environment variable is required for integration tests')
 }
