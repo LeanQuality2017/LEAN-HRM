@@ -96,6 +96,7 @@ model Employee {
   employeeCode String   @unique
   designation  String   @default("Employee")
   joinedAt     DateTime @default(now())
+  exitDate     DateTime?
   status       String   @default("ACTIVE") // ACTIVE | INACTIVE
   baseSalary   Decimal  @default(0) @db.Decimal(12, 2)
   managerId    String?
@@ -302,6 +303,7 @@ model CompanyPayRule {
   currency         String   @default("INR")
   timezone         String   @default("Asia/Kolkata")
   regularisationWindowDays Int @default(30)
+  lopDeductionMode String   @default("GROSS") // GROSS | BASIC
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -407,6 +409,7 @@ model PayrollLine {
   net                Decimal  @db.Decimal(12, 2)
   daysPaid           Decimal  @default(0) @db.Decimal(5, 2)
   lopDays            Decimal  @default(0) @db.Decimal(5, 2)
+  isManual           Boolean  @default(false)
   componentBreakdown String?  // JSON snapshot of component calculations
   createdAt          DateTime @default(now())
 

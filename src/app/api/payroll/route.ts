@@ -32,6 +32,7 @@ import {
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { getWorkingDaysInRange } from '@/lib/calendar'
 import { toZonedParts } from '@/lib/attendance/timezone'
+import { isEmployedDuring } from '@/lib/payroll/eligibility'
 
 /**
  * Validates strict adjacent state transitions:
@@ -329,11 +330,17 @@ export async function POST(req: Request) {
       })
     }
 
-    // Query active employees assigned to target company
-    const employees = await db.employee.findMany({
+    const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
+    const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
+
+    // Query active employees or employees with exitDate >= monthStart assigned to target company
+    const rawEmployees = await db.employee.findMany({
       where: {
-        status: 'ACTIVE',
         assignments: { some: { companyId: targetCompanyId } },
+        OR: [
+          { status: 'ACTIVE' },
+          { exitDate: { gte: monthStart } },
+        ],
       },
       include: {
         user: { select: { id: true, name: true, email: true } },
@@ -347,6 +354,8 @@ export async function POST(req: Request) {
         statutoryProfile: true,
       },
     })
+
+    const employees = rawEmployees.filter((e) => isEmployedDuring(e, monthStart, monthEnd))
 
     if (!employees.length) {
       throw new ApiError(400, 'No active employees in scope for this company')
@@ -959,8 +968,9 @@ export async function PATCH(req: Request) {
           const monthEnd = new Date(Date.UTC(existingRun.year, existingRun.month, 0, 23, 59, 59, 999))
 
           const calcErrors: Array<{ employeeId: string; employeeCode: string; error: string }> = []
+          const activeEmployees = employees.filter((e) => isEmployedDuring(e, monthStart, monthEnd))
 
-          for (const emp of employees) {
+          for (const emp of activeEmployees) {
             const existingLine = existingRun.lines.find((l) => l.employeeId === emp.id)
             let isManualLine = false
             if (existingLine?.componentBreakdown) {

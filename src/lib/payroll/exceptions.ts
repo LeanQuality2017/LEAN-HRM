@@ -2,6 +2,7 @@ import { Prisma, PrismaClient } from '@prisma/client'
 import { db } from '@/lib/db'
 import { ApiError } from '@/lib/api-auth'
 import { getWorkingDaysInRange, normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
+import { isEmployedDuring } from '@/lib/payroll/eligibility'
 
 export interface AttendanceExceptionItem {
   employeeId: string
@@ -14,6 +15,7 @@ export interface EmployeeExceptionFilterInput {
   joinedAt?: Date | string | null
   exitDate?: Date | string | null
   resignedAt?: Date | string | null
+  status?: string | null
 }
 
 /**
@@ -53,29 +55,21 @@ export async function getUnresolvedAttendanceExceptions(
     customEmployees ||
     (await client.employee.findMany({
       where: {
-        status: 'ACTIVE',
         assignments: { some: { companyId } },
+        OR: [
+          { status: 'ACTIVE' },
+          { exitDate: { gte: monthStart } },
+        ],
       },
-      select: { id: true, joinedAt: true },
+      select: { id: true, joinedAt: true, exitDate: true, status: true },
     }))
 
   if (employees.length === 0) {
     return []
   }
 
-  // Filter out employees who had not yet joined during this month or who already exited before this month
-  const activeMonthEmployees = employees.filter((e) => {
-    if (e.joinedAt) {
-      const join = new Date(e.joinedAt)
-      if (join > monthEnd) return false
-    }
-    const exitRaw = e.exitDate || e.resignedAt
-    if (exitRaw) {
-      const exit = new Date(exitRaw)
-      if (exit < monthStart) return false
-    }
-    return true
-  })
+  // Filter out employees who were not employed during this month
+  const activeMonthEmployees = employees.filter((e) => isEmployedDuring(e, monthStart, monthEnd))
 
   if (activeMonthEmployees.length === 0) {
     return []
