@@ -10,7 +10,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     user: { findUnique: vi.fn(), count: vi.fn() },
     employee: { findMany: vi.fn(), findUnique: vi.fn() },
     payroll: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn(), groupBy: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn() },
-    payrollRun: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
+    payrollRun: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), count: vi.fn() },
     payrollLine: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     attendance: { findMany: vi.fn().mockResolvedValue([]) },
     leaveRequest: { findMany: vi.fn().mockResolvedValue([]) },

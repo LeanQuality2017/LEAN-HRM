@@ -43,6 +43,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     holiday: {
       findFirst: vi.fn().mockResolvedValue(null),
     },
+    companyPayRule: {
+      findUnique: vi.fn().mockResolvedValue({ workingDaysBasis: 'CALENDAR', timezone: 'Asia/Kolkata' }),
+    },
     calendarOverride: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
