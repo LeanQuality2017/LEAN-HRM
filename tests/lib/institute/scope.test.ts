@@ -30,17 +30,15 @@ describe('T2: Institute Shared Scope Helper (src/lib/institute/scope.ts)', () =>
     const superScope = await getInstituteScope({
       userId: 'u_sa',
       role: ROLES.SUPER_ADMIN,
-      employeeId: null,
-      name: 'SA',
     })
     expect(superScope).toBeNull()
 
     await expect(
-      getInstituteScope({ userId: 'u_mgr', role: ROLES.MANAGER, employeeId: 'e1', name: 'Mgr' })
+      getInstituteScope({ userId: 'u_mgr', role: ROLES.MANAGER })
     ).rejects.toMatchObject({ status: 403 })
 
     await expect(
-      getInstituteScope({ userId: 'u_emp', role: ROLES.EMPLOYEE, employeeId: 'e2', name: 'Emp' })
+      getInstituteScope({ userId: 'u_emp', role: ROLES.EMPLOYEE })
     ).rejects.toMatchObject({ status: 403 })
   })
 
@@ -51,8 +49,6 @@ describe('T2: Institute Shared Scope Helper (src/lib/institute/scope.ts)', () =>
     const scope = await getInstituteScope({
       userId: 'u_hr',
       role: ROLES.HR,
-      employeeId: null,
-      name: 'HR A',
     })
     expect(scope).toEqual(['comp_inst_a'])
 
@@ -60,7 +56,7 @@ describe('T2: Institute Shared Scope Helper (src/lib/institute/scope.ts)', () =>
     mockDb.company.findMany.mockResolvedValueOnce([])
 
     await expect(
-      getInstituteScope({ userId: 'u_hr2', role: ROLES.HR, employeeId: null, name: 'HR Norm' })
+      getInstituteScope({ userId: 'u_hr2', role: ROLES.HR })
     ).rejects.toMatchObject({ status: 403 })
   })
 
