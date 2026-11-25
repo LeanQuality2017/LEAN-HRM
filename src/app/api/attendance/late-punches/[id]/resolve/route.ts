@@ -145,9 +145,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       })
 
       const structure = empRecord ? resolveStructure(empRecord as any, punchMonth, punchYear) : null
-      const lopMode = payRule?.lopDeductionMode?.toUpperCase() ?? 'GROSS'
       const baseAmount = structure
-        ? (lopMode === 'BASIC' ? structure.basic : structure.gross)
+        ? structure.gross
         : (empRecord?.baseSalary ?? new Prisma.Decimal('0.00'))
 
       const perDayRate = baseAmount.dividedBy(divisor).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)

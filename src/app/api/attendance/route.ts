@@ -13,13 +13,14 @@ export async function POST() {
   return handle(async () => {
     const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
     if (!auth.employeeId) throw new ApiError(400, 'Not an employee account')
+    const employeeId = auth.employeeId
 
     const now = new Date()
 
     // Resolve primary/earliest assignment for web check-in (employee self-punch)
     let companyId: string
     try {
-      companyId = await resolveAttendanceCompanyId(auth.employeeId)
+      companyId = await resolveAttendanceCompanyId(employeeId)
     } catch (err) {
       console.error('[attendance-scope]', err)
       throw new ApiError(400, 'No company assignment found')
@@ -39,7 +40,7 @@ export async function POST() {
     // Resolve shift for employee on today's date
     let shift: ResolvedShift
     try {
-      const resolved = await resolveShiftForDate(auth.employeeId, companyId, today, db)
+      const resolved = await resolveShiftForDate(employeeId, companyId, today, db)
       shift = resolved.shift
     } catch (err) {
       console.error('[attendance-shift]', err)
@@ -62,7 +63,7 @@ export async function POST() {
       const existing = await tx.attendance.findUnique({
         where: {
           employeeId_companyId_date: {
-            employeeId: auth.employeeId,
+            employeeId,
             companyId,
             date: today,
           },
@@ -97,7 +98,7 @@ export async function POST() {
           ? await tx.attendance.update({
               where: {
                 employeeId_companyId_date: {
-                  employeeId: auth.employeeId,
+                  employeeId,
                   companyId,
                   date: today,
                 },
@@ -110,7 +111,7 @@ export async function POST() {
             })
           : await tx.attendance.create({
               data: {
-                employeeId: auth.employeeId,
+                employeeId,
                 companyId,
                 date: today,
                 checkIn: now,
@@ -141,7 +142,7 @@ export async function POST() {
         const rec = await tx.attendance.update({
           where: {
             employeeId_companyId_date: {
-              employeeId: auth.employeeId,
+              employeeId,
               companyId,
               date: today,
             },
