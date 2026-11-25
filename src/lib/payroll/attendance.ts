@@ -16,6 +16,9 @@ export interface CompanyPayRuleInput {
 export interface EmployeeDatesInput {
   startDate?: Date | string | null
   endDate?: Date | string | null
+  joinedAt?: Date | string | null
+  exitDate?: Date | string | null
+  resignedAt?: Date | string | null
 }
 
 export interface LopResult {
@@ -76,8 +79,9 @@ export function computeLop(
 
   let unworkedCalendarDays = ZERO
 
-  if (options?.employee?.startDate) {
-    const start = new Date(options.employee.startDate)
+  const joinDateRaw = options?.employee?.joinedAt ?? options?.employee?.startDate
+  if (joinDateRaw) {
+    const start = new Date(joinDateRaw)
     if (start > monthEnd) {
       // Not yet joined in this month
       unworkedCalendarDays = calendarDaysDecimal
@@ -88,8 +92,9 @@ export function computeLop(
     }
   }
 
-  if (options?.employee?.endDate) {
-    const end = new Date(options.employee.endDate)
+  const exitDateRaw = options?.employee?.exitDate ?? options?.employee?.resignedAt ?? options?.employee?.endDate
+  if (exitDateRaw) {
+    const end = new Date(exitDateRaw)
     if (end < monthStart) {
       // Already exited before this month
       unworkedCalendarDays = calendarDaysDecimal
