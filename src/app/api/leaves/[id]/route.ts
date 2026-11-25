@@ -14,6 +14,7 @@ import {
 } from '@/lib/leave'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
 
 // PATCH /api/leaves/:id - approve/reject/cancel (MANAGER of own reports, HR+)
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -109,6 +110,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const leaveStart = new Date(leave.startDate)
       const leaveEnd = new Date(leave.endDate)
 
+      const company = await tx.company.findUnique({
+        where: { id: attendanceCompanyId },
+        select: { timezone: true },
+      })
+      const timeZone = company?.timezone || DEFAULT_TIMEZONE
+
       // Lock coverage: verify dates are not inside a locked payroll month
       if (
         status === LEAVE_STATUS.APPROVED ||
@@ -116,8 +123,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           expectedStatus === LEAVE_STATUS.APPROVED)
       ) {
         for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
-          const day = new Date(d)
-          day.setHours(0, 0, 0, 0)
+          const day = dateKeyToUtcDate(normalizeDateKey(d, timeZone))
           try {
             await assertAttendanceNotLocked(attendanceCompanyId, day, tx)
           } catch (err) {
@@ -232,8 +238,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
         // C3: Remove the LEAVE attendance rows that leave created (only rows with status LEAVE and no punch data)
         for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
-          const day = new Date(d)
-          day.setHours(0, 0, 0, 0)
+          const day = dateKeyToUtcDate(normalizeDateKey(d, timeZone))
           await tx.attendance.deleteMany({
             where: {
               employeeId: leave.employeeId,
@@ -252,8 +257,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       // On approval, mark attendance as LEAVE for the date range
       if (status === LEAVE_STATUS.APPROVED) {
         for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
-          const day = new Date(d)
-          day.setHours(0, 0, 0, 0)
+          const day = dateKeyToUtcDate(normalizeDateKey(d, timeZone))
           const existing = await tx.attendance.findUnique({
             where: {
               employeeId_companyId_date: {

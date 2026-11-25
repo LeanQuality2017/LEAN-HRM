@@ -103,7 +103,17 @@ export async function POST(req: Request) {
         continue
       }
 
-      const targetDate = new Date(`${punch.date}T00:00:00.000Z`)
+      // Resolve company timezone
+      const payRule = await db.companyPayRule.findUnique({ where: { companyId: targetCompanyId } })
+      const timeZone = payRule?.timezone || 'Asia/Kolkata'
+
+      const punchInstant = punch.checkIn
+        ? new Date(punch.checkIn)
+        : punch.checkOut
+          ? new Date(punch.checkOut)
+          : new Date(`${punch.date}T00:00:00.000Z`)
+
+      const targetDate = startOfZonedDay(punchInstant, timeZone)
 
       // Resolve applicable shift for employee on targetDate
       let shift: ResolvedShift
@@ -128,9 +138,6 @@ export async function POST(req: Request) {
       const isHoliday = dayStatus === 'HOLIDAY'
       const isWeekoff = dayStatus === 'WEEK_OFF'
 
-      // Resolve company timezone
-      const payRule = await db.companyPayRule.findUnique({ where: { companyId: targetCompanyId } })
-      const timeZone = payRule?.timezone || 'Asia/Kolkata'
       const dateKey = punch.date
 
       // Per-item transaction for atomic merge upsert
