@@ -937,30 +937,28 @@ export async function PATCH(req: Request) {
           }
           const payRule: CompanyPayRuleInput = comp.payRule
 
-          const employees = await tx.employee.findMany({
-            where: {
-              status: 'ACTIVE',
-              assignments: { some: { companyId: existingRun.companyId } },
-            },
-            include: {
-              user: { select: { name: true, email: true } },
-              salaryStructures: {
-                include: { components: true },
-                orderBy: { effectiveFrom: 'desc' },
-              },
-              salaryRevisions: { orderBy: { effectiveFrom: 'desc' } },
-              statutoryProfile: true,
-            },
-          })
+          const lineEmployeeIds = existingRun.lines.map((l) => l.employeeId)
+          const employees = lineEmployeeIds.length > 0
+            ? await tx.employee.findMany({
+                where: {
+                  id: { in: lineEmployeeIds },
+                },
+                include: {
+                  user: { select: { name: true, email: true } },
+                  salaryStructures: {
+                    include: { components: true },
+                    orderBy: { effectiveFrom: 'desc' },
+                  },
+                  salaryRevisions: { orderBy: { effectiveFrom: 'desc' } },
+                  statutoryProfile: true,
+                },
+              })
+            : []
 
           const monthStart = new Date(Date.UTC(existingRun.year, existingRun.month - 1, 1, 0, 0, 0, 0))
           const monthEnd = new Date(Date.UTC(existingRun.year, existingRun.month, 0, 23, 59, 59, 999))
 
-          runningGross = new Prisma.Decimal('0.00')
-          runningDeductions = new Prisma.Decimal('0.00')
-          runningStatutory = new Prisma.Decimal('0.00')
-          runningNet = new Prisma.Decimal('0.00')
-          const negativeNetErrors: Array<{ employeeId: string; employeeCode: string; error: string }> = []
+          const calcErrors: Array<{ employeeId: string; employeeCode: string; error: string }> = []
 
           for (const emp of employees) {
             const existingLine = existingRun.lines.find((l) => l.employeeId === emp.id)
@@ -1111,15 +1109,11 @@ export async function PATCH(req: Request) {
               })
             } catch (err) {
               if (err instanceof PayrollCalculationError) {
-                if (err.message.toLowerCase().includes('negative net')) {
-                  negativeNetErrors.push({
-                    employeeId: emp.id,
-                    employeeCode: emp.employeeCode,
-                    error: err.message,
-                  })
-                  continue
-                }
-                console.warn(`[PAYROLL_SKIP] Employee ${emp.employeeCode} skipped in recompute: ${err.message}`)
+                calcErrors.push({
+                  employeeId: emp.id,
+                  employeeCode: emp.employeeCode,
+                  error: err.message,
+                })
                 continue
               }
               throw err
@@ -1161,7 +1155,7 @@ export async function PATCH(req: Request) {
             const finalNet = finalGross.sub(finalDeductions)
 
             if (finalNet.isNegative()) {
-              negativeNetErrors.push({
+              calcErrors.push({
                 employeeId: emp.id,
                 employeeCode: emp.employeeCode,
                 error: `Negative net salary for employee ${emp.employeeCode} after applying adjustments (Net: ₹${finalNet.toString()})`,
@@ -1231,18 +1225,29 @@ export async function PATCH(req: Request) {
               }
             }
 
-            runningGross = runningGross.add(finalGross)
-            runningDeductions = runningDeductions.add(finalDeductions)
-            runningStatutory = runningStatutory.add(draft.statutory)
-            runningNet = runningNet.add(finalNet)
           }
 
-          if (negativeNetErrors.length > 0) {
-            throw new ApiError(400, 'Calculation errors: negative net pay detected', {
+          if (calcErrors.length > 0) {
+            throw new ApiError(400, 'Calculation errors: ' + calcErrors.map((e) => e.error).join('; '), {
               ok: false,
-              errors: negativeNetErrors,
+              errors: calcErrors,
             })
           }
+
+          const lineAggregates = await tx.payrollLine.aggregate({
+            where: { runId: existingRun.id },
+            _sum: {
+              gross: true,
+              deductions: true,
+              statutory: true,
+              net: true,
+            },
+          })
+
+          runningGross = lineAggregates?._sum?.gross ?? new Prisma.Decimal('0.00')
+          runningDeductions = lineAggregates?._sum?.deductions ?? new Prisma.Decimal('0.00')
+          runningStatutory = lineAggregates?._sum?.statutory ?? new Prisma.Decimal('0.00')
+          runningNet = lineAggregates?._sum?.net ?? new Prisma.Decimal('0.00')
         }
 
         const run = await tx.payrollRun.update({

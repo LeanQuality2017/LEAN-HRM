@@ -11,7 +11,11 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     employee: { findMany: vi.fn(), findUnique: vi.fn() },
     payroll: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn(), groupBy: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     payrollRun: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }), count: vi.fn() },
-    payrollLine: { create: vi.fn(), findMany: vi.fn() },
+    payrollLine: {
+      create: vi.fn(),
+      findMany: vi.fn(),
+      aggregate: vi.fn(),
+    },
     attendance: { findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn() },
     leaveRequest: { findMany: vi.fn() },
     calendarOverride: { findMany: vi.fn(), findUnique: vi.fn() },
@@ -75,6 +79,14 @@ describe('2.3 Payroll LOP & Missing-Day Exceptions (Spec 4.d)', () => {
     mockDb.calendarOverride.findUnique.mockResolvedValue(null)
     mockDb.holiday.findMany.mockResolvedValue([])
     mockDb.holiday.findFirst.mockResolvedValue(null)
+    mockDb.payrollLine.aggregate.mockResolvedValue({
+      _sum: {
+        gross: new Prisma.Decimal('50000.00'),
+        deductions: new Prisma.Decimal('0.00'),
+        statutory: new Prisma.Decimal('0.00'),
+        net: new Prisma.Decimal('50000.00'),
+      },
+    })
   })
 
   it('hard blocks transition to PROCESSED with 400 when an employee has a missing attendance day', async () => {

@@ -32,6 +32,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       update: vi.fn(),
       upsert: vi.fn(),
       deleteMany: vi.fn(),
+      aggregate: vi.fn(),
     },
     payroll: {
       findUnique: vi.fn(),
@@ -137,6 +138,14 @@ describe('PART D - Payroll Correctness (Recompute, Proration, Exceptions)', () =
   beforeEach(() => {
     vi.clearAllMocks()
     setAuthContext({ role: ROLES.SUPER_ADMIN, userId: 'u_super' })
+    mockDb.payrollLine.aggregate.mockResolvedValue({
+      _sum: {
+        gross: new Prisma.Decimal('60000.00'),
+        deductions: new Prisma.Decimal('0.00'),
+        statutory: new Prisma.Decimal('0.00'),
+        net: new Prisma.Decimal('60000.00'),
+      },
+    })
     mockDb.payrollAdjustment.findMany.mockResolvedValue([])
     mockDb.companyPayRule.findUnique.mockResolvedValue({
       id: 'cpr_1',

@@ -22,6 +22,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       findMany: vi.fn(),
       update: vi.fn(),
       upsert: vi.fn(),
+      aggregate: vi.fn(),
     },
     payroll: {
       findUnique: vi.fn(),
@@ -102,6 +103,14 @@ describe('F6: Atomic Recompute Lock & Manual Line Preservation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setAuthContext({ role: ROLES.SUPER_ADMIN, userId: 'u_admin' })
+    mockDb.payrollLine.aggregate.mockResolvedValue({
+      _sum: {
+        gross: new Prisma.Decimal('50000.00'),
+        deductions: new Prisma.Decimal('0.00'),
+        statutory: new Prisma.Decimal('0.00'),
+        net: new Prisma.Decimal('50000.00'),
+      },
+    })
   })
 
   it('rejects with 409 when concurrent transition causes lock updateMany to match 0 rows', async () => {
@@ -177,6 +186,15 @@ describe('F6: Atomic Recompute Lock & Manual Line Preservation', () => {
 
     // Lock update succeeds
     mockDb.payrollRun.updateMany.mockResolvedValue({ count: 1 })
+
+    mockDb.payrollLine.aggregate.mockResolvedValue({
+      _sum: {
+        gross: new Prisma.Decimal('100000.00'),
+        deductions: new Prisma.Decimal('10000.00'),
+        statutory: new Prisma.Decimal('0.00'),
+        net: new Prisma.Decimal('90000.00'),
+      },
+    })
 
     // Employee in scope
     mockDb.employee.findMany.mockResolvedValue([
