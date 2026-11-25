@@ -1431,6 +1431,27 @@ export async function PATCH(req: Request) {
 
     const nextStatus = body.status ?? existing.status
 
+    if (
+      (nextStatus === PAYROLL_STATUS.LOCKED || nextStatus === PAYROLL_STATUS.PROCESSED) &&
+      existing.status !== nextStatus
+    ) {
+      const companyId = existing.employee.assignments[0]?.companyId
+      const targetComp = companyId
+        ? await db.company.findUnique({
+            where: { id: companyId },
+            select: { timezone: true },
+          })
+        : null
+      const tz = targetComp?.timezone || 'Asia/Kolkata'
+      const nowZoned = toZonedParts(new Date().toISOString(), tz)
+      const isEnded =
+        nowZoned.year > existing.year ||
+        (nowZoned.year === existing.year && nowZoned.month > existing.month)
+      if (!isEnded) {
+        throw new ApiError(400, 'Month not yet ended')
+      }
+    }
+
     if (nextStatus === PAYROLL_STATUS.PROCESSED && existing.status !== PAYROLL_STATUS.PROCESSED) {
       const companyId = existing.employee.assignments[0]?.companyId
       if (companyId) {
