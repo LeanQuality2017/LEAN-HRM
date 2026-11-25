@@ -584,11 +584,7 @@ export async function POST(req: Request) {
           })) || []
 
           for (const adj of pendingAdjustments) {
-            let adjAmt = new Prisma.Decimal(adj.amount.toString())
-            if (adj.creditDays && !new Prisma.Decimal(adj.creditDays.toString()).isZero()) {
-              const perDayRate = (emp.baseSalary ?? new Prisma.Decimal('0.00')).dividedBy(new Prisma.Decimal('30.00')).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-              adjAmt = perDayRate.mul(new Prisma.Decimal(adj.creditDays.toString())).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-            }
+            const adjAmt = new Prisma.Decimal(adj.amount.toString())
             if (adj.type === 'ADDITION') {
               adjustmentAdditions = adjustmentAdditions.add(adjAmt)
             } else if (adj.type === 'DEDUCTION') {
@@ -1124,11 +1120,7 @@ export async function PATCH(req: Request) {
               })) || []
 
               for (const adj of pendingAdjustments) {
-                let adjAmt = new Prisma.Decimal(adj.amount.toString())
-                if (adj.creditDays && !new Prisma.Decimal(adj.creditDays.toString()).isZero()) {
-                  const perDayRate = (emp.baseSalary ?? new Prisma.Decimal('0.00')).dividedBy(new Prisma.Decimal('30.00')).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-                  adjAmt = perDayRate.mul(new Prisma.Decimal(adj.creditDays.toString())).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
-                }
+                const adjAmt = new Prisma.Decimal(adj.amount.toString())
                 if (adj.type === 'ADDITION') {
                   adjustmentAdditions = adjustmentAdditions.add(adjAmt)
                 } else if (adj.type === 'DEDUCTION') {

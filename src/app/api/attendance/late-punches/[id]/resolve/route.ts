@@ -4,7 +4,8 @@ import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
 import { HR_ROLES } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
-import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
+import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE, getCompanyDayStatus } from '@/lib/calendar'
+import { resolveStructure } from '@/lib/payroll/salary'
 
 const resolveSchema = z.object({
   action: z.enum(['APPROVE', 'REJECT']),
@@ -84,13 +85,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         },
       })
 
-      if (
-        att &&
-        !att.isLop &&
-        att.status !== 'ABSENT' &&
-        att.status !== 'LOP'
-      ) {
-        throw new ApiError(409, 'Date already credited: employee has non-LOP attendance on this date')
+      if (att) {
+        const isExcluded = att.status === 'ABSENT' || att.status === 'LOP' || (att as any).isLop
+        if (!isExcluded) {
+          throw new ApiError(409, `Date already credited: employee has non-LOP attendance on this date`)
+        }
       }
 
       const leave = await tx.leaveRequest.findFirst({
@@ -99,34 +98,60 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           status: 'APPROVED',
           startDate: { lte: normalizedDate },
           endDate: { gte: normalizedDate },
-          leaveType: { isUnpaid: false },
         },
       })
       if (leave) {
-        throw new ApiError(409, 'Date already credited: employee has approved paid leave on this date')
+        throw new ApiError(409, 'Date already credited: employee has approved leave on this date')
       }
 
-      const holiday = await tx.holiday.findFirst({
-        where: {
-          companyId: queueItem.companyId,
-          date: normalizedDate,
-        },
+      const dayStatus = await getCompanyDayStatus(queueItem.companyId, normalizedDate, tx)
+      if (dayStatus === 'HOLIDAY' || dayStatus === 'WEEK_OFF') {
+        throw new ApiError(409, `Date already credited: ${dayStatus.toLowerCase().replace('_', '-')} on this date`)
+      }
+
+      // F3: Calculate amount = creditDays * perDayRate of original punch month at approval time
+      const punchMonth = queueItem.targetMonth
+      const punchYear = queueItem.targetYear
+      const calendarDaysInMonth = new Date(Date.UTC(punchYear, punchMonth, 0)).getUTCDate()
+
+      const payRule = await tx.companyPayRule.findUnique({
+        where: { companyId: queueItem.companyId },
       })
-      if (holiday) {
-        throw new ApiError(409, 'Date already credited: holiday on this date')
+
+      let divisor: Prisma.Decimal
+      const basis = payRule?.workingDaysBasis?.toUpperCase() ?? 'CALENDAR'
+      if (basis === 'FIXED_26') {
+        divisor = new Prisma.Decimal('26.00')
+      } else if (basis === 'FIXED_30') {
+        divisor = new Prisma.Decimal('30.00')
+      } else {
+        divisor = new Prisma.Decimal(calendarDaysInMonth)
+      }
+      if (payRule?.lopDivisor && !new Prisma.Decimal(payRule.lopDivisor.toString()).isZero()) {
+        divisor = new Prisma.Decimal(payRule.lopDivisor.toString())
       }
 
-      const override = await tx.calendarOverride.findUnique({
-        where: {
-          companyId_date: {
-            companyId: queueItem.companyId,
-            date: normalizedDate,
+      const empRecord = await tx.employee.findUnique({
+        where: { id: queueItem.employeeId },
+        include: {
+          salaryStructures: {
+            include: { components: true },
+            orderBy: { effectiveFrom: 'desc' },
+          },
+          salaryRevisions: {
+            orderBy: { effectiveFrom: 'desc' },
           },
         },
       })
-      if (override && (override.type === 'HOLIDAY' || override.type === 'WEEK_OFF')) {
-        throw new ApiError(409, 'Date already credited: calendar override on this date')
-      }
+
+      const structure = empRecord ? resolveStructure(empRecord as any, punchMonth, punchYear) : null
+      const lopMode = payRule?.lopDeductionMode?.toUpperCase() ?? 'GROSS'
+      const baseAmount = structure
+        ? (lopMode === 'BASIC' ? structure.basic : structure.gross)
+        : (empRecord?.baseSalary ?? new Prisma.Decimal('0.00'))
+
+      const perDayRate = baseAmount.dividedBy(divisor).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+      const creditAmount = perDayRate.mul(new Prisma.Decimal(approvedCreditDays)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
 
       // Mark queue item APPROVED
       const updatedQueue = await tx.latePunchQueue.update({
@@ -142,14 +167,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const targetMonth = (queueItem.targetMonth % 12) + 1
       const targetYear = queueItem.targetMonth === 12 ? queueItem.targetYear + 1 : queueItem.targetYear
 
-      // Create PayrollAdjustment for next run with dynamic rate computation
+      // Create PayrollAdjustment for next run with calculated amount stored
       const adjustment = await tx.payrollAdjustment.create({
         data: {
           companyId: queueItem.companyId,
           employeeId: queueItem.employeeId,
           sourceLatePunchId: queueItem.id,
           creditDays: new Prisma.Decimal(approvedCreditDays),
-          amount: new Prisma.Decimal('0.00'),
+          amount: creditAmount,
           type: 'ADDITION',
           reason: body.reason || `Late punch credit (${approvedCreditDays} day)`,
           status: 'PENDING',
