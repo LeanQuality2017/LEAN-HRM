@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { PrismaClient, Prisma } from '@prisma/client'
 
-const testUrl =
-  process.env.TEST_DATABASE_URL ||
-  'postgresql://unihr_tester:QDhGbZyPpnf2EsOwrk0nBU4QHtzhCGlC@127.0.0.1:5433/unihr_test?schema=public'
+const testUrl = process.env.TEST_DATABASE_URL
+if (!testUrl) {
+  throw new Error('TEST_DATABASE_URL environment variable is required for integration tests')
+}
 
 const prisma = new PrismaClient({
   datasources: { db: { url: testUrl } },
