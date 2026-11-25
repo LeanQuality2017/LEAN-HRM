@@ -113,6 +113,7 @@ export default async function CompanyDrillDownPage({
   const isInstitute = company.type === 'INSTITUTE'
   const students = isInstitute
     ? await db.student.findMany({
+        where: { companyId: id },
         orderBy: { code: 'asc' },
         include: {
           enrollments: {

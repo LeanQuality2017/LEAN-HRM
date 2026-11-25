@@ -1,19 +1,18 @@
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError, getScopedCompanyIds, assertInstituteInScope } from '@/lib/api-auth'
+import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
-import { STUDENT_STATUS } from '@/lib/constants'
+import { ROLES, STUDENT_STATUS } from '@/lib/constants'
 import { validateBody, enrollCreateSchema } from '@/lib/validation'
+import { getInstituteScope, assertSameInstituteCompany } from '@/lib/institute/scope'
 
 // POST /api/enroll - enroll a student into a batch
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
-    const scopedIds = await getScopedCompanyIds(auth)
-    await assertInstituteInScope(scopedIds)
-
+    const scopeIds = await getInstituteScope(auth)
     const body = validateBody(enrollCreateSchema, await req.json())
 
     const batch = await db.batch.findUnique({ where: { id: body.batchId } })
@@ -21,6 +20,11 @@ export async function POST(req: Request) {
 
     const student = await db.student.findUnique({ where: { id: body.studentId } })
     if (!student) throw new ApiError(404, 'Student not found')
+
+    if (scopeIds !== null && (!scopeIds.includes(batch.companyId) || !scopeIds.includes(student.companyId))) {
+      throw new ApiError(400, 'Student or batch does not belong to an authorized institute company')
+    }
+    assertSameInstituteCompany(student.companyId, batch.companyId, 'Student and Batch')
 
     // Duplicate enrollment check
     const existing = await db.studentEnrollment.findUnique({
@@ -40,7 +44,12 @@ export async function POST(req: Request) {
 
     await db.$transaction(async (tx) => {
       await tx.studentEnrollment.create({
-        data: { studentId: body.studentId, batchId: body.batchId, status: 'ACTIVE' },
+        data: {
+          companyId: batch.companyId,
+          studentId: body.studentId,
+          batchId: body.batchId,
+          status: 'ACTIVE',
+        },
       })
       if (student.status === STUDENT_STATUS.ENQUIRY) {
         await tx.student.update({ where: { id: student.id }, data: { status: STUDENT_STATUS.ENROLLED } })

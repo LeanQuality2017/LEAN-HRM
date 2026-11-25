@@ -5,6 +5,7 @@ import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
 import { HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { EXPORT_TYPES, exportQuerySchema, formatCsvCell } from '@/lib/validation'
+import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 
 // NOTE: Auth: HR_ROLES only (SUPER_ADMIN, COMPANY_ADMIN, HR).
 // EMPLOYEE, MANAGER, and STUDENT roles are rejected with HTTP 403 Forbidden.
@@ -15,7 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
     const auth = await requireAuth(HR_ROLES)
     const { type } = await params
 
-    if (!EXPORT_TYPES.includes(type as any)) {
+    if (!EXPORT_TYPES.includes(type as (typeof EXPORT_TYPES)[number])) {
       throw new ApiError(404, `Unknown export type: ${type}`)
     }
 
@@ -145,13 +146,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
       }
       header = ['code', 'name', 'email', 'phone', 'qualification', 'status', 'course', 'batch', 'enrolledAt']
 
-      const institute = await db.company.findFirst({ where: { type: 'INSTITUTE' }, select: { id: true } })
-      if (!institute || (scopedIds && !scopedIds.includes(institute.id))) {
-        // Staff without institute scope see 0 rows
+      const instituteScope = await getOptionalInstituteScope(auth)
+      if (instituteScope !== null && instituteScope.length === 0) {
         rowCount = 0
         dataLines = []
       } else {
-        const where: Prisma.StudentWhereInput = {}
+        const where: Prisma.StudentWhereInput = {
+          ...buildInstituteCompanyFilter(instituteScope),
+        }
         if (fromDate && toDate) {
           where.createdAt = { gte: fromDate, lte: toDate }
         }
@@ -204,13 +206,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
       }
       header = ['invoiceNo', 'paidAt', 'studentCode', 'studentName', 'amount', 'method', 'receivedBy', 'note']
 
-      const institute = await db.company.findFirst({ where: { type: 'INSTITUTE' }, select: { id: true } })
-      if (!institute || (scopedIds && !scopedIds.includes(institute.id))) {
-        // Staff without institute scope see 0 rows
+      const instituteScope = await getOptionalInstituteScope(auth)
+      if (instituteScope !== null && instituteScope.length === 0) {
         rowCount = 0
         dataLines = []
       } else {
         const where: Prisma.FeePaymentWhereInput = {
+          ...buildInstituteCompanyFilter(instituteScope),
           paidAt: { gte: fromDate!, lte: toDate! },
         }
 
@@ -263,4 +265,3 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
     })
   })
 }
-

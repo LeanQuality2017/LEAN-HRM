@@ -99,6 +99,7 @@ export const assessmentResultItemSchema = z.object({
 })
 
 export const assessmentCreateSchema = z.object({
+  companyId: shortString.optional(),
   batchId: shortString.min(1, 'batchId required'),
   title: nameSchema,
   date: z.string().min(1, 'Date is required'),
@@ -143,6 +144,7 @@ export const changePasswordSchema = z.object({
 
 // 7. Batches
 export const batchCreateSchema = z.object({
+  companyId: shortString.optional(),
   courseId: shortString.min(1, 'courseId required'),
   name: nameSchema,
   startDate: z.string().min(1, 'startDate required'),
@@ -190,6 +192,7 @@ export const companyDeleteSchema = z.object({
 
 // 9. Courses
 export const courseCreateSchema = z.object({
+  companyId: shortString.optional(),
   name: nameSchema,
   code: shortString.min(1, 'code required'),
   description: textField.nullish(),
@@ -244,11 +247,17 @@ export const enrollCreateSchema = z.object({
 
 // 12. Fees
 export const feeCreateSchema = z.object({
+  companyId: shortString.optional(),
   studentId: shortString.min(1, 'studentId required'),
   amount: positiveAmount,
   method: paymentMethodEnum.default('CASH'),
   invoiceNo: shortString.optional(),
   note: textField.nullish(),
+})
+
+export const feeUpdateSchema = z.object({
+  method: paymentMethodEnum.optional(),
+  note: textField.nullish(),
 })
 
 // 13. Jobs
@@ -325,6 +334,7 @@ export const payrollUpdateSchema = z.object({
 
 // 18. Placements
 export const placementCreateSchema = z.object({
+  companyId: shortString.optional(),
   studentId: shortString.min(1, 'studentId required'),
   companyName: nameSchema,
   role: shortString.min(1, 'role required'),
@@ -368,6 +378,7 @@ export const reviewUpdateSchema = z.object({
 
 // 21. Students
 export const studentCreateSchema = z.object({
+  companyId: shortString.optional(),
   name: nameSchema,
   email: emailSchema.nullish(),
   password: passwordSchema.nullish(),

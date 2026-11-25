@@ -1,6 +1,6 @@
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth'
+import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
+import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -8,21 +8,32 @@ import { StatCard } from '@/components/stat-card'
 import { RecordFeeButton } from './actions'
 import { fmtDate, fmtMoney, HR_ROLES } from '@/lib/constants'
 import { ReceiptIndianRupee, IndianRupee, TrendingUp, Download } from 'lucide-react'
+import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 
 export default async function FeesPage() {
-  const session = await getServerSession(authOptions)
-  const role = session?.user?.role
-  const canExport = role && HR_ROLES.includes(role)
+  const auth = await getAuth()
+  if (!auth) redirect('/login')
+  const role = auth.role
+  const canExport = HR_ROLES.includes(role)
+  const scopeIds = await getOptionalInstituteScope(auth)
+  const scopeFilter = buildInstituteCompanyFilter(scopeIds)
+
   const exportFrom = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10)
   const exportTo = new Date().toISOString().slice(0, 10)
   const exportUrl = `/api/export/fees?from=${exportFrom}&to=${exportTo}`
 
   const [payments, students] = await Promise.all([
     db.feePayment.findMany({
-      orderBy: { paidAt: 'desc' }, take: 300,
+      where: scopeFilter,
+      orderBy: { paidAt: 'desc' },
+      take: 300,
       include: { student: { select: { name: true, code: true } }, receivedBy: { select: { name: true } } },
     }),
-    db.student.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, code: true } }),
+    db.student.findMany({
+      where: scopeFilter,
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, code: true },
+    }),
   ])
 
   const totalCollected = payments.reduce((s, p) => s + Number(p.amount), 0)
@@ -81,7 +92,7 @@ export default async function FeesPage() {
                   </tr>
                 ))}
                 {!payments.length && (
-                  <tr><td colSpan={7} className="p-10 text-center text-muted-foreground"><ReceiptIndianRupee className="h-8 w-8 mx-auto mb-2 opacity-40" />No payments recorded.</td></tr>
+                  <tr><td colSpan={7} className="p-10 text-center text-muted-foreground"><ReceiptIndianRupee className="h-8 w-8 mx-auto mb-2 opacity-40" />No fee payments recorded yet.</td></tr>
                 )}
               </tbody>
             </table>

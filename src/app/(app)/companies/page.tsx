@@ -36,7 +36,7 @@ export default async function CompaniesPage() {
     companies.map(async (c) => ({
       id: c.id,
       employees: await db.employeeCompanyAssignment.count({ where: { companyId: c.id } }),
-      students: c.type === 'INSTITUTE' ? await db.student.count() : 0,
+      students: c.type === 'INSTITUTE' ? await db.student.count({ where: { companyId: c.id } }) : 0,
     }))
   )
   const statMap = Object.fromEntries(stats.map((s) => [s.id, s]))

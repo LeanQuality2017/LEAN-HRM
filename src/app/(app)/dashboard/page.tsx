@@ -172,8 +172,8 @@ export default async function DashboardPage() {
           db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, companyId: { in: administeredCids } } }),
           db.jobOpening.count({ where: { status: 'OPEN', companyId: { in: administeredCids } } }),
           db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] }, jobOpening: { companyId: { in: administeredCids } } } }),
-          hasInstituteScope ? db.student.count() : 0,
-          hasInstituteScope ? db.student.count({ where: { status: 'PLACED' } }) : 0,
+          hasInstituteScope ? db.student.count({ where: { companyId: { in: administeredCids } } }) : 0,
+          hasInstituteScope ? db.student.count({ where: { companyId: { in: administeredCids }, status: 'PLACED' } }) : 0,
         ])
         empCount = eCount
         todayPresent = tPresent

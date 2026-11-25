@@ -6,6 +6,7 @@ import {
   getAdministeredCompanyIds,
   assertCompanyInScope,
 } from '@/lib/api-auth'
+import { getInstituteScope, assertRecordInInstituteScope } from '@/lib/institute/scope'
 import { ROLES } from '@/lib/constants'
 import { parsePaginationParams } from '@/lib/pagination'
 import type { Prisma } from '@prisma/client'
@@ -70,6 +71,13 @@ export async function GET(req: Request) {
           if (!student || student.id !== ownerId) {
             throw new ApiError(403, 'Forbidden: cannot view other student documents')
           }
+        } else {
+          const scopeIds = await getInstituteScope(auth)
+          const student = await db.student.findUnique({
+            where: { id: ownerId },
+            select: { id: true, companyId: true },
+          })
+          assertRecordInInstituteScope(student, scopeIds, 'Student')
         }
       }
       where.ownerType = ownerType

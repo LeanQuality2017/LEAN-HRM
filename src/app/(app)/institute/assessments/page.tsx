@@ -1,24 +1,38 @@
+import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
+import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { NewAssessmentButton, EnterResultsButton } from './actions'
 import { fmtDate } from '@/lib/constants'
 import { ClipboardCheck } from 'lucide-react'
+import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 
 export default async function AssessmentsPage() {
+  const auth = await getAuth()
+  if (!auth) redirect('/login')
+  const scopeIds = await getOptionalInstituteScope(auth)
+  const scopeFilter = buildInstituteCompanyFilter(scopeIds)
+
   const [assessments, batches] = await Promise.all([
     db.assessment.findMany({
-      orderBy: { date: 'desc' }, take: 100,
+      where: scopeFilter,
+      orderBy: { date: 'desc' },
+      take: 100,
       include: {
         batch: { select: { name: true, course: { select: { name: true, code: true } } } },
         results: { include: { student: { select: { name: true, code: true } } } },
       },
     }),
-    db.batch.findMany({ include: { course: { select: { name: true } } }, orderBy: { startDate: 'desc' } }),
+    db.batch.findMany({
+      where: scopeFilter,
+      include: { course: { select: { name: true } } },
+      orderBy: { startDate: 'desc' },
+    }),
   ])
 
-  // enrolled students per batch for results entry
   const batchStudents = await db.studentEnrollment.findMany({
+    where: scopeFilter,
     include: { student: { select: { id: true, name: true, code: true } } },
   })
   const studentsByBatch = new Map<string, { id: string; name: string; code: string }[]>()

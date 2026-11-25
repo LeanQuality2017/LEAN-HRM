@@ -5,10 +5,9 @@ import {
   ApiError,
   getAdministeredCompanyIds,
   getEmployedCompanyIds,
-  getScopedCompanyIds,
   assertCompanyInScope,
-  assertInstituteInScope,
 } from '@/lib/api-auth'
+import { getInstituteScope, assertRecordInInstituteScope } from '@/lib/institute/scope'
 import { ROLES, HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import {
@@ -110,15 +109,12 @@ export async function POST(req: Request) {
           throw new ApiError(403, 'Forbidden: students can only upload their own documents')
         }
       } else {
-        const scopedIds = await getScopedCompanyIds(auth)
-        await assertInstituteInScope(scopedIds)
+        const scopeIds = await getInstituteScope(auth)
         const student = await db.student.findUnique({
           where: { id: validated.ownerId },
-          select: { id: true },
+          select: { id: true, companyId: true },
         })
-        if (!student) {
-          throw new ApiError(404, 'Student not found')
-        }
+        assertRecordInInstituteScope(student, scopeIds, 'Student')
       }
     }
 

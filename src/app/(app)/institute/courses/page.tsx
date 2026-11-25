@@ -1,14 +1,23 @@
+import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
+import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { NewCourseButton, NewBatchButton, BatchStatusSelect } from './actions'
 import { fmtDate, fmtMoney } from '@/lib/constants'
 import { BookOpen } from 'lucide-react'
+import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 
 export default async function CoursesPage() {
+  const auth = await getAuth()
+  if (!auth) redirect('/login')
+  const scopeIds = await getOptionalInstituteScope(auth)
+  const scopeFilter = buildInstituteCompanyFilter(scopeIds)
+
   const [courses, batches] = await Promise.all([
-    db.course.findMany({ orderBy: { name: 'asc' } }),
+    db.course.findMany({ where: scopeFilter, orderBy: { name: 'asc' } }),
     db.batch.findMany({
+      where: scopeFilter,
       orderBy: { startDate: 'desc' },
       include: { course: { select: { name: true, code: true } }, _count: { select: { enrollments: { where: { status: 'ACTIVE' } } } } },
     }),

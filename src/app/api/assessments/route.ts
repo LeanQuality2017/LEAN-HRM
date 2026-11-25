@@ -1,19 +1,59 @@
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError, getScopedCompanyIds, assertInstituteInScope } from '@/lib/api-auth'
+import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
-import { AUDIT_ACTIONS } from '@/lib/constants'
+import { ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, assessmentCreateSchema, assessmentPatchSchema } from '@/lib/validation'
+import {
+  getInstituteScope,
+  buildInstituteCompanyFilter,
+  assertRecordInInstituteScope,
+  resolveCreateCompanyId,
+  assertSameInstituteCompany,
+} from '@/lib/institute/scope'
+
+// GET /api/assessments - list assessments or fetch single assessment (?id=)
+export async function GET(req: Request) {
+  return handle(async () => {
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
+    if (!isInstituteEnabled()) {
+      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+    }
+    const scopeIds = await getInstituteScope(auth)
+    const id = new URL(req.url).searchParams.get('id')
+
+    if (id) {
+      const assessment = await db.assessment.findUnique({
+        where: { id },
+        include: {
+          batch: { select: { name: true, course: { select: { name: true, code: true } } } },
+          results: { include: { student: { select: { name: true, code: true } } } },
+        },
+      })
+      assertRecordInInstituteScope(assessment, scopeIds, 'Assessment')
+      return Response.json({ ok: true, data: assessment })
+    }
+
+    const assessments = await db.assessment.findMany({
+      where: buildInstituteCompanyFilter(scopeIds),
+      orderBy: { date: 'desc' },
+      include: {
+        batch: { select: { name: true, course: { select: { name: true, code: true } } } },
+        results: { include: { student: { select: { name: true, code: true } } } },
+      },
+    })
+    return Response.json({ ok: true, data: assessments })
+  })
+}
 
 // POST /api/assessments - create assessment + optional results [{studentId, score, remarks}]
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
-    const scopedIds = await getScopedCompanyIds(auth)
-    await assertInstituteInScope(scopedIds)
+    const scopeIds = await getInstituteScope(auth)
 
     const body = validateBody(assessmentCreateSchema, await req.json())
     const maxScore = Number(body.maxScore) || 100
@@ -22,7 +62,26 @@ export async function POST(req: Request) {
     const batch = await db.batch.findUnique({ where: { id: body.batchId } })
     if (!batch) throw new ApiError(404, 'Batch not found')
 
+    const companyId = await resolveCreateCompanyId(scopeIds, {
+      requestedCompanyId: body.companyId,
+      parentCompanyId: batch.companyId,
+      parentLabel: 'Batch',
+    })
+
     if (Array.isArray(body.results) && body.results.length) {
+      const studentIds = body.results.map((r) => r.studentId).filter(Boolean)
+      if (studentIds.length) {
+        const students = await db.student.findMany({
+          where: { id: { in: studentIds } },
+          select: { id: true, companyId: true },
+        })
+        if (students.length !== new Set(studentIds).size) {
+          throw new ApiError(400, 'One or more result studentId values were not found')
+        }
+        for (const s of students) {
+          assertSameInstituteCompany(s.companyId, companyId, 'Student and Assessment')
+        }
+      }
       for (const r of body.results) {
         if (r.score != null) {
           const s = Number(r.score)
@@ -35,13 +94,20 @@ export async function POST(req: Request) {
 
     const assessment = await db.$transaction(async (tx) => {
       const created = await tx.assessment.create({
-        data: { batchId: body.batchId, title: body.title, date: new Date(body.date), maxScore },
+        data: {
+          companyId,
+          batchId: body.batchId,
+          title: body.title,
+          date: new Date(body.date),
+          maxScore,
+        },
       })
       if (Array.isArray(body.results) && body.results.length) {
         await tx.assessmentResult.createMany({
           data: body.results
             .filter((r) => r.studentId && r.score != null)
             .map((r) => ({
+              companyId,
               assessmentId: created.id,
               studentId: r.studentId,
               score: Number(r.score),
@@ -51,6 +117,7 @@ export async function POST(req: Request) {
       }
 
       await logAudit(tx, auth.userId, AUDIT_ACTIONS.ASSESSMENT_CREATE, 'Assessment', created.id, {
+        companyId,
         batchId: body.batchId,
         title: body.title,
         maxScore,
@@ -66,20 +133,32 @@ export async function POST(req: Request) {
 // PATCH /api/assessments?id= - save results [{studentId, score, remarks}] (upsert)
 export async function PATCH(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
-    const scopedIds = await getScopedCompanyIds(auth)
-    await assertInstituteInScope(scopedIds)
+    const scopeIds = await getInstituteScope(auth)
 
-    const url = new URL(req.url)
-    const id = url.searchParams.get('id')
+    const id = new URL(req.url).searchParams.get('id')
     if (!id) throw new ApiError(400, 'id required')
     const body = validateBody(assessmentPatchSchema, await req.json())
 
     const assessment = await db.assessment.findUnique({ where: { id } })
-    if (!assessment) throw new ApiError(404, 'Assessment not found')
+    assertRecordInInstituteScope(assessment, scopeIds, 'Assessment')
+
+    const studentIds = body.results.map((r) => r.studentId).filter(Boolean)
+    if (studentIds.length) {
+      const students = await db.student.findMany({
+        where: { id: { in: studentIds } },
+        select: { id: true, companyId: true },
+      })
+      if (students.length !== new Set(studentIds).size) {
+        throw new ApiError(400, 'One or more studentId values were not found')
+      }
+      for (const s of students) {
+        assertSameInstituteCompany(s.companyId, assessment.companyId, 'Student and Assessment')
+      }
+    }
 
     for (const r of body.results) {
       if (!r.studentId || r.score == null) continue
@@ -95,11 +174,37 @@ export async function PATCH(req: Request) {
         await tx.assessmentResult.upsert({
           where: { assessmentId_studentId: { assessmentId: id, studentId: r.studentId } },
           update: { score: Number(r.score), remarks: r.remarks ?? null },
-          create: { assessmentId: id, studentId: r.studentId, score: Number(r.score), remarks: r.remarks ?? null },
+          create: {
+            companyId: assessment.companyId,
+            assessmentId: id,
+            studentId: r.studentId,
+            score: Number(r.score),
+            remarks: r.remarks ?? null,
+          },
         })
       }
     })
 
+    return Response.json({ ok: true })
+  })
+}
+
+// DELETE /api/assessments?id= - delete assessment
+export async function DELETE(req: Request) {
+  return handle(async () => {
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
+    if (!isInstituteEnabled()) {
+      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+    }
+    const scopeIds = await getInstituteScope(auth)
+
+    const id = new URL(req.url).searchParams.get('id')
+    if (!id) throw new ApiError(400, 'id required')
+
+    const existing = await db.assessment.findUnique({ where: { id } })
+    assertRecordInInstituteScope(existing, scopeIds, 'Assessment')
+
+    await db.assessment.delete({ where: { id } })
     return Response.json({ ok: true })
   })
 }
