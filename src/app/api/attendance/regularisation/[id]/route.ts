@@ -146,25 +146,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const result = await db.$transaction(async (tx) => {
       if (isApprove) {
         // -------------------------------------------------------------
-        // GUARD 2 (Re-check): OD-A3 (Payroll-Lock Rejection)
+        // GUARD 2 (Re-check): OD-A3 (Payroll-Lock Rejection) inside transaction
         // -------------------------------------------------------------
-        const month = reg.date.getUTCMonth() + 1
-        const year = reg.date.getUTCFullYear()
-
-        const lockedPayroll = await tx.payroll.findFirst({
-          where: {
-            employeeId: reg.employeeId,
-            month,
-            year,
-            status: { in: [PAYROLL_STATUS.LOCKED, PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] },
-          },
-        })
-        if (lockedPayroll) {
-          throw new ApiError(
-            400,
-            `Cannot regularise attendance: payroll for ${month}/${year} is locked or already processed`
-          )
-        }
+        await assertAttendanceNotLocked(reg.companyId, reg.date, tx)
 
         // Fetch existing attendance to record beforeStatus
         const existingAtt = await tx.attendance.findUnique({

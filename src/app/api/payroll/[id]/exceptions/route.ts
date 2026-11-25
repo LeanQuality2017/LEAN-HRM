@@ -5,6 +5,7 @@ import { ROLES, STAFF_ROLES } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
+import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 const exceptionResolveSchema = z.object({
   employeeId: z.string().min(1, 'employeeId is required'),
@@ -65,29 +66,33 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const status = body.action === 'MARK_LOP' ? 'ABSENT' : body.action === 'REGULARIZE_HALF_DAY' ? 'HALF_DAY' : 'PRESENT'
     const notes = body.reason || (body.action === 'MARK_LOP' ? 'Marked LOP via payroll exception' : body.action === 'REGULARIZE_HALF_DAY' ? 'Regularized half day via payroll exception' : 'Regularized via payroll exception')
 
-    const attendance = await db.attendance.upsert({
-      where: {
-        employeeId_companyId_date: {
+    const attendance = await db.$transaction(async (tx) => {
+      await assertAttendanceNotLocked(run.companyId, normalizedDate, tx)
+
+      return tx.attendance.upsert({
+        where: {
+          employeeId_companyId_date: {
+            employeeId: body.employeeId,
+            companyId: run.companyId,
+            date: normalizedDate,
+          },
+        },
+        update: {
+          status,
+          isLop,
+          source: 'MANUAL',
+          note: notes,
+        },
+        create: {
           employeeId: body.employeeId,
           companyId: run.companyId,
           date: normalizedDate,
+          status,
+          isLop,
+          source: 'MANUAL',
+          note: notes,
         },
-      },
-      update: {
-        status,
-        isLop,
-        source: 'MANUAL',
-        note: notes,
-      },
-      create: {
-        employeeId: body.employeeId,
-        companyId: run.companyId,
-        date: normalizedDate,
-        status,
-        isLop,
-        source: 'MANUAL',
-        note: notes,
-      },
+      })
     })
 
     return Response.json({

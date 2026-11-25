@@ -56,86 +56,10 @@ export async function POST() {
     const timeZone = payRule?.timezone || 'Asia/Kolkata'
     const dateKey = zonedDateKey(now.toISOString(), timeZone)
 
-    const existing = await db.attendance.findUnique({
-      where: {
-        employeeId_companyId_date: {
-          employeeId: auth.employeeId,
-          companyId,
-          date: today,
-        },
-      },
-    })
+    const result = await db.$transaction(async (tx) => {
+      await assertAttendanceNotLocked(companyId, today, tx, tz)
 
-    if (!existing || !existing.checkIn) {
-      const classification = classifyDay({
-        dateKey,
-        isHoliday,
-        isWeekoff,
-        punches: {
-          checkInUtc: now.toISOString(),
-          checkOutUtc: null,
-          source: 'WEB',
-        },
-        shift,
-        timeZone,
-      })
-
-      const classificationData = {
-        status: classification.status,
-        lateMinutes: classification.lateMinutes.toNumber(),
-        earlyExitMinutes: classification.earlyExitMinutes.toNumber(),
-        otMinutes: Math.round(classification.otHours.mul(60).toNumber()),
-        isLop: classification.isLop,
-        shiftId: shift.id,
-        classifiedAt: now,
-      }
-
-      const rec = existing
-        ? await db.attendance.update({
-            where: {
-              employeeId_companyId_date: {
-                employeeId: auth.employeeId,
-                companyId,
-                date: today,
-              },
-            },
-            data: {
-              checkIn: now,
-              source: 'WEB',
-              ...classificationData,
-            },
-          })
-        : await db.attendance.create({
-            data: {
-              employeeId: auth.employeeId,
-              companyId,
-              date: today,
-              checkIn: now,
-              source: 'WEB',
-              ...classificationData,
-            },
-          })
-      return Response.json({ ok: true, action: 'CHECK_IN', attendance: rec })
-    }
-
-    if (!existing.checkOut) {
-      const checkInUtc = existing.checkIn ? existing.checkIn.toISOString() : now.toISOString()
-      const checkOutUtc = now.toISOString()
-
-      const classification = classifyDay({
-        dateKey,
-        isHoliday,
-        isWeekoff,
-        punches: {
-          checkInUtc,
-          checkOutUtc,
-          source: existing.source ?? 'WEB',
-        },
-        shift,
-        timeZone,
-      })
-
-      const rec = await db.attendance.update({
+      const existing = await tx.attendance.findUnique({
         where: {
           employeeId_companyId_date: {
             employeeId: auth.employeeId,
@@ -143,8 +67,23 @@ export async function POST() {
             date: today,
           },
         },
-        data: {
-          checkOut: now,
+      })
+
+      if (!existing || !existing.checkIn) {
+        const classification = classifyDay({
+          dateKey,
+          isHoliday,
+          isWeekoff,
+          punches: {
+            checkInUtc: now.toISOString(),
+            checkOutUtc: null,
+            source: 'WEB',
+          },
+          shift,
+          timeZone,
+        })
+
+        const classificationData = {
           status: classification.status,
           lateMinutes: classification.lateMinutes.toNumber(),
           earlyExitMinutes: classification.earlyExitMinutes.toNumber(),
@@ -152,12 +91,79 @@ export async function POST() {
           isLop: classification.isLop,
           shiftId: shift.id,
           classifiedAt: now,
-        },
-      })
-      return Response.json({ ok: true, action: 'CHECK_OUT', attendance: rec })
-    }
+        }
 
-    throw new ApiError(400, 'Already checked in and out for today')
+        const rec = existing
+          ? await tx.attendance.update({
+              where: {
+                employeeId_companyId_date: {
+                  employeeId: auth.employeeId,
+                  companyId,
+                  date: today,
+                },
+              },
+              data: {
+                checkIn: now,
+                source: 'WEB',
+                ...classificationData,
+              },
+            })
+          : await tx.attendance.create({
+              data: {
+                employeeId: auth.employeeId,
+                companyId,
+                date: today,
+                checkIn: now,
+                source: 'WEB',
+                ...classificationData,
+              },
+            })
+        return { action: 'CHECK_IN', attendance: rec }
+      }
+
+      if (!existing.checkOut) {
+        const checkInUtc = existing.checkIn ? existing.checkIn.toISOString() : now.toISOString()
+        const checkOutUtc = now.toISOString()
+
+        const classification = classifyDay({
+          dateKey,
+          isHoliday,
+          isWeekoff,
+          punches: {
+            checkInUtc,
+            checkOutUtc,
+            source: existing.source ?? 'WEB',
+          },
+          shift,
+          timeZone,
+        })
+
+        const rec = await tx.attendance.update({
+          where: {
+            employeeId_companyId_date: {
+              employeeId: auth.employeeId,
+              companyId,
+              date: today,
+            },
+          },
+          data: {
+            checkOut: now,
+            status: classification.status,
+            lateMinutes: classification.lateMinutes.toNumber(),
+            earlyExitMinutes: classification.earlyExitMinutes.toNumber(),
+            otMinutes: Math.round(classification.otHours.mul(60).toNumber()),
+            isLop: classification.isLop,
+            shiftId: shift.id,
+            classifiedAt: now,
+          },
+        })
+        return { action: 'CHECK_OUT', attendance: rec }
+      }
+
+      throw new ApiError(400, 'Already checked in and out for today')
+    })
+
+    return Response.json({ ok: true, action: result.action, attendance: result.attendance })
   })
 }
 
@@ -244,7 +250,6 @@ export async function PATCH(req: Request) {
 
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(existing.companyId, scopedIds)
-    await assertAttendanceNotLocked(existing.companyId, existing.date, db)
 
     const body = validateBody(attendancePatchSchema, await req.json())
 
@@ -260,15 +265,19 @@ export async function PATCH(req: Request) {
       }
     }
 
-    const rec = await db.attendance.update({
-      where: { id },
-      data: {
-        status: body.status ?? undefined,
-        checkIn: body.checkIn ? new Date(body.checkIn) : undefined,
-        checkOut: body.checkOut ? new Date(body.checkOut) : undefined,
-        source: body.source ?? undefined,
-        note: body.note ?? undefined,
-      },
+    const rec = await db.$transaction(async (tx) => {
+      await assertAttendanceNotLocked(existing.companyId, existing.date, tx)
+
+      return tx.attendance.update({
+        where: { id },
+        data: {
+          status: body.status ?? undefined,
+          checkIn: body.checkIn ? new Date(body.checkIn) : undefined,
+          checkOut: body.checkOut ? new Date(body.checkOut) : undefined,
+          source: body.source ?? undefined,
+          note: body.note ?? undefined,
+        },
+      })
     })
     return Response.json({ ok: true, data: rec })
   })
