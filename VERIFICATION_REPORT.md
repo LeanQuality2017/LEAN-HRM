@@ -479,7 +479,8 @@ cafe4e6 feat(p1-part-f): minimal ui additions for exceptions, revert, overrides,
 - Full `npx vitest run --reporter=verbose`: **59 test files passed (59), 400 tests passed (400), 0 skipped**.
 - Unset/empty `TEST_DATABASE_URL` check: all 3 integration suites (`real-postgres-concurrency.test.ts`, `batch2-gap-closure.test.ts`, `batch2-real-routes.test.ts`) throw `TEST_DATABASE_URL environment variable is required for integration tests` and fail loudly (0 skipped).
 
-### R3: Migration `20261125160000_batch2_hardening` Audit
+### R3: Migration `20261125160000_batch2_hardening` Audit & Correction Note
+- **Honest Correction Note (Step 0 "BASIC" Claim):** An earlier Batch 2.1 Step-0 report claimed `Beta = BASIC / lopDeductionMode`. Direct read-only inspection of both `git show dda1182~1:prisma/schema.prisma` and the dev DB (`SELECT "companyId", "workingDaysBasis", "lopDivisor" FROM "CompanyPayRule"`) proved that: (1) `lopDeductionMode` did not exist in `prisma/schema.prisma` before commit `dda1182`, and (2) `"CompanyPayRule"` in the dev DB has `0` rows (`PAY_RULES: []`). That earlier Step-0 "Beta = BASIC" statement was inaccurate.
 - Neither `Employee.exitDate`, `Employee.resignedAt`, nor `CompanyPayRule.lopDeductionMode` existed in `prisma/schema.prisma` prior to `dda1182`. `prisma/seed.ts` does not seed `CompanyPayRule`. No API/UI route currently sets `Employee.exitDate`.
 - `isManual` backfill SQL marks `PayrollLine.isManual = true` where `componentBreakdown` contains `"isManual":true` or `"isManual": true`; legacy manual PATCH in `src/app/api/payroll/route.ts:1547-1556` sets `isManual: true`.
 
