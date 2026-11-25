@@ -1,0 +1,334 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { Prisma } from '@prisma/client'
+
+const testUrl = process.env.TEST_DATABASE_URL?.trim()
+if (!testUrl) {
+  throw new Error('TEST_DATABASE_URL environment variable is required for integration tests')
+}
+process.env.DATABASE_URL = testUrl
+process.env.ENABLE_DEMO_MODULES = 'true'
+
+let currentAuthUser = { id: '', role: 'SUPER_ADMIN', employeeId: null as string | null }
+vi.mock('next-auth', () => ({
+  getServerSession: vi.fn(async () => ({ user: currentAuthUser })),
+}))
+
+import { db } from '@/lib/db'
+import { GET as studentsGET, POST as studentsPOST, PATCH as studentsPATCH, DELETE as studentsDELETE } from '@/app/api/students/route'
+import { GET as coursesGET, POST as coursesPOST, PATCH as coursesPATCH, DELETE as coursesDELETE } from '@/app/api/courses/route'
+import { GET as batchesGET, POST as batchesPOST, PATCH as batchesPATCH, DELETE as batchesDELETE } from '@/app/api/batches/route'
+import { POST as enrollPOST } from '@/app/api/enroll/route'
+import { GET as feesGET, POST as feesPOST, PATCH as feesPATCH, DELETE as feesDELETE } from '@/app/api/fees/route'
+import { GET as placementsGET, POST as placementsPOST, PATCH as placementsPATCH, DELETE as placementsDELETE } from '@/app/api/placements/route'
+import { GET as assessmentsGET, POST as assessmentsPOST, PATCH as assessmentsPATCH, DELETE as assessmentsDELETE } from '@/app/api/assessments/route'
+import { GET as exportGET } from '@/app/api/export/[type]/route'
+
+describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-test-db)', () => {
+  const suffix = Date.now().toString().slice(-6)
+  const instAId = `inst_a_${suffix}`
+  const instBId = `inst_b_${suffix}`
+  const saUserId = `u_sa_${suffix}`
+  const adminAUserId = `u_adma_${suffix}`
+  const hrAUserId = `u_hra_${suffix}`
+  const hrBUserId = `u_hrb_${suffix}`
+  const mgrUserId = `u_mgr_${suffix}`
+  const empUserId = `u_emp_${suffix}`
+  const mgrEmpId = `e_mgr_${suffix}`
+  const empEmpId = `e_emp_${suffix}`
+
+  let courseAId = ''
+  let courseBId = ''
+  let batchAId = ''
+  let batchBId = ''
+  let studentAId = ''
+  let studentBId = ''
+  let feeAId = ''
+  let feeBId = ''
+  let placementAId = ''
+  let placementBId = ''
+  let assessmentAId = ''
+  let assessmentBId = ''
+
+  beforeAll(async () => {
+    const rows = (await db.$queryRawUnsafe(
+      'SELECT current_database() AS db, current_user AS usr'
+    )) as Array<{ db: string; usr: string }>
+    expect(rows[0].db).toBe('unihr_test')
+    expect(rows[0].usr).toBe('unihr_tester')
+
+    await db.company.createMany({
+      data: [
+        { id: instAId, name: `Institute A ${suffix}`, code: `IA_${suffix}`, type: 'INSTITUTE', isActive: true },
+        { id: instBId, name: `Institute B ${suffix}`, code: `IB_${suffix}`, type: 'INSTITUTE', isActive: true },
+      ],
+    })
+
+    await db.user.createMany({
+      data: [
+        { id: saUserId, email: `sa_${suffix}@b3a.test`, name: 'SA', role: 'SUPER_ADMIN', passwordHash: 'x', isActive: true },
+        { id: adminAUserId, email: `adma_${suffix}@b3a.test`, name: 'Admin A', role: 'COMPANY_ADMIN', passwordHash: 'x', isActive: true },
+        { id: hrAUserId, email: `hra_${suffix}@b3a.test`, name: 'HR A', role: 'HR', passwordHash: 'x', isActive: true },
+        { id: hrBUserId, email: `hrb_${suffix}@b3a.test`, name: 'HR B', role: 'HR', passwordHash: 'x', isActive: true },
+        { id: mgrUserId, email: `mgr_${suffix}@b3a.test`, name: 'Mgr A', role: 'MANAGER', passwordHash: 'x', isActive: true },
+        { id: empUserId, email: `emp_${suffix}@b3a.test`, name: 'Emp A', role: 'EMPLOYEE', passwordHash: 'x', isActive: true },
+      ],
+    })
+
+    await db.userCompanyScope.createMany({
+      data: [
+        { userId: adminAUserId, companyId: instAId },
+        { userId: hrAUserId, companyId: instAId },
+        { userId: hrBUserId, companyId: instBId },
+      ],
+    })
+
+    await db.employee.createMany({
+      data: [
+        { id: mgrEmpId, userId: mgrUserId, employeeCode: `M_${suffix}`, status: 'ACTIVE' },
+        { id: empEmpId, userId: empUserId, employeeCode: `E_${suffix}`, status: 'ACTIVE' },
+      ],
+    })
+
+    await db.employeeCompanyAssignment.createMany({
+      data: [
+        { employeeId: mgrEmpId, companyId: instAId, isPrimary: true },
+        { employeeId: empEmpId, companyId: instAId, isPrimary: true },
+      ],
+    })
+
+    // Seed data in Institute A and Institute B
+    const cA = await db.course.create({
+      data: { companyId: instAId, name: 'Course A', code: `CA_${suffix}`, durationWeeks: 8, fee: new Prisma.Decimal('10000') },
+    })
+    const cB = await db.course.create({
+      data: { companyId: instBId, name: 'Course B', code: `CB_${suffix}`, durationWeeks: 8, fee: new Prisma.Decimal('20000') },
+    })
+    courseAId = cA.id
+    courseBId = cB.id
+
+    const bA = await db.batch.create({
+      data: { companyId: instAId, courseId: courseAId, name: 'Batch A', startDate: new Date('2026-01-10T00:00:00Z'), capacity: 20 },
+    })
+    const bB = await db.batch.create({
+      data: { companyId: instBId, courseId: courseBId, name: 'Batch B', startDate: new Date('2026-01-10T00:00:00Z'), capacity: 20 },
+    })
+    batchAId = bA.id
+    batchBId = bB.id
+
+    const sA = await db.student.create({
+      data: { companyId: instAId, code: `SA_${suffix}`, name: 'Student Alpha', email: `sa_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
+    })
+    const sB = await db.student.create({
+      data: { companyId: instBId, code: `SB_${suffix}`, name: 'Student Beta', email: `sb_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
+    })
+    studentAId = sA.id
+    studentBId = sB.id
+
+    const fA = await db.feePayment.create({
+      data: { companyId: instAId, studentId: studentAId, amount: new Prisma.Decimal('5000'), invoiceNo: `INV-A-${suffix}`, method: 'UPI', paidAt: new Date('2026-05-10T00:00:00Z') },
+    })
+    const fB = await db.feePayment.create({
+      data: { companyId: instBId, studentId: studentBId, amount: new Prisma.Decimal('8000'), invoiceNo: `INV-B-${suffix}`, method: 'CASH', paidAt: new Date('2026-05-10T00:00:00Z') },
+    })
+    feeAId = fA.id
+    feeBId = fB.id
+
+    const pA = await db.placement.create({
+      data: { companyId: instAId, studentId: studentAId, companyName: 'Acme A', role: 'Dev', placedAt: new Date('2026-05-15T00:00:00Z') },
+    })
+    const pB = await db.placement.create({
+      data: { companyId: instBId, studentId: studentBId, companyName: 'Beta Corp B', role: 'QA', placedAt: new Date('2026-05-15T00:00:00Z') },
+    })
+    placementAId = pA.id
+    placementBId = pB.id
+
+    const aA = await db.assessment.create({
+      data: { companyId: instAId, batchId: batchAId, title: 'Test A', date: new Date('2026-05-20T00:00:00Z'), maxScore: 100 },
+    })
+    const aB = await db.assessment.create({
+      data: { companyId: instBId, batchId: batchBId, title: 'Test B', date: new Date('2026-05-20T00:00:00Z'), maxScore: 100 },
+    })
+    assessmentAId = aA.id
+    assessmentBId = aB.id
+  })
+
+  afterAll(async () => {
+    await db.auditLog.deleteMany({ where: { userId: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId] } } })
+    await db.employeeCompanyAssignment.deleteMany({ where: { employeeId: { in: [mgrEmpId, empEmpId] } } })
+    await db.employee.deleteMany({ where: { id: { in: [mgrEmpId, empEmpId] } } })
+    await db.company.deleteMany({ where: { id: { in: [instAId, instBId] } } })
+    await db.user.deleteMany({ where: { id: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId, mgrUserId, empUserId] } } })
+    await db.$disconnect()
+  })
+
+  it('A1: HR-A cannot GET/PATCH/DELETE B resources (404), lists only A rows, and cross-company child create returns 400', async () => {
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+
+    // Cross-company by-id GET -> 404
+    expect((await studentsGET(new Request(`http://localhost:3001/api/students?id=${studentBId}`))).status).toBe(404)
+    expect((await coursesGET(new Request(`http://localhost:3001/api/courses?id=${courseBId}`))).status).toBe(404)
+    expect((await batchesGET(new Request(`http://localhost:3001/api/batches?id=${batchBId}`))).status).toBe(404)
+    expect((await feesGET(new Request(`http://localhost:3001/api/fees?id=${feeBId}`))).status).toBe(404)
+    expect((await placementsGET(new Request(`http://localhost:3001/api/placements?id=${placementBId}`))).status).toBe(404)
+    expect((await assessmentsGET(new Request(`http://localhost:3001/api/assessments?id=${assessmentBId}`))).status).toBe(404)
+
+    // Cross-company PATCH -> 404
+    expect(
+      (await studentsPATCH(new Request(`http://localhost:3001/api/students?id=${studentBId}`, { method: 'PATCH', body: JSON.stringify({ name: 'Hacked' }) }))).status
+    ).toBe(404)
+    expect(
+      (await coursesPATCH(new Request(`http://localhost:3001/api/courses?id=${courseBId}`, { method: 'PATCH', body: JSON.stringify({ name: 'Hacked' }) }))).status
+    ).toBe(404)
+    expect(
+      (await batchesPATCH(new Request(`http://localhost:3001/api/batches?id=${batchBId}`, { method: 'PATCH', body: JSON.stringify({ name: 'Hacked' }) }))).status
+    ).toBe(404)
+    expect(
+      (await feesPATCH(new Request(`http://localhost:3001/api/fees?id=${feeBId}`, { method: 'PATCH', body: JSON.stringify({ note: 'Hacked' }) }))).status
+    ).toBe(404)
+    expect(
+      (await placementsPATCH(new Request(`http://localhost:3001/api/placements?id=${placementBId}`, { method: 'PATCH', body: JSON.stringify({ status: 'JOINED' }) }))).status
+    ).toBe(404)
+    expect(
+      (await assessmentsPATCH(new Request(`http://localhost:3001/api/assessments?id=${assessmentBId}`, { method: 'PATCH', body: JSON.stringify({ results: [{ studentId: studentBId, score: 50 }] }) }))).status
+    ).toBe(404)
+
+    // Cross-company DELETE -> 404
+    expect((await studentsDELETE(new Request(`http://localhost:3001/api/students?id=${studentBId}`, { method: 'DELETE' }))).status).toBe(404)
+    expect((await coursesDELETE(new Request(`http://localhost:3001/api/courses?id=${courseBId}`, { method: 'DELETE' }))).status).toBe(404)
+    expect((await batchesDELETE(new Request(`http://localhost:3001/api/batches?id=${batchBId}`, { method: 'DELETE' }))).status).toBe(404)
+    expect((await feesDELETE(new Request(`http://localhost:3001/api/fees?id=${feeBId}`, { method: 'DELETE' }))).status).toBe(404)
+    expect((await placementsDELETE(new Request(`http://localhost:3001/api/placements?id=${placementBId}`, { method: 'DELETE' }))).status).toBe(404)
+    expect((await assessmentsDELETE(new Request(`http://localhost:3001/api/assessments?id=${assessmentBId}`, { method: 'DELETE' }))).status).toBe(404)
+
+    // List endpoints contain only A rows
+    const stuList = await (await studentsGET(new Request('http://localhost:3001/api/students'))).json()
+    expect(stuList.data.some((x: { id: string }) => x.id === studentAId)).toBe(true)
+    expect(stuList.data.some((x: { id: string }) => x.id === studentBId)).toBe(false)
+
+    const courseList = await (await coursesGET(new Request('http://localhost:3001/api/courses'))).json()
+    expect(courseList.data.some((x: { id: string }) => x.id === courseAId)).toBe(true)
+    expect(courseList.data.some((x: { id: string }) => x.id === courseBId)).toBe(false)
+
+    const batchList = await (await batchesGET(new Request('http://localhost:3001/api/batches'))).json()
+    expect(batchList.data.some((x: { id: string }) => x.id === batchAId)).toBe(true)
+    expect(batchList.data.some((x: { id: string }) => x.id === batchBId)).toBe(false)
+
+    const feeList = await (await feesGET(new Request('http://localhost:3001/api/fees'))).json()
+    expect(feeList.data.some((x: { id: string }) => x.id === feeAId)).toBe(true)
+    expect(feeList.data.some((x: { id: string }) => x.id === feeBId)).toBe(false)
+
+    const plcList = await (await placementsGET(new Request('http://localhost:3001/api/placements'))).json()
+    expect(plcList.data.some((x: { id: string }) => x.id === placementAId)).toBe(true)
+    expect(plcList.data.some((x: { id: string }) => x.id === placementBId)).toBe(false)
+
+    const assList = await (await assessmentsGET(new Request('http://localhost:3001/api/assessments'))).json()
+    expect(assList.data.some((x: { id: string }) => x.id === assessmentAId)).toBe(true)
+    expect(assList.data.some((x: { id: string }) => x.id === assessmentBId)).toBe(false)
+
+    // Cross-company child create -> 400
+    const badBatch = await batchesPOST(
+      new Request('http://localhost:3001/api/batches', {
+        method: 'POST',
+        body: JSON.stringify({ courseId: courseBId, name: 'Cross Batch', startDate: '2026-06-01' }),
+      })
+    )
+    expect(badBatch.status).toBe(400)
+
+    const badEnroll = await enrollPOST(
+      new Request('http://localhost:3001/api/enroll', {
+        method: 'POST',
+        body: JSON.stringify({ studentId: studentAId, batchId: batchBId }),
+      })
+    )
+    expect(badEnroll.status).toBe(400)
+
+    const badFee = await feesPOST(
+      new Request('http://localhost:3001/api/fees', {
+        method: 'POST',
+        body: JSON.stringify({ studentId: studentBId, amount: 1000 }),
+      })
+    )
+    expect(badFee.status).toBe(400)
+
+    const badPlc = await placementsPOST(
+      new Request('http://localhost:3001/api/placements', {
+        method: 'POST',
+        body: JSON.stringify({ studentId: studentBId, companyName: 'X', role: 'Y' }),
+      })
+    )
+    expect(badPlc.status).toBe(400)
+
+    const badAss = await assessmentsPOST(
+      new Request('http://localhost:3001/api/assessments', {
+        method: 'POST',
+        body: JSON.stringify({ batchId: batchBId, title: 'Cross Ass', date: '2026-06-01' }),
+      })
+    )
+    expect(badAss.status).toBe(400)
+
+    // Verify B records were untouched
+    expect((await db.student.findUnique({ where: { id: studentBId } }))?.name).toBe('Student Beta')
+  })
+
+  it('A2: SUPER_ADMIN sees both, COMPANY_ADMIN of A only sees A, MANAGER/EMPLOYEE get 403', async () => {
+    // SUPER_ADMIN sees both
+    currentAuthUser = { id: saUserId, role: 'SUPER_ADMIN', employeeId: null }
+    const saStudents = await (await studentsGET(new Request('http://localhost:3001/api/students'))).json()
+    expect(saStudents.data.some((x: { id: string }) => x.id === studentAId)).toBe(true)
+    expect(saStudents.data.some((x: { id: string }) => x.id === studentBId)).toBe(true)
+
+    // COMPANY_ADMIN of A sees only A, gets 404 on B
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
+    const admStudents = await (await studentsGET(new Request('http://localhost:3001/api/students'))).json()
+    expect(admStudents.data.some((x: { id: string }) => x.id === studentAId)).toBe(true)
+    expect(admStudents.data.some((x: { id: string }) => x.id === studentBId)).toBe(false)
+    expect((await studentsGET(new Request(`http://localhost:3001/api/students?id=${studentBId}`))).status).toBe(404)
+
+    // MANAGER and EMPLOYEE get 403 across all institute endpoints
+    for (const u of [
+      { id: mgrUserId, role: 'MANAGER', employeeId: mgrEmpId },
+      { id: empUserId, role: 'EMPLOYEE', employeeId: empEmpId },
+    ]) {
+      currentAuthUser = u
+      expect((await studentsGET(new Request('http://localhost:3001/api/students'))).status).toBe(403)
+      expect((await studentsPOST(new Request('http://localhost:3001/api/students', { method: 'POST', body: JSON.stringify({ name: 'X' }) }))).status).toBe(403)
+      expect((await coursesGET(new Request('http://localhost:3001/api/courses'))).status).toBe(403)
+      expect((await coursesPOST(new Request('http://localhost:3001/api/courses', { method: 'POST', body: JSON.stringify({ name: 'X', code: 'X' }) }))).status).toBe(403)
+      expect((await batchesGET(new Request('http://localhost:3001/api/batches'))).status).toBe(403)
+      expect((await enrollPOST(new Request('http://localhost:3001/api/enroll', { method: 'POST', body: JSON.stringify({ studentId: studentAId, batchId: batchAId }) }))).status).toBe(403)
+      expect((await feesGET(new Request('http://localhost:3001/api/fees'))).status).toBe(403)
+      expect((await placementsGET(new Request('http://localhost:3001/api/placements'))).status).toBe(403)
+      expect((await assessmentsGET(new Request('http://localhost:3001/api/assessments'))).status).toBe(403)
+    }
+  })
+
+  it('A3: Exports/reports do not leak students or fee payments across institute companies', async () => {
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+
+    const stuExportRes = await exportGET(
+      new Request('http://localhost:3001/api/export/students'),
+      { params: Promise.resolve({ type: 'students' }) }
+    )
+    expect(stuExportRes.status).toBe(200)
+    const stuCsv = await stuExportRes.text()
+    expect(stuCsv).toContain(`SA_${suffix}`)
+    expect(stuCsv).not.toContain(`SB_${suffix}`)
+
+    const feeExportRes = await exportGET(
+      new Request('http://localhost:3001/api/export/fees?from=2026-05-01&to=2026-05-31'),
+      { params: Promise.resolve({ type: 'fees' }) }
+    )
+    expect(feeExportRes.status).toBe(200)
+    const feeCsv = await feeExportRes.text()
+    expect(feeCsv).toContain(`INV-A-${suffix}`)
+    expect(feeCsv).not.toContain(`INV-B-${suffix}`)
+
+    // SUPER_ADMIN sees both
+    currentAuthUser = { id: saUserId, role: 'SUPER_ADMIN', employeeId: null }
+    const saStuCsv = await (
+      await exportGET(new Request('http://localhost:3001/api/export/students'), { params: Promise.resolve({ type: 'students' }) })
+    ).text()
+    expect(saStuCsv).toContain(`SA_${suffix}`)
+    expect(saStuCsv).toContain(`SB_${suffix}`)
+  })
+})
