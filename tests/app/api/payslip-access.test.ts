@@ -188,7 +188,7 @@ describe('FIX 1.3: Payslip Access Control & Visibility', () => {
     })
   })
 
-  it("c) rejects with 403 when an employee attempts to access another employee's payslip PDF", async () => {
+  it("c) returns 404 when an employee attempts to access another employee's payslip PDF (non-disclosure)", async () => {
     setAuthContext({
       userId: 'u_emp_1',
       role: ROLES.EMPLOYEE,
@@ -220,7 +220,7 @@ describe('FIX 1.3: Payslip Access Control & Visibility', () => {
     const req = new Request('http://localhost:3000/api/payroll/pay_other_1/pdf')
     const res = await getPayslipPdf(req, { params: Promise.resolve({ id: 'pay_other_1' }) })
 
-    expect(res.status).toBe(403)
+    expect(res.status).toBe(404)
   })
 })
 

@@ -68,7 +68,7 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
   }
 
   if (!isAuthorized) {
-    redirect('/payroll')
+    notFound()
   }
 
   // For non-Admin users (including HR/Manager viewing their own payslip), only PAID payslips are visible (404 otherwise)

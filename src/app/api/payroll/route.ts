@@ -1384,15 +1384,19 @@ export async function PATCH(req: Request) {
         return { updatedRun: run, paidRecipients: paidRecipientsList, manualEmployeeCodes }
       })
 
-      // Queue payslipReady email on PAYROLL PAID transition (respects EMAIL_ENABLED inside mailer)
-      for (const recipient of paidRecipients) {
-        sendPayslipReadyEmail(recipient.email, {
-          name: recipient.name,
-          month: existingRun.month,
-          year: existingRun.year,
-          netPay: recipient.netPay,
-          viewUrl: `/payroll/${recipient.id}/slip`,
-        }).catch((err) => console.error('[EMAIL:PAYROLL_PAID_ERROR]', err))
+      // Queue payslipReady email on PAYROLL PAID transition (outside DB transaction; failures log to EmailLog without failing transition)
+      if (paidRecipients.length > 0) {
+        await Promise.allSettled(
+          paidRecipients.map((recipient) =>
+            sendPayslipReadyEmail(recipient.email, {
+              name: recipient.name,
+              month: existingRun.month,
+              year: existingRun.year,
+              netPay: recipient.netPay,
+              viewUrl: `/payroll/${recipient.id}/slip`,
+            }).catch((err) => console.error('[EMAIL:PAYROLL_PAID_ERROR]', err))
+          )
+        )
       }
 
       return Response.json({
@@ -1618,9 +1622,9 @@ export async function PATCH(req: Request) {
       return { updatedRec: rec, singlePaidRecipient: paidRecipient }
     })
 
-    // Queue payslipReady email on single PAYROLL PAID transition (respects EMAIL_ENABLED)
+    // Queue payslipReady email on single PAYROLL PAID transition (outside DB transaction; respects EMAIL_ENABLED)
     if (singlePaidRecipient) {
-      sendPayslipReadyEmail(singlePaidRecipient.email, {
+      await sendPayslipReadyEmail(singlePaidRecipient.email, {
         name: singlePaidRecipient.name,
         month: updatedRec.month,
         year: updatedRec.year,

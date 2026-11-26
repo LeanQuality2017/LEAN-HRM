@@ -143,7 +143,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       expect(data.error).toBe('Payslip not found')
     })
 
-    it('returns 403 when employee in ALPHA attempts to GET payslip PDF of BETA employee', async () => {
+    it('returns 404 when employee in ALPHA attempts to GET payslip PDF of BETA employee', async () => {
       // Caller is an employee of company ALPHA
       setAuthContext({
         userId: 'u_alpha_emp',
@@ -183,12 +183,12 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         params: Promise.resolve({ id: 'slip_beta_101' }),
       })
 
-      expect(res.status).toBe(403)
+      expect(res.status).toBe(404)
       const data = await res.json()
-      expect(data.error).toBe('Forbidden: not authorized to view this payslip')
+      expect(data.error).toBe('Payslip not found')
     })
 
-    it('ensures response body never leaks employee or payroll data on 403 unauthorized attempt', async () => {
+    it('ensures response body never leaks employee or payroll data on 404 unauthorized attempt', async () => {
       setAuthContext({
         userId: 'u_alpha_emp',
         role: ROLES.EMPLOYEE,
@@ -219,7 +219,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         params: Promise.resolve({ id: 'slip_beta_secret' }),
       })
 
-      expect(res.status).toBe(403)
+      expect(res.status).toBe(404)
       const data = await res.json()
 
       // Absolute negative leak assertion: response must contain only error message

@@ -47,7 +47,7 @@ export async function GET(
     }
 
     if (!isAuthorized) {
-      throw new ApiError(403, 'Forbidden: not authorized to view this payslip')
+      throw new ApiError(404, 'Payslip not found')
     }
 
     // For non-Admin users (including HR/Manager viewing their own payslip), only PAID payslips are visible (return 404 otherwise)

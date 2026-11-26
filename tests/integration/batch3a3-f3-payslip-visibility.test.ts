@@ -150,6 +150,18 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
 
   afterAll(async () => {
     await db.auditLog.deleteMany({ where: { userId: { in: [saUserId, caUserId] } } })
+    await db.emailLog.deleteMany({
+      where: {
+        to: {
+          in: [
+            `f3_hr_${suffix}@unihr.test`,
+            `f3_mgr_${suffix}@unihr.test`,
+            `f3_emp1_${suffix}@unihr.test`,
+            `f3_emp2_${suffix}@unihr.test`,
+          ],
+        },
+      },
+    })
     await db.notification.deleteMany({ where: { userId: { in: [emp1UserId, emp2UserId, hrUserId, mgrUserId] } } })
     await db.attendanceSummary.deleteMany({ where: { companyId: compId } })
     await db.attendance.deleteMany({ where: { companyId: compId } })
@@ -187,16 +199,6 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
     } catch (err: unknown) {
       const digest = (err as { digest?: string; message?: string })?.digest || (err as Error)?.message || ''
       expect(digest).toContain('404')
-    }
-  }
-
-  async function expectRedirectToPayroll(promise: Promise<unknown>) {
-    try {
-      await promise
-      expect.unreachable('Expected Next.js redirect(/payroll) to throw')
-    } catch (err: unknown) {
-      const digest = (err as { digest?: string; message?: string })?.digest || (err as Error)?.message || ''
-      expect(digest).toContain('/payroll')
     }
   }
 
@@ -381,14 +383,121 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
       { params: Promise.resolve({ id: hrSeptLineId }) }
     )
     expect(hrPdf.status).toBe(200)
+  })
 
-    // Cross-employee isolation: Emp2 cannot view Emp1's PAID slip PDF or /slip
-    currentAuthUser = { id: emp2UserId, role: 'EMPLOYEE', employeeId: emp2Id, name: 'F3 Emp2' }
-    const crossPdf = await payslipPdfGET(
-      new Request(`http://localhost:3001/api/payroll/${emp1SeptLineId}/pdf`),
-      { params: Promise.resolve({ id: emp1SeptLineId }) }
-    )
-    expect(crossPdf.status).toBe(403)
-    await expectRedirectToPayroll(PayslipPage({ params: Promise.resolve({ id: emp1SeptLineId }) }))
+  it('4. HR, MANAGER, and EMPLOYEE see ONLY their own PAID payslips; another employee PAID slip page, PDF, and list entry => 404 / absent', async () => {
+    const emp2Line = await db.payrollLine.findFirstOrThrow({
+      where: { runId: septRunId, employeeId: emp2Id },
+    })
+
+    const actors = [
+      { id: hrUserId, role: 'HR', employeeId: hrEmpId, name: 'F3 HR', ownLineId: hrSeptLineId, foreignLineId: emp1SeptLineId },
+      { id: mgrUserId, role: 'MANAGER', employeeId: mgrEmpId, name: 'F3 Mgr', ownLineId: mgrSeptLineId, foreignLineId: emp1SeptLineId },
+      { id: emp2UserId, role: 'EMPLOYEE', employeeId: emp2Id, name: 'F3 Emp2', ownLineId: emp2Line.id, foreignLineId: emp1SeptLineId },
+    ]
+
+    for (const actor of actors) {
+      currentAuthUser = { id: actor.id, role: actor.role, employeeId: actor.employeeId, name: actor.name }
+
+      // Own PAID slip PDF -> 200
+      const ownPdf = await payslipPdfGET(
+        new Request(`http://localhost:3001/api/payroll/${actor.ownLineId}/pdf`),
+        { params: Promise.resolve({ id: actor.ownLineId }) }
+      )
+      expect(ownPdf.status).toBe(200)
+
+      // GET /api/payroll lists ONLY their own PAID slips (foreign slip absent)
+      const listRes = await payrollGET(new Request('http://localhost:3001/api/payroll'))
+      expect(listRes.status).toBe(200)
+      const listJson = await listRes.json()
+      const returnedIds = (listJson.data as Array<{ id: string }>).map((row) => row.id)
+      expect(returnedIds).toContain(actor.ownLineId)
+      expect(returnedIds).not.toContain(actor.foreignLineId)
+      expect((listJson.data as Array<{ employeeId: string }>).every((row) => row.employeeId === actor.employeeId)).toBe(true)
+
+      // Another employee's PAID slip PDF -> 404
+      const foreignPdf = await payslipPdfGET(
+        new Request(`http://localhost:3001/api/payroll/${actor.foreignLineId}/pdf`),
+        { params: Promise.resolve({ id: actor.foreignLineId }) }
+      )
+      expect(foreignPdf.status).toBe(404)
+
+      // Another employee's PAID slip page -> 404 (notFound)
+      await expectNotFound(PayslipPage({ params: Promise.resolve({ id: actor.foreignLineId }) }))
+    }
+  })
+
+  it('5. ->PAID email dispatch runs outside DB transaction and send failure logs FAILED to EmailLog without failing payroll PAID transition', async () => {
+    const julyRun = await db.payrollRun.create({
+      data: {
+        companyId: compId,
+        month: 7,
+        year: 2026,
+        status: 'PROCESSED',
+        totalGross: new Prisma.Decimal('36333.00'),
+        totalDeductions: new Prisma.Decimal('0.00'),
+        totalStatutory: new Prisma.Decimal('0.00'),
+        totalNet: new Prisma.Decimal('36333.00'),
+        lines: {
+          create: {
+            employeeId: emp1Id,
+            gross: new Prisma.Decimal('36333.00'),
+            deductions: new Prisma.Decimal('0.00'),
+            statutory: new Prisma.Decimal('0.00'),
+            tds: new Prisma.Decimal('0.00'),
+            net: new Prisma.Decimal('36333.00'),
+            daysPaid: new Prisma.Decimal('31.00'),
+            lopDays: new Prisma.Decimal('0.00'),
+            componentBreakdown: JSON.stringify({
+              earnings: [{ name: 'BASIC', amount: '36333.00' }],
+              deductions: [],
+            }),
+          },
+        },
+      },
+    })
+
+    const prevEmailEnabled = process.env.EMAIL_ENABLED
+    const prevResendKey = process.env.RESEND_API_KEY
+    const origFetch = globalThis.fetch
+
+    try {
+      process.env.EMAIL_ENABLED = 'true'
+      process.env.RESEND_API_KEY = 'test-invalid-resend-key'
+      globalThis.fetch = vi.fn(async () => {
+        throw new Error('Simulated Resend network failure')
+      }) as typeof fetch
+
+      currentAuthUser = { id: saUserId, role: 'SUPER_ADMIN', employeeId: null, name: 'F3 SA' }
+      const res = await payrollPATCH(
+        new Request(`http://localhost:3001/api/payroll?runId=${julyRun.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
+          body: JSON.stringify({ status: 'PAID', email: saEmail, password: saPassword }),
+        })
+      )
+      expect(res.status).toBe(200)
+      const json = await res.json()
+      expect(json.data.status).toBe('PAID')
+
+      const runInDb = await db.payrollRun.findUnique({ where: { id: julyRun.id } })
+      expect(runInDb?.status).toBe('PAID')
+
+      const failedLogs = await db.emailLog.findMany({
+        where: {
+          to: `f3_emp1_${suffix}@unihr.test`,
+          subject: 'Payslip Available for 7/2026',
+          status: 'FAILED',
+        },
+      })
+      expect(failedLogs.length).toBeGreaterThanOrEqual(1)
+      expect(failedLogs[0].error).toContain('Simulated Resend network failure')
+    } finally {
+      globalThis.fetch = origFetch
+      if (prevEmailEnabled === undefined) delete process.env.EMAIL_ENABLED
+      else process.env.EMAIL_ENABLED = prevEmailEnabled
+      if (prevResendKey === undefined) delete process.env.RESEND_API_KEY
+      else process.env.RESEND_API_KEY = prevResendKey
+    }
   })
 })

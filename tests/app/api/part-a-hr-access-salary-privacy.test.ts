@@ -123,8 +123,8 @@ describe('PART A - HR Access & Salary Privacy', () => {
     vi.clearAllMocks()
   })
 
-  // A1: /api/payroll/[id]/pdf - payslip visible to (a) owner (PROCESSED/PAID only), (b) SUPER_ADMIN, (c) COMPANY_ADMIN within scope. HR and MANAGER see only their OWN payslip.
-  it('A1: rejects HR attempting to view another employee payslip with 403', async () => {
+  // A1: /api/payroll/[id]/pdf - payslip visible to (a) owner (PAID only), (b) SUPER_ADMIN, (c) COMPANY_ADMIN within scope. HR and MANAGER see only their OWN payslip; foreign slips return 404.
+  it('A1: hides another employee payslip from HR with 404', async () => {
     setAuthContext({
       userId: 'u_hr_1',
       employeeId: 'emp_hr_1',
@@ -152,7 +152,7 @@ describe('PART A - HR Access & Salary Privacy', () => {
 
     const req = new Request('http://localhost:3000/api/payroll/pay_other/pdf')
     const res = await getPayslipPdf(req, { params: Promise.resolve({ id: 'pay_other' }) })
-    expect(res.status).toBe(403)
+    expect(res.status).toBe(404)
   })
 
   // A2: GET /api/payroll/[id]/exceptions: SUPER_ADMIN + COMPANY_ADMIN only, scoped.
