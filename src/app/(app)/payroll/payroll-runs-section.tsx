@@ -55,7 +55,7 @@ export function PayrollRunsSection({
   userEmail?: string
 }) {
   const router = useRouter()
-  const [runs, setRuns] = useState<PayrollRunData[]>(initialRuns)
+  const [resolvedExceptionKeys, setResolvedExceptionKeys] = useState<Record<string, boolean>>({})
   const [loadingRunId, setLoadingRunId] = useState<string | null>(null)
   const [revertDialogOpen, setRevertDialogOpen] = useState<Record<string, boolean>>({})
   const [revertReasons, setRevertReasons] = useState<Record<string, string>>({})
@@ -65,8 +65,13 @@ export function PayrollRunsSection({
   const [paidError, setPaidError] = useState<string | null>(null)
 
   useEffect(() => {
-    setRuns(initialRuns)
+    setResolvedExceptionKeys({})
   }, [initialRuns])
+
+  const runs = initialRuns.map((r) => ({
+    ...r,
+    exceptions: r.exceptions.filter((e) => !resolvedExceptionKeys[`${r.id}-${e.employeeId}-${e.date}`]),
+  }))
 
   function closePaidDialog() {
     setPaidDialogRunId(null)
@@ -113,17 +118,7 @@ export function PayrollRunsSection({
           description: `Resolved as ${action.replace('_', ' ')} on ${item.date}`,
         })
 
-        setRuns((prev) =>
-          prev.map((r) => {
-            if (r.id !== runId) return r
-            return {
-              ...r,
-              exceptions: r.exceptions.filter(
-                (e) => !(e.employeeId === item.employeeId && e.date === item.date)
-              ),
-            }
-          })
-        )
+        setResolvedExceptionKeys((prev) => ({ ...prev, [key]: true }))
         router.refresh()
       }
     } catch {

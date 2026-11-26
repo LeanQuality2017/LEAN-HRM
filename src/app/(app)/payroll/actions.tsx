@@ -19,62 +19,113 @@ export function GeneratePayrollButton() {
   const now = new Date()
   const [month, setMonth] = useState(now.getMonth() === 0 ? 12 : now.getMonth())
   const [year, setYear] = useState(now.getFullYear())
+  const [error, setError] = useState<string | null>(null)
 
   const [skippedList, setSkippedList] = useState<
     Array<{ employeeId: string; employeeCode: string; employeeName: string; reason: string }>
   >([])
 
-  async function generate() {
+  async function generate(e?: React.FormEvent) {
+    e?.preventDefault()
     setLoading(true)
+    setError(null)
     setSkippedList([])
-    const res = await fetch('/api/payroll', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month, year }),
-    })
-    const json = await res.json()
-    setLoading(false)
-    if (!res.ok) return toast({ title: 'Error', description: json.error, variant: 'destructive' })
+    try {
+      const res = await fetch('/api/payroll', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month, year }),
+      })
+      const json = await res.json()
+      setLoading(false)
+      if (!res.ok) {
+        const msg = json.error || 'Failed to generate payroll'
+        setError(msg)
+        return toast({ title: 'Error', description: msg, variant: 'destructive' })
+      }
 
-    const skipped = Array.isArray(json.data?.skipped) ? json.data.skipped : []
-    if (skipped.length > 0) {
-      setSkippedList(skipped)
-      toast({
-        title: '⚠️ Payroll generated with warnings',
-        description: `${json.data.created} payslips created, ${skipped.length} employees skipped.`,
-        variant: 'destructive',
-      })
-    } else {
-      toast({
-        title: '✅ Payroll generated',
-        description: `${json.data.created} payslips created.`,
-      })
-      setOpen(false)
+      const skipped = Array.isArray(json.data?.skipped) ? json.data.skipped : []
+      if (skipped.length > 0) {
+        setSkippedList(skipped)
+        toast({
+          title: 'Payroll generated with warnings',
+          description: `${json.data.created} payslips created, ${skipped.length} employees skipped.`,
+          variant: 'destructive',
+        })
+      } else {
+        toast({
+          title: 'Payroll generated',
+          description: `${json.data.created} payslips created.`,
+        })
+        setOpen(false)
+      }
+      router.refresh()
+    } catch {
+      setLoading(false)
+      setError('Network error generating payroll')
+      toast({ title: 'Error', description: 'Network error generating payroll', variant: 'destructive' })
     }
-    router.refresh()
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        setError(null)
+        if (!nextOpen) setSkippedList([])
+      }}
+    >
       <DialogTrigger asChild>
-        <Button className="bg-teal-700 hover:bg-teal-800"><Wallet className="h-4 w-4 mr-1.5" /> Generate Payroll</Button>
+        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white"><Wallet className="h-4 w-4 mr-1.5" /> Generate Payroll</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-xs">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader><DialogTitle>Generate Payroll Batch</DialogTitle></DialogHeader>
-        <p className="text-xs text-muted-foreground">Creates DRAFT payslips for all active employees (basic + 12% allowances − 5% deductions). Existing payslips are skipped.</p>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label>Month</Label>
-            <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
-              {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-            </select>
+        <p className="text-xs text-muted-foreground">
+          Creates a draft from attendance, leave and the company pay rule. Nothing is paid until a Super Admin marks the run PAID.
+        </p>
+        <form onSubmit={generate} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="gen-payroll-month">Month</Label>
+              <select
+                id="gen-payroll-month"
+                name="month"
+                value={month}
+                onChange={(e) => {
+                  setMonth(Number(e.target.value))
+                  if (error) setError(null)
+                }}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'generate-payroll-error' : undefined}
+                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              >
+                {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="gen-payroll-year">Year</Label>
+              <Input
+                id="gen-payroll-year"
+                name="year"
+                type="number"
+                value={year}
+                onChange={(e) => {
+                  setYear(Number(e.target.value))
+                  if (error) setError(null)
+                }}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'generate-payroll-error' : undefined}
+              />
+            </div>
           </div>
-          <div className="space-y-1.5">
-            <Label>Year</Label>
-            <Input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
-          </div>
-        </div>
-        <Button onClick={generate} disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800">
-          {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Generate
-        </Button>
+          {error && (
+            <p id="generate-payroll-error" role="alert" aria-live="polite" className="text-xs font-medium text-destructive">
+              {error}
+            </p>
+          )}
+          <Button type="submit" disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800 text-white">
+            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Generate
+          </Button>
+        </form>
 
         {skippedList.length > 0 && (
           <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-md text-amber-900 text-xs space-y-2">
@@ -172,7 +223,11 @@ export function PayrollRowActions({
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen)
-        if (!nextOpen) resetDialogState()
+        if (nextOpen) {
+          setForm({ basic: String(basic), allowances: String(allowances), deductions: String(deductions) })
+        } else {
+          resetDialogState()
+        }
       }}
     >
       <DialogTrigger asChild>

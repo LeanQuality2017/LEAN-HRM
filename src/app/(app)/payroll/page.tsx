@@ -193,7 +193,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
             : { id: '__none__' },
         orderBy: [{ year: 'desc' }, { month: 'desc' }],
         include: { company: { select: { name: true } } },
-        take: 5,
+        take: 25,
       })
     : []
 
