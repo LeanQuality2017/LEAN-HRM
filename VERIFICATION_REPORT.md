@@ -580,7 +580,43 @@ cafe4e6 feat(p1-part-f): minimal ui additions for exceptions, revert, overrides,
     3. If `requestedCompanyId` is supplied, validates that the target company exists, is active, and has `type: 'INSTITUTE'`.
 
 ### Batch 3A.1 Status
-**VERIFIED**
+**PARTIALLY VERIFIED (superseded by Batch 3A.2 findings & Step 6.5 retraction below)**
+
+---
+
+## 12. Batch 3A.2 – Evidence Closures, Retractions & Linux Proof Status
+
+### R0–R2: Working-Tree Forensics & Restoration
+- **R0.4 History Cleanliness:** `git grep -n "SABOTAGE" HEAD -- src tests` returned `EMPTY OUTPUT`.
+- **R0.5 Cause Unproven:** The exact cause of the post-3A.1 (`2026-11-25 18:28:46–47` IST) disk modifications to 5 `src/app/api/` files is **cause unproven**. Candidate causes grounded in R0.2/R0.3 evidence: (1) an external/IDE file-sync or buffer write after 3A.1 completed (`scratch/*.mjs` were also rewritten at `18:28:46–52` and none contain sabotage/restore code), (2) manual/external workspace change during or before restart, or (3) a transient process from the prior session (only `chrome-devtools-mcp` sidecar node processes were running on `2026-11-26`).
+- **R1.1–R1.5:** Backed up foreign changes (`ui-wip-2026-11-25.patch`, `playwright-deps-2026-11-25.patch`, `e2e/`, `playwright.config.ts`, `playwright.yml`) and pre-restore sabotage diff (`sabotage-leftover-2026-11-25.patch`) to `X:\backup\`. Restored all 5 `src/app/api/` files; verified `git diff --stat -- src/app/api` and `git grep -n "SABOTAGE" -- src` returned `EMPTY OUTPUT` immediately (`12:36:41`) and again >90s later (`12:38:12`).
+- **R2 & Step 2:** Verified `tests/integration/batch3a-institute-isolation.test.ts` contains zero `SABOTAGE` references or file-mutating calls; committed `tests/integration/batch3a-institute-isolation.test.ts` + `VERIFICATION_REPORT.md` at `8a2d357`.
+
+### Step 3: Validation Gates & Untracked Playwright Config Impact
+- **Vitest (`vitest.config.ts`):** `include: ['tests/**/*.{test,spec}.ts']` excludes `e2e/` and `playwright.config.ts`. Note: running with `TEST_DATABASE_URL` alone fails two `@/lib/db` singleton suites (`batch2-real-routes`, `batch3a-institute-isolation`) cleanly at `expect(rows[0].db).toBe('unihr_test')` (received `'unihr'`) due to ESM static `import` hoisting ahead of `process.env.DATABASE_URL = testUrl`; running with both `TEST_DATABASE_URL` and `DATABASE_URL` targeting `127.0.0.1:5433/unihr_test` passed **62/62 files (421/421 tests)**.
+- **TypeScript (`tsconfig.json`) & Next.js Build:** `include: ["next-env.d.ts", "**/*.ts", "**/*.tsx", ...]` and `exclude: ["node_modules", "examples"]` picks up `e2e/example.spec.ts` and `playwright.config.ts`; `@playwright/test` resolves from `X:\LEAN-HRM\node_modules\@playwright\test\index.js`. `npx tsc --noEmit` -> `EMPTY OUTPUT` (exit 0); `npx next build` -> exit 0 (39/39 routes).
+- **ESLint (`eslint.config.mjs`):** Does not ignore `e2e/` or `playwright.config.ts`; both `npx eslint .` and `npx eslint . --ignore-pattern e2e --ignore-pattern playwright.config.ts` returned `EMPTY OUTPUT` (exit 0).
+- **Prisma Validate:** `npx prisma validate` -> valid (exit 0).
+
+### Step 4: Remaining Sabotage Proofs (Try/Finally Protocol)
+- **4.a `src/app/api/export/[type]/route.ts` (fees filter only, students intact):** RED at `batch3a-institute-isolation.test.ts:376` (`expected ... not to contain 'INV-B-...'`), restored -> `EMPTY OUTPUT` diff -> GREEN.
+- **4.b `src/lib/institute/scope.ts:36` (`type: 'INSTITUTE'` filter blocking NORMAL admins/HR with 403):** RED at `batch3a-institute-isolation.test.ts:412` (`expected 200 to be 403`), restored -> `EMPTY OUTPUT` diff -> GREEN.
+- **4.c `src/lib/institute/scope.ts:152-154` (`resolveCreateCompanyId` scope check on `requestedCompanyId`):** RED at `batch3a-institute-isolation.test.ts:511` (`expected 200 to be 403`), restored -> `EMPTY OUTPUT` diff -> GREEN.
+- **4.d `src/app/api/documents/route.ts:71-73` (`STUDENT` self-document guard):** RED at `batch3a-institute-isolation.test.ts:495` (`expected 200 to be 403`), restored -> `EMPTY OUTPUT` diff -> GREEN.
+- Post-Step-4 60s stability check (`12:44:23`): `git diff --stat -- src ':!src/app/globals.css' ':!src/app/login/page.tsx'` -> `EMPTY OUTPUT`; `git grep -n "SABOTAGE" -- src` -> `EMPTY OUTPUT`.
+
+### Step 5: Indirect-Read Relations & Feature Gate
+- Non-institute models referencing the 8 institute models: `Company` (`students`, `courses`, `batches`, `studentEnrollments`, `feePayments`, `assessments`, `assessmentResults`, `placements`), `User` (`student`, `feesReceived`). `Employee` and all other models have none.
+- Indirect reads in `dashboard/page.tsx`, `profile/page.tsx`, `companies/page.tsx`, `companies/[id]/page.tsx`, `institute/*/page.tsx`, `api/companies/[id]/delete/route.ts`, and API `include` clauses are all appropriately scoped (**PASS**).
+- `instituteAllowed = isInstituteEnabled()` gates demo modules (`ENABLE_DEMO_MODULES === 'true'` and `NODE_ENV !== 'production'`); `hasInstituteScope` admits `SUPER_ADMIN` globally and `COMPANY_ADMIN`/`HR` administering >=1 `INSTITUTE` company.
+
+### Step 6: Migration-Order Status & Retraction (6.5 / 6.3b)
+- **6.5 Retraction:** The 3A.1 statement *"Prisma's schema engine extracts and normalizes the timestamp prefix..."* is **retracted**. Without quotable Prisma source/docs confirming the internal sorting rule, Windows test-DB ordering (`20261121_attendance_foundation` recorded before `20261121010000_attendance_classification_fields` in Step 1.3) is recorded as **observed behaviour only** (on DEV, `20261121_attendance_foundation` was applied a day earlier on `2026-11-20` than `20261121010000` on `2026-11-21`).
+- **6.3b Stop / Block:** Local cached images (`docker images -a`) contain only `lean-hrm-app:latest`, `postgres:16`, and `postgres:16-alpine` (no `node` image). Ephemeral `docker run --rm lean-hrm-app:latest` confirmed `/app/node_modules/.bin` is absent, `which prisma` finds no binary, and `/app/node_modules/@prisma` contains only `@prisma/client` (`6.19.3`). Without installing/pulling, Linux `prisma migrate deploy` cannot execute.
+
+### Batch 3A.2 Status
+**BLOCKED at Step 6.3b (Linux Prisma CLI missing in local images; Step 1–5 & Step 6.1–6.2 verified)**
+
 
 
 
