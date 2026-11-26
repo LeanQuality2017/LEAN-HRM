@@ -617,6 +617,80 @@ cafe4e6 feat(p1-part-f): minimal ui additions for exceptions, revert, overrides,
 ### Batch 3A.2 Status
 **BLOCKED at Step 6.3b (Linux Prisma CLI missing in local images; Step 1–5 & Step 6.1–6.2 verified)**
 
+---
+
+## 13. Batch 3A.3 – Payroll Authz (F1), Salary Privacy (F2), PAID-Only Visibility (F3) & Live UI Closure
+
+### Step 0: Closure of Batch 3A.2 / UI-LIVE Gaps
+- **0.1 Scratch Directory & Untracked Helper Audit:** `git ls-files scratch/` returned `EMPTY OUTPUT`. All files under `scratch/` remain untracked and uncommitted.
+- **0.2 `VERIFICATION_REPORT.md` Prior Reporting Gaps Found:**
+  1. Line 596 summarized full `vitest` results inline (`62/62 files (421/421 tests)`) without reproducing the multi-line raw summary tail.
+  2. Lines 572–580 recorded Batch 3A.1 Step 5 role-matrix checks in prose rather than a table.
+  3. Existing `scratch/*.mjs` scripts lacked per-script behavioral summaries in Sections 11–12.
+- **0.3 Owner Decisions Applied:**
+  - `(a)` Non-admin employees (including HR and Manager viewing own payslips) see payslips ONLY when run status is `PAID`.
+  - `(b)` Step-up password verification applies ONLY to marking `PROCESSED -> PAID` (`SUPER_ADMIN`); `LOCKED` / `PROCESSED` transitions require role (`COMPANY_ADMIN` in scope or `SUPER_ADMIN`) without step-up password; wrong/missing step-up credentials on `PATCH /api/payroll` return `403`.
+  - `(c)` Retain migration folder name `20261121_attendance_foundation` for a later batch.
+  - `(d)` Linux `prisma migrate deploy` check dropped.
+
+### Step 1: Scoped UI Guidelines (`5ec0870`)
+- Added [`docs/ui/UI-GUIDELINES.md`](file:///x:/LEAN-HRM/docs/ui/UI-GUIDELINES.md) grounded in `src/app/globals.css` OKLCH tokens, `antislop.md`, and `.agents/skills/modern-web-guidance` covering accessible labels, `tabular-nums`, sticky scrollable tables, Radix `Dialog` focus/error/secret-clearing behavior, concise toasts, and explicit empty states.
+
+### Step 2: Fix F1 — Payroll Processing Role & Super Admin PAID Password Modal (`c37c5c6`)
+- **Backend ([`src/app/api/payroll/route.ts`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts)):**
+  - `POST` and `PATCH` authorize `ROLES.SUPER_ADMIN` and `ROLES.COMPANY_ADMIN` (with tenant scoping via `getScopedCompanyIds` / `assertCompanyInScope`).
+  - Added `assertPaidStepUp`: restricts `PAID` finalization strictly to `ROLES.SUPER_ADMIN`, rejects missing body credentials (`email`/`password`) and header-only attempts with `403`, verifies password via `verifySuperadminStepUp` (translating `401` to `403` while preserving `429` rate limits and `AUDIT_ACTIONS.STEP_UP_FAILURE` logging). `DRAFT -> LOCKED -> PROCESSED` requires no step-up password.
+- **UI ([`payroll-runs-section.tsx`](file:///x:/LEAN-HRM/src/app/(app)/payroll/payroll-runs-section.tsx), [`actions.tsx`](file:///x:/LEAN-HRM/src/app/(app)/payroll/actions.tsx), [`page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/payroll/page.tsx)):**
+  - `Process Run` renders for `DRAFT`/`LOCKED` runs and executes `DRAFT -> LOCKED -> PROCESSED`.
+  - `Mark Paid` opens a `"Confirm with password"` Radix `Dialog` displaying read-only session email, password input cleared on close/submit, and inline `role="alert"` error messaging on `403`.
+- **Verification & Sabotage Proof (`tests/integration/batch3a3-f1-payroll-authz.test.ts`):**
+  - Updated superseded `LOCKED` step-up expectations to `PAID` / `403` in [`tests/lib/security-isolation.test.ts`](file:///x:/LEAN-HRM/tests/lib/security-isolation.test.ts).
+  - Real-handler integration suite (`8/8` passing against `127.0.0.1:5433/unihr_test`) tested HR (`403`), cross-company `COMPANY_ADMIN` (`403`), in-scope `COMPANY_ADMIN` and `SUPER_ADMIN` `DRAFT -> LOCKED -> PROCESSED` (`200`), `COMPANY_ADMIN` `PAID` rejection (`403`), missing/wrong password rejection (`403` + `STEP_UP_FAILURE`), and valid `SUPER_ADMIN` `PAID` (`200`).
+  - Sabotage proof: bypassing `assertPaidStepUp` caused `4/8` F1 tests to fail; restored cleanly (`EMPTY OUTPUT` diff) and re-verified `8/8` green.
+
+### Step 3: Fix F2 — Salary Read Leak Across Routes, RSC & Modals (`fcad160`)
+- **Shared Helper ([`src/lib/payroll/salary-visibility.ts`](file:///x:/LEAN-HRM/src/lib/payroll/salary-visibility.ts)):**
+  - Added `canReadEmployeeSalary`, `SALARY_SENSITIVE_FIELDS`, `SAFE_EMPLOYEE_IDENTITY_SELECT`, and `stripSalaryFields`. Only `SUPER_ADMIN` and in-scope `COMPANY_ADMIN` may read `baseSalary`; `HR`, `MANAGER`, `EMPLOYEE`, and `STUDENT` are denied.
+- **Audited & Remediated Paths:**
+  - [`src/app/(app)/employees/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/employees/page.tsx) & [`actions.tsx`](file:///x:/LEAN-HRM/src/app/(app)/employees/actions.tsx): conditionally omits `baseSalary` from Prisma `select`, table columns, and Add/Edit Employee modals/payloads when `!canManageSalary`.
+  - [`src/app/api/employees/route.ts`](file:///x:/LEAN-HRM/src/app/api/employees/route.ts): strips `SALARY_SENSITIVE_FIELDS` via `stripSalaryFields` when `!canReadEmployeeSalary`.
+  - [`src/app/api/attendance/route.ts`](file:///x:/LEAN-HRM/src/app/api/attendance/route.ts), [`src/app/api/payroll/route.ts`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts) (legacy fallback), [`src/app/(app)/companies/[id]/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/companies/%5Bid%5D/page.tsx): explicit non-salary `select` clauses.
+  - [`src/app/(app)/profile/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/profile/page.tsx) & [`src/app/api/profile/route.ts`](file:///x:/LEAN-HRM/src/app/api/profile/route.ts): confirmed neither serializes `baseSalary` to client JSX/props or API JSON.
+- **Verification & Sabotage Proof (`tests/integration/batch3a3-f2-salary-leak.test.ts`):**
+  - `6/6` tests passing against `127.0.0.1:5433/unihr_test` (covering `/api/employees`, `/employees` RSC payload, `/api/attendance`, `/api/payroll`, `/api/audit`, `/api/leaves`, `/api/kpis`, `/api/reviews`, and `HR PATCH /api/employees` preserving `baseSalary` / rejecting supplied `baseSalary` with `403`).
+  - Sabotage proof: weakening `salary-visibility.ts` failed Tests 1 and 2; restored cleanly and re-verified `6/6` green.
+
+### Step 4: Fix F3 — Employee PAID-Only Payslip Visibility & Paid Notifications (`0c36f7d`)
+- **Implementation ([`src/lib/payroll/employee-payslips.ts`](file:///x:/LEAN-HRM/src/lib/payroll/employee-payslips.ts), [`src/app/api/payroll/route.ts`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts), [`src/app/api/payroll/[id]/pdf/route.ts`](file:///x:/LEAN-HRM/src/app/api/payroll/%5Bid%5D/pdf/route.ts), [`src/app/(app)/payroll/[id]/slip/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/payroll/%5Bid%5D/slip/page.tsx), [`src/app/(app)/dashboard/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/dashboard/page.tsx), [`src/app/(app)/payroll/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/payroll/page.tsx), [`src/lib/payroll/payslip-doc.ts`](file:///x:/LEAN-HRM/src/lib/payroll/payslip-doc.ts)):**
+  - Non-admin callers (`EMPLOYEE`, `HR`, `MANAGER`) see ONLY `PAYROLL_STATUS.PAID` payslips across `GET /api/payroll`, `/dashboard` (`getLatestPaidPayslipForEmployee`), `/payroll`, `/payroll/[id]/slip` (`notFound()` otherwise), and `GET /api/payroll/[id]/pdf` (`404` otherwise).
+  - Removed `'Payslip generated'` notification and payslip-ready email from `DRAFT` creation; `'Payslip available'` notification and email dispatch now fire strictly on the `-> PAID` transition (`Notification` rows created inside the atomic `db.$transaction`).
+- **Verification:** Updated superseded `PROCESSED` expectations in [`tests/app/api/payslip-access.test.ts`](file:///x:/LEAN-HRM/tests/app/api/payslip-access.test.ts) and verified `3/3` passing in [`tests/integration/batch3a3-f3-payslip-visibility.test.ts`](file:///x:/LEAN-HRM/tests/integration/batch3a3-f3-payslip-visibility.test.ts) on `127.0.0.1:5433/unihr_test`.
+
+### Step 5–6: Re-seed `unihr_ui` (`6dbab96`) & Live UI Walkthrough (`chrome-devtools-test`)
+- Updated [`scripts/seed-ui-test.mjs`](file:///x:/LEAN-HRM/scripts/seed-ui-test.mjs) (`superadmin@` without LQS employee row for SoD parity, Oct 2026 attendance leaving `emp1` missing only `29-30`, and Aug 2026 `PAID` baseline payslip).
+- Verified via live `next dev -p 3001` against `127.0.0.1:5433/unihr_ui`:
+  - **U3 (`admin@uitest.unihr.local`):** Generated Oct 2026 LQS run (`200`) showing 2 exceptions (`UI Employee One`, `2026-10-29` & `2026-10-30`), marked LOP (`200`), processed (`LOCKED` `200` -> `PROCESSED` `200`, net `₹1,56,586.03`), and verified `2 Days` LOP / `29 Days` Paid on `/payroll/cmwxbef6x000nnfzgf8kc45bz/slip` (`₹37,211.02` net).
+  - **F1 (`superadmin@uitest.unihr.local`):** Wrong password in `"Confirm with password"` modal returned `PATCH /api/payroll?runId=cmwxbef4l0001nfzge894om9k [403]` with inline `role="alert"` `"Invalid credentials"` and cleared input; valid password returned `[200]` and transitioned LQS Oct 2026 to `PAID`.
+  - **U5 (`hr@uitest.unihr.local`):** `/employees` rendered without Salary column (`htmlHasBaseSalary: false`, `nextFHasBaseSalary: false`) and Edit Employee modal omitted Base Salary (`PATCH /api/employees [200]`); pre-PAID `/payroll` displayed `"No payslips yet."`.
+  - **U8 (`emp1@uitest.unihr.local`):** Pre-PAID showed only Aug 2026 `PAID` and blocked Oct `PROCESSED` slip with `404`. Post-PAID `/dashboard` updated to `₹37,211.02` (`10/2026 · PAID`) + `"Payslip available"` notification; `/payroll` showed only Oct 2026 `PAID` and Aug 2026 `PAID` (excluding Sep 2026 `PROCESSED`); `/payroll/.../slip` & PDF returned `200` for Oct/Aug `PAID` and `404` for Sep `PROCESSED`.
+- **Captured UI Evidence (`X:\backup\ui-live\3a3\`):** `u3-exceptions.png`, `u3-processed.png`, `u3-payslip-lop.png`, `f1-paid-modal-open.png`, `f1-paid-modal-wrongpw.png`, `f1-paid-done.png`, `u5-hr-edit-modal-nosalary.png`, `u8-emp1-dashboard.png`, `u8-emp1-payroll.png`, `u8-emp1-slip.png`.
+
+### Final Verification Suite (`127.0.0.1:5433/unihr_test`)
+- **`npx vitest run --reporter=verbose tests/integration/batch3a3-*.test.ts`:**
+  - `batch3a3-f1-payroll-authz.test.ts`: **8/8 passed** (4ms, 5ms, 59ms, 48ms, 4ms, 9ms, 36ms, 48ms)
+  - `batch3a3-f2-salary-leak.test.ts`: **6/6 passed** (39ms, 32ms, 28ms, 20ms, 20ms, 16ms)
+  - `batch3a3-f3-payslip-visibility.test.ts`: **3/3 passed** (170ms, 173ms, 113ms)
+  - Summary: `Test Files  3 passed (3)`, `Tests  17 passed (17)`, `Duration  2.22s`
+- **`npx vitest run` (full suite, no path filter):** `Test Files  65 passed (65)`, `Tests  439 passed (439)`, `Duration  11.37s`
+- **`npx tsc --noEmit`:** `EMPTY OUTPUT` (exit 0)
+- **`npx eslint .`:** `EMPTY OUTPUT` (exit 0)
+- **`npx prisma validate`:** Valid (exit 0)
+- **`npx next build`:** Compiled in `1361ms`, `Finished TypeScript in 4.8s`, `39/39` static pages generated (exit 0)
+- **`git grep -n 'SABOTAGE' -- src` & `git grep -n 'SABOTAGE' -- tests`:** `EMPTY OUTPUT`
+
+### Batch 3A.3 Status
+**INTEGRATION AND LIVE UI VERIFIED** (scoped to Batch 3A.3 F1–F3 & Batch 3A.2 closure; Batch 3B not started)
+
 
 
 
