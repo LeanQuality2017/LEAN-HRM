@@ -691,6 +691,54 @@ cafe4e6 feat(p1-part-f): minimal ui additions for exceptions, revert, overrides,
 ### Batch 3A.3 Status
 **INTEGRATION AND LIVE UI VERIFIED** (scoped to Batch 3A.3 F1–F3 & Batch 3A.2 closure; Batch 3B not started)
 
+---
+
+## 14. Batch 3A.4 – Closure of 3A.3 Evidence Gaps, Privacy/Payslip Follow-ups & UX Fixes
+
+### Step 0: Evidence & Forensics (Starting at `HEAD=5375d70`)
+- **0.1 Repo state at start:** `git grep -n "SABOTAGE" -- src tests` -> `EMPTY OUTPUT`; working tree held only the 8 external paths (`.gitignore`, `package-lock.json`, `package.json`, `src/app/globals.css`, `src/app/login/page.tsx`, `.github/workflows/playwright.yml`, `e2e/`, `playwright.config.ts`).
+- **0.2 `ENABLE_DEMO_MODULES` (`src/lib/feature-gates.ts:7-26`):** Default `false` (`process.env.ENABLE_DEMO_MODULES === 'true'`, hardcoded `false` when `NODE_ENV === 'production'`). Gates Payroll v2 and Institute modules across `dashboard/page.tsx`, `layout.tsx`, `page-guard.ts`, `payroll/*`, `institute/*`, `/api/payroll*`, `/api/students`, `/api/courses`, `/api/batches`, `/api/enroll`, `/api/fees`, `/api/placements`, `/api/assessments`, and `/api/export/{payroll,students,fees}`. Calendar (`/api/holidays`, `/api/calendar/overrides`, `/api/shifts`, `/attendance`) is NOT gated and works in production without it; Payroll v2 and Institute do NOT run in production without completing the Phase 1/2 gate criteria.
+- **0.3 Skills scan:** `X:\my-ai-skills` contains `claude-skill` / `motionsites-web-builder` (marketing hero/landing-page builder — not chosen for UniHR's functional tables/forms); 3A.3 used `.agents/skills/modern-web-guidance` + `antislop.md` + `src/app/globals.css` OKLCH tokens for [`docs/ui/UI-GUIDELINES.md`](file:///x:/LEAN-HRM/docs/ui/UI-GUIDELINES.md). The dirty `src/app/globals.css` (+43 lines) and `src/app/login/page.tsx` (+196/-26 lines) diffs came from prior 2026-11-25 external UI WIP (`ui-wip-2026-11-25.patch`), not from `my-ai-skills`.
+- **0.4 Payroll status flow (`DRAFT -> LOCKED -> PROCESSED -> PAID`):**
+  - `DRAFT`: `POST /api/payroll` (`SUPER_ADMIN`, in-scope `COMPANY_ADMIN`, no step-up) — month-ended check, eligibility, `computePayslip`, pending adjustments, `PAYROLL_GENERATE` audit.
+  - `LOCKED`: `PATCH /api/payroll` (`SUPER_ADMIN`, in-scope `COMPANY_ADMIN`, no step-up) — `validateAdjacentStatusTransition`, sets `lockedAt`, `PAYROLL_LOCK` audit (no exception check, no recompute, no attendance lock, no notifications).
+  - `PROCESSED`: `PATCH /api/payroll` (`SUPER_ADMIN`, in-scope `COMPANY_ADMIN`, no step-up) — month-ended check, `getUnresolvedAttendanceExceptions`, full line recompute inside tx preserving `isManual` lines + `payrollLine.aggregate` totals, `PAYROLL_PROCESS` audit, locks attendance (`PROCESSED`/`PAID`).
+  - `PAID`: `PATCH /api/payroll` (`SUPER_ADMIN` only + body step-up via `assertPaidStepUp`) — SoD checks, sets `paidAt`, creates `Notification` (`Payslip available`) + `PAYROLL_PAY` audit inside tx, awaits `sendPayslipReadyEmail` outside tx. UI (`payroll-runs-section.tsx:140-157`) sends `LOCKED` then `PROCESSED` because `validateAdjacentStatusTransition` rejects skipping `DRAFT -> PROCESSED`.
+- **0.5 Step-up (`e163adc`):** `verifySuperadminStepUp` (`src/lib/api-auth.ts:224,253-257`) looks up `cleanEmail = (email || '').toLowerCase().trim()` and checks `user.id !== auth.userId`. Verified via new real-Postgres Test 9 in [`tests/integration/batch3a3-f1-payroll-authz.test.ts`](file:///x:/LEAN-HRM/tests/integration/batch3a3-f1-payroll-authz.test.ts): `SA-A` submitting `SA-B` valid credentials returns `403` (sabotage removing `user.id !== auth.userId` turned RED `expected 200 to be 403`; restored -> `9/9` GREEN).
+- **0.6 Diff audit (`92b49b3..HEAD`):** `tests/app/api/payslip-access.test.ts` updated `PROCESSED` -> `PAID` expectations per Owner Decision (a); `tests/lib/security-isolation.test.ts` updated `LOCKED` -> `PAID` / `403` per Owner Decision (b) and removed redundant `userCompanyScope` mock on line 419.
+- **0.7 3A.3 RED proofs:** Verbatim 3A.3 F1/F2/F3 RED terminal outputs were `NOT RECORDED` in repo/commit logs; F3 sabotage RED proof executed now on `src/app/api/payroll/[id]/pdf/route.ts` (`if (false /* SABOTAGE */)` -> 2/3 failed with `expected 200 to be 404`, restored -> GREEN).
+- **0.8 Test count reconciliation (`421 -> 439`, +18):** `+8` in `batch3a3-f1-payroll-authz.test.ts`, `+6` in `batch3a3-f2-salary-leak.test.ts`, `+3` in `batch3a3-f3-payslip-visibility.test.ts`, `+1` in `security-isolation.test.ts` (1 test replaced by 2 tests).
+
+### Step 1: Salary Leak Surfaces, Audit Redaction & `as any` Removal (`4d5979b`)
+- **Audit leak found & fixed (RED -> Fix -> GREEN):** `GET /api/audit` and `/audit` previously kept `previousBase`, `newBase`, `ctc`, and key names (e.g. `grossSalary: "[REDACTED]"`) for non-`PAYROLL_*` actions such as `SALARY_REVISION` (`expected ... not to contain 'previousBase'`).
+- **Fix via [`src/lib/payroll/salary-visibility.ts`](file:///x:/LEAN-HRM/src/lib/payroll/salary-visibility.ts):** Added `redactSalaryAuditMeta`, `isSalarySensitiveAuditKey`, `isHiddenSalaryAuditAction`, and `HIDDEN_SALARY_AUDIT_ENTITIES`; updated [`src/lib/audit.ts`](file:///x:/LEAN-HRM/src/lib/audit.ts), [`src/app/api/audit/route.ts`](file:///x:/LEAN-HRM/src/app/api/audit/route.ts), [`src/app/(app)/audit/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/audit/page.tsx), [`src/app/(app)/profile/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/profile/page.tsx) (explicit non-salary `select`), and [`src/app/api/employees/route.ts`](file:///x:/LEAN-HRM/src/app/api/employees/route.ts) (logs `EMPLOYEE_SALARY_UPDATE` on salary change and removes both `as any` casts at lines 227, 247).
+- **Verified:** [`tests/integration/batch3a3-f2-salary-leak.test.ts`](file:///x:/LEAN-HRM/tests/integration/batch3a3-f2-salary-leak.test.ts) (`8/8` GREEN against `unihr_test`). Remaining `as any` in `src/`: only `src/lib/s3.ts:92`.
+
+### Step 2: F3 Follow-ups (`d2d2800`)
+- **2.1 Non-owner PAID payslip isolation (`404` / absent, RED -> Fix -> GREEN):** Updated [`src/app/api/payroll/[id]/pdf/route.ts`](file:///x:/LEAN-HRM/src/app/api/payroll/[id]/pdf/route.ts) (`403` -> `404` non-disclosure) and [`src/app/(app)/payroll/[id]/slip/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/payroll/[id]/slip/page.tsx) (`redirect('/payroll')` -> `notFound()`). Updated `403` -> `404` expectations in `security-isolation.test.ts`, `payslip-access.test.ts`, and `part-a-hr-access-salary-privacy.test.ts` (hardening against payslip ID enumeration). Verified via Test 4 in [`tests/integration/batch3a3-f3-payslip-visibility.test.ts`](file:///x:/LEAN-HRM/tests/integration/batch3a3-f3-payslip-visibility.test.ts) (`HR`, `MANAGER`, `EMPLOYEE`).
+- **2.2 `->PAID` email outside DB transaction:** Awaited `Promise.allSettled(paidRecipients.map(...))` in [`src/app/api/payroll/route.ts:1388-1399`](file:///x:/LEAN-HRM/src/app/api/payroll/route.ts#L1388-L1399) and `:1626-1634` strictly outside `db.$transaction`; verified via Test 5 simulating `fetch` failure (`PATCH -> PAID` returns `200`, `EmailLog` records `status: 'FAILED'`).
+- **2.3 `unihr_ui` stale notifications (read-only):** `TOTAL_PAYSLIP_NOTIFS: 4`, `STALE_NON_PAID_NOTIFS: 0`.
+
+### Step 3: Scoped UX Fixes (`f170ccd`) & Live UI Recheck (`unihr_ui`, port `3001`)
+- **3.a Batch refresh:** Removed stale `useState(initialRuns)` client copy in [`src/app/(app)/payroll/payroll-runs-section.tsx`](file:///x:/LEAN-HRM/src/app/(app)/payroll/payroll-runs-section.tsx), raised `rawRuns` limit (`5 -> 25`) in [`src/app/(app)/payroll/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/payroll/page.tsx), and added `export const dynamic = 'force-dynamic'` to [`src/app/(app)/institute/courses/page.tsx`](file:///x:/LEAN-HRM/src/app/(app)/institute/courses/page.tsx).
+- **3.b & 3.c Generate Payroll dialog ([`src/app/(app)/payroll/actions.tsx`](file:///x:/LEAN-HRM/src/app/(app)/payroll/actions.tsx)):** Replaced legacy copy with `"Creates a draft from attendance, leave and the company pay rule. Nothing is paid until a Super Admin marks the run PAID."` and added persistent inline `role="alert"` error (`Month not yet ended`) cleared on dialog/input changes.
+- **3.d Institute HR Courses nav ([`src/lib/nav.ts`](file:///x:/LEAN-HRM/src/lib/nav.ts), [`src/components/app-shell.tsx`](file:///x:/LEAN-HRM/src/components/app-shell.tsx), [`src/app/(app)/layout.tsx`](file:///x:/LEAN-HRM/src/app/(app)/layout.tsx)):** Added `'HR'` to `/institute/courses` gated by `isInstituteModuleVisible`; verified via [`tests/lib/nav.test.ts`](file:///x:/LEAN-HRM/tests/lib/nav.test.ts) (`3/3` GREEN after initial RED).
+- **Live Chrome DevTools Verification (`X:\backup\ui-live\3a4\`):**
+  - **3.b & 3.c (`admin@uitest.unihr.local` on `/payroll`):** `POST /api/payroll [400]` rendered persistent `role="alert"` `"Month not yet ended"` + accurate description (`3b-3c-month-not-ended.png`).
+  - **3.d & 3.a (`hrybw@uitest.unihr.local` on `/institute/courses`):** `Courses & Batches` link visible in sidebar and loaded (`200`, 0 console errors, `3d-inst-hr-courses.png`); `PATCH /api/batches` `[200]` -> `GET /institute/courses?_rsc=...` `[200]` updated batch status to `COMPLETED` immediately (`3a-batch-refresh.png`), then restored to `ONGOING`.
+  - **3.d & HR edit modal (`hr@uitest.unihr.local`):** `Courses & Batches` absent from sidebar (`3d-normal-hr-no-courses.png`); `/employees` (`200`, 0 console errors) Edit Employee modal rendered without Base Salary (`hr-edit-modal-nosalary.png`). Dev server stopped cleanly (`FinWait2`/`TimeWait` only).
+
+### Final Quality Gates (`127.0.0.1:5433/unihr_test`)
+- **`npx vitest run`:** `Test Files  66 passed (66)`, `Tests  447 passed (447)`, `Duration  19.65s`
+- **`npx tsc --noEmit`:** `EMPTY OUTPUT` (exit 0)
+- **`npx eslint .`:** `EMPTY OUTPUT` (exit 0)
+- **`npx prisma validate`:** `The schema at prisma\schema.prisma is valid 🚀` (exit 0)
+- **`npx next build`:** `Compiled successfully in 15.1s`, `Finished TypeScript in 57s`, `39/39` static pages generated (exit 0)
+- **`git grep -n "SABOTAGE" -- src`:** `EMPTY OUTPUT`
+
+### Batch 3A.4 Status
+**VERIFIED** (Batch 3A.3 gaps closed + UX fixes verified via real Postgres + live UI; Batch 3B not started)
+
 
 
 
