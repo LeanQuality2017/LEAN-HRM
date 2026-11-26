@@ -22,17 +22,26 @@ import { GET as feesGET, POST as feesPOST, PATCH as feesPATCH, DELETE as feesDEL
 import { GET as placementsGET, POST as placementsPOST, PATCH as placementsPATCH, DELETE as placementsDELETE } from '@/app/api/placements/route'
 import { GET as assessmentsGET, POST as assessmentsPOST, PATCH as assessmentsPATCH, DELETE as assessmentsDELETE } from '@/app/api/assessments/route'
 import { GET as exportGET } from '@/app/api/export/[type]/route'
+import { GET as documentsGET } from '@/app/api/documents/route'
+import { GET as payrollGET, POST as payrollPOST } from '@/app/api/payroll/route'
 
 describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-test-db)', () => {
   const suffix = Date.now().toString().slice(-6)
   const instAId = `inst_a_${suffix}`
   const instBId = `inst_b_${suffix}`
+  const normCoId = `norm_co_${suffix}`
+
   const saUserId = `u_sa_${suffix}`
   const adminAUserId = `u_adma_${suffix}`
   const hrAUserId = `u_hra_${suffix}`
   const hrBUserId = `u_hrb_${suffix}`
   const mgrUserId = `u_mgr_${suffix}`
   const empUserId = `u_emp_${suffix}`
+  const normAdminUserId = `u_nadm_${suffix}`
+  const normHrUserId = `u_nhr_${suffix}`
+  const studentAUserId = `u_stua_${suffix}`
+  const studentBUserId = `u_stub_${suffix}`
+
   const mgrEmpId = `e_mgr_${suffix}`
   const empEmpId = `e_emp_${suffix}`
 
@@ -48,6 +57,8 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
   let placementBId = ''
   let assessmentAId = ''
   let assessmentBId = ''
+  let docAId = ''
+  let docBId = ''
 
   beforeAll(async () => {
     const rows = (await db.$queryRawUnsafe(
@@ -60,6 +71,7 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
       data: [
         { id: instAId, name: `Institute A ${suffix}`, code: `IA_${suffix}`, type: 'INSTITUTE', isActive: true },
         { id: instBId, name: `Institute B ${suffix}`, code: `IB_${suffix}`, type: 'INSTITUTE', isActive: true },
+        { id: normCoId, name: `Normal Company ${suffix}`, code: `NC_${suffix}`, type: 'NORMAL', isActive: true },
       ],
     })
 
@@ -71,6 +83,10 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
         { id: hrBUserId, email: `hrb_${suffix}@b3a.test`, name: 'HR B', role: 'HR', passwordHash: 'x', isActive: true },
         { id: mgrUserId, email: `mgr_${suffix}@b3a.test`, name: 'Mgr A', role: 'MANAGER', passwordHash: 'x', isActive: true },
         { id: empUserId, email: `emp_${suffix}@b3a.test`, name: 'Emp A', role: 'EMPLOYEE', passwordHash: 'x', isActive: true },
+        { id: normAdminUserId, email: `nadm_${suffix}@b3a.test`, name: 'Norm Admin', role: 'COMPANY_ADMIN', passwordHash: 'x', isActive: true },
+        { id: normHrUserId, email: `nhr_${suffix}@b3a.test`, name: 'Norm HR', role: 'HR', passwordHash: 'x', isActive: true },
+        { id: studentAUserId, email: `stua_${suffix}@b3a.test`, name: 'Student User A', role: 'STUDENT', passwordHash: 'x', isActive: true },
+        { id: studentBUserId, email: `stub_${suffix}@b3a.test`, name: 'Student User B', role: 'STUDENT', passwordHash: 'x', isActive: true },
       ],
     })
 
@@ -79,6 +95,8 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
         { userId: adminAUserId, companyId: instAId },
         { userId: hrAUserId, companyId: instAId },
         { userId: hrBUserId, companyId: instBId },
+        { userId: normAdminUserId, companyId: normCoId },
+        { userId: normHrUserId, companyId: normCoId },
       ],
     })
 
@@ -116,10 +134,10 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     batchBId = bB.id
 
     const sA = await db.student.create({
-      data: { companyId: instAId, code: `SA_${suffix}`, name: 'Student Alpha', email: `sa_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
+      data: { companyId: instAId, userId: studentAUserId, code: `SA_${suffix}`, name: 'Student Alpha', email: `sa_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
     })
     const sB = await db.student.create({
-      data: { companyId: instBId, code: `SB_${suffix}`, name: 'Student Beta', email: `sb_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
+      data: { companyId: instBId, userId: studentBUserId, code: `SB_${suffix}`, name: 'Student Beta', email: `sb_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
     })
     studentAId = sA.id
     studentBId = sB.id
@@ -150,14 +168,48 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     })
     assessmentAId = aA.id
     assessmentBId = aB.id
+
+    const dA = await db.document.create({
+      data: {
+        ownerType: 'STUDENT',
+        ownerId: studentAId,
+        type: 'ID_PROOF',
+        fileName: 'ID Student A',
+        fileKey: `docs/stua_${suffix}.pdf`,
+        size: 1024,
+        mime: 'application/pdf',
+      },
+    })
+    const dB = await db.document.create({
+      data: {
+        ownerType: 'STUDENT',
+        ownerId: studentBId,
+        type: 'ID_PROOF',
+        fileName: 'ID Student B',
+        fileKey: `docs/stub_${suffix}.pdf`,
+        size: 1024,
+        mime: 'application/pdf',
+      },
+    })
+    docAId = dA.id
+    docBId = dB.id
   })
 
   afterAll(async () => {
-    await db.auditLog.deleteMany({ where: { userId: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId] } } })
+    await db.document.deleteMany({ where: { id: { in: [docAId, docBId] } } })
+    await db.auditLog.deleteMany({
+      where: {
+        userId: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId, normAdminUserId, normHrUserId, studentAUserId, studentBUserId] },
+      },
+    })
     await db.employeeCompanyAssignment.deleteMany({ where: { employeeId: { in: [mgrEmpId, empEmpId] } } })
     await db.employee.deleteMany({ where: { id: { in: [mgrEmpId, empEmpId] } } })
-    await db.company.deleteMany({ where: { id: { in: [instAId, instBId] } } })
-    await db.user.deleteMany({ where: { id: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId, mgrUserId, empUserId] } } })
+    await db.company.deleteMany({ where: { id: { in: [instAId, instBId, normCoId] } } })
+    await db.user.deleteMany({
+      where: {
+        id: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId, mgrUserId, empUserId, normAdminUserId, normHrUserId, studentAUserId, studentBUserId] },
+      },
+    })
     await db.$disconnect()
   })
 
@@ -330,5 +382,156 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     ).text()
     expect(saStuCsv).toContain(`SA_${suffix}`)
     expect(saStuCsv).toContain(`SB_${suffix}`)
+  })
+
+  it('A4/Step 4.e: Admin/HR reading foreign student documents returns 404', async () => {
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+
+    // HR-A accessing own student's documents -> 200
+    const ownDocsRes = await documentsGET(
+      new Request(`http://localhost:3001/api/documents?ownerType=STUDENT&ownerId=${studentAId}`)
+    )
+    expect(ownDocsRes.status).toBe(200)
+    const ownDocsData = await ownDocsRes.json()
+    expect(ownDocsData.data.some((d: { id: string }) => d.id === docAId)).toBe(true)
+
+    // HR-A accessing foreign student's documents -> 404
+    const foreignDocsRes = await documentsGET(
+      new Request(`http://localhost:3001/api/documents?ownerType=STUDENT&ownerId=${studentBId}`)
+    )
+    expect(foreignDocsRes.status).toBe(404)
+  })
+
+  it('Step 5.a: HR and COMPANY_ADMIN of a NORMAL company get 403 on institute APIs, empty CSV on export', async () => {
+    for (const u of [
+      { id: normAdminUserId, role: 'COMPANY_ADMIN', employeeId: null },
+      { id: normHrUserId, role: 'HR', employeeId: null },
+    ]) {
+      currentAuthUser = u
+
+      expect((await studentsGET(new Request('http://localhost:3001/api/students'))).status).toBe(403)
+      expect((await studentsPOST(new Request('http://localhost:3001/api/students', { method: 'POST', body: JSON.stringify({ name: 'Norm Stu' }) }))).status).toBe(403)
+      expect((await coursesGET(new Request('http://localhost:3001/api/courses'))).status).toBe(403)
+      expect((await coursesPOST(new Request('http://localhost:3001/api/courses', { method: 'POST', body: JSON.stringify({ name: 'Norm Course', code: 'NC' }) }))).status).toBe(403)
+      expect((await batchesGET(new Request('http://localhost:3001/api/batches'))).status).toBe(403)
+      expect((await batchesPOST(new Request('http://localhost:3001/api/batches', { method: 'POST', body: JSON.stringify({ courseId: courseAId, name: 'Norm Batch', startDate: '2026-06-01' }) }))).status).toBe(403)
+      expect((await enrollPOST(new Request('http://localhost:3001/api/enroll', { method: 'POST', body: JSON.stringify({ studentId: studentAId, batchId: batchAId }) }))).status).toBe(403)
+      expect((await feesGET(new Request('http://localhost:3001/api/fees'))).status).toBe(403)
+      expect((await feesPOST(new Request('http://localhost:3001/api/fees', { method: 'POST', body: JSON.stringify({ studentId: studentAId, amount: 1000 }) }))).status).toBe(403)
+      expect((await placementsGET(new Request('http://localhost:3001/api/placements'))).status).toBe(403)
+      expect((await placementsPOST(new Request('http://localhost:3001/api/placements', { method: 'POST', body: JSON.stringify({ studentId: studentAId, companyName: 'X', role: 'Dev' }) }))).status).toBe(403)
+      expect((await assessmentsGET(new Request('http://localhost:3001/api/assessments'))).status).toBe(403)
+      expect((await assessmentsPOST(new Request('http://localhost:3001/api/assessments', { method: 'POST', body: JSON.stringify({ batchId: batchAId, title: 'Norm Test', date: '2026-06-01' }) }))).status).toBe(403)
+
+      // Exports return 200 with empty data (header only, 0 data rows)
+      const stuExp = await exportGET(new Request('http://localhost:3001/api/export/students'), { params: Promise.resolve({ type: 'students' }) })
+      expect(stuExp.status).toBe(200)
+      const stuLines = (await stuExp.text()).trim().split('\n')
+      expect(stuLines.length).toBe(1) // Header only
+
+      const feeExp = await exportGET(new Request('http://localhost:3001/api/export/fees?from=2026-05-01&to=2026-05-31'), { params: Promise.resolve({ type: 'fees' }) })
+      expect(feeExp.status).toBe(200)
+      const feeLines = (await feeExp.text()).trim().split('\n')
+      expect(feeLines.length).toBe(1) // Header only
+    }
+  })
+
+  it('Step 5.b: Institute HR gets 403 on payroll export/generate; Institute COMPANY_ADMIN gets 400 (no pay rule) / empty', async () => {
+    // HR of Institute A -> 403 Forbidden
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    expect((await payrollPOST(new Request('http://localhost:3001/api/payroll', { method: 'POST', body: JSON.stringify({ month: 1, year: 2026, companyId: instAId }) }))).status).toBe(403)
+    expect((await exportGET(new Request('http://localhost:3001/api/export/payroll'), { params: Promise.resolve({ type: 'payroll' }) })).status).toBe(403)
+
+    // COMPANY_ADMIN of Institute A
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
+    // Generate payroll -> 400 because institute company has no active payroll structure / pay rule configured
+    const genRes = await payrollPOST(new Request('http://localhost:3001/api/payroll', { method: 'POST', body: JSON.stringify({ month: 1, year: 2026, companyId: instAId }) }))
+    expect(genRes.status).toBe(400)
+    const genJson = await genRes.json()
+    expect(genJson.error).toMatch(/No active employees in scope for this company|Company pay rule is not configured/)
+
+    // List payroll -> empty data
+    const listRes = await payrollGET(new Request(`http://localhost:3001/api/payroll?companyId=${instAId}`))
+    expect(listRes.status).toBe(200)
+    const listJson = await listRes.json()
+    expect(listJson.data).toEqual([])
+
+    // Export payroll -> 200 with header only
+    const expRes = await exportGET(new Request('http://localhost:3001/api/export/payroll'), { params: Promise.resolve({ type: 'payroll' }) })
+    expect(expRes.status).toBe(200)
+    const expLines = (await expRes.text()).trim().split('\n')
+    expect(expLines.length).toBe(1) // Header only
+  })
+
+  it('Step 5.c: STUDENT user can read only own student record and own documents, 403/404 on others', async () => {
+    currentAuthUser = { id: studentAUserId, role: 'STUDENT', employeeId: null }
+
+    // Read own student record by id -> 200
+    const ownStuRes = await studentsGET(new Request(`http://localhost:3001/api/students?id=${studentAId}`))
+    expect(ownStuRes.status).toBe(200)
+    const ownStuData = await ownStuRes.json()
+    expect(ownStuData.data.id).toBe(studentAId)
+    expect(ownStuData.data.name).toBe('Student Alpha')
+
+    // Read other student record by id -> 404
+    const foreignStuRes = await studentsGET(new Request(`http://localhost:3001/api/students?id=${studentBId}`))
+    expect(foreignStuRes.status).toBe(404)
+
+    // List students -> returns only own record
+    const listStuRes = await studentsGET(new Request('http://localhost:3001/api/students'))
+    expect(listStuRes.status).toBe(200)
+    const listStuData = await listStuRes.json()
+    expect(listStuData.data.length).toBe(1)
+    expect(listStuData.data[0].id).toBe(studentAId)
+
+    // Read own documents -> 200
+    const ownDocsRes = await documentsGET(new Request(`http://localhost:3001/api/documents?ownerType=STUDENT&ownerId=${studentAId}`))
+    expect(ownDocsRes.status).toBe(200)
+    const ownDocsData = await ownDocsRes.json()
+    expect(ownDocsData.data.some((d: { id: string }) => d.id === docAId)).toBe(true)
+
+    // Read other student documents -> 403 Forbidden
+    const foreignDocsRes = await documentsGET(new Request(`http://localhost:3001/api/documents?ownerType=STUDENT&ownerId=${studentBId}`))
+    expect(foreignDocsRes.status).toBe(403)
+  })
+
+  it('Step 5.d: Create with client-supplied companyId outside caller scope is rejected (403), never written', async () => {
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+
+    // HR-A supplying companyId: instBId on student create -> 403 Forbidden
+    const badStuRes = await studentsPOST(
+      new Request('http://localhost:3001/api/students', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Intruder Student',
+          companyId: instBId,
+        }),
+      })
+    )
+    expect(badStuRes.status).toBe(403)
+    const badStuJson = await badStuRes.json()
+    expect(badStuJson.error).toContain('Forbidden: company out of scope')
+
+    // Verify record was never written
+    const intruder = await db.student.findFirst({ where: { name: 'Intruder Student' } })
+    expect(intruder).toBeNull()
+
+    // HR-A supplying companyId: instBId on course create -> 403 Forbidden
+    const badCourseRes = await coursesPOST(
+      new Request('http://localhost:3001/api/courses', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Intruder Course',
+          code: `IC_${suffix}`,
+          durationWeeks: 4,
+          fee: 5000,
+          companyId: instBId,
+        }),
+      })
+    )
+    expect(badCourseRes.status).toBe(403)
+
+    const intruderCourse = await db.course.findFirst({ where: { code: `IC_${suffix}` } })
+    expect(intruderCourse).toBeNull()
   })
 })

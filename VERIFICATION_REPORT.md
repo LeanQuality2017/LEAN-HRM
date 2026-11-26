@@ -527,6 +527,62 @@ cafe4e6 feat(p1-part-f): minimal ui additions for exceptions, revert, overrides,
 ### Batch 3A Status
 **VERIFIED**
 
+---
+
+## 11. Batch 3A.1 – Closure of 3A Evidence Gaps
+
+### Step 1: Fresh-Chain Proof & Migration Ordering Analysis
+- **1.1 Fresh Reset:** `npx prisma migrate reset --force --skip-seed` executed against `127.0.0.1:5433/unihr_test`. All 15 migrations applied cleanly from scratch.
+- **1.2 Filesystem Lexicographical Order (`readdirSync().sort()`):**
+  - Node string `.sort()` compares UTF-16 code units: `'0'` (ASCII 48) < `'_'` (ASCII 95).
+  - Therefore, `readdirSync` sort puts `20261121010000_attendance_classification_fields` **before** `20261121_attendance_foundation`.
+- **1.3 Database Application Order (`_prisma_migrations`):**
+  - In `_prisma_migrations`, `20261121_attendance_foundation` was recorded at `12:41:37.631579`, followed by `20261121010000_attendance_classification_fields` at `12:41:37.662219`.
+- **1.5 Ordering Analysis & Retraction:**
+  - The previous statement ("ICU collation orders _ before 0") is retracted. Prisma's schema engine extracts and normalizes the timestamp prefix before the underscore: `20261121` (8-digit date, representing 2026-11-21 00:00:00) is chronologically earlier than `20261121010000` (14-digit date-time, representing 2026-11-21 01:00:00).
+  - Dependency: `20261121010000_attendance_classification_fields` lines 12–13:
+    ```sql
+    ALTER TABLE "Attendance" ADD CONSTRAINT "Attendance_shiftId_fkey" FOREIGN KEY ("shiftId") REFERENCES "Shift"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+    ```
+    This references `"Shift"("id")`, which was created in `20261121_attendance_foundation` lines 5–18 (`CREATE TABLE "Shift"`).
+  - Because Prisma applies migrations in chronological timestamp order, `20261121_attendance_foundation` runs first, creating `"Shift"`, and then `20261121010000` adds the foreign key. The fresh chain is deterministic and succeeds cleanly.
+
+### Step 2: Dev Dry-Run of All 3 Pending Migrations
+- **2.1 Snapshot:** Read-only `pg_dump -Fc` from dev `unihr-db` restored into temporary database `unihr_dryrun` on `unihr-test-db` (port 5433).
+- **2.2 Deploy:** `npx prisma migrate deploy` applied `20261124160000`, `20261125160000`, and `20261125180000` with zero errors.
+- **2.3 Verification:**
+  - Row counts matched dev: Student (5), Course (2), Batch (3), StudentEnrollment (4), FeePayment (5), Assessment (2), AssessmentResult (5), Placement (2).
+  - `companyId IS NULL`: 0 rows across all 8 tables.
+  - `GROUP BY "companyId"`: All rows assigned to Ybroworlld (`cmwlqwmgh0000nf44bit9hsbx`, code `SKILL`).
+  - Consistency: Cross-table joins (enrollment vs student/batch, batch vs course, fee vs student, placement vs student, assessment result vs assessment/student) all returned `0` mismatches.
+- **2.4 Dev DB Unmodified:** `unihr_dryrun` was dropped; `SELECT count(*) FROM _prisma_migrations` on DEV returned `12` (unmodified).
+
+### Step 3: Migration 20261124160000 Decision
+- Left **as is** (unmodified).
+- **Documented Trap:** `ALTER TABLE "LatePunchQueue" ADD COLUMN "punchDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;` followed by `CREATE UNIQUE INDEX "LatePunchQueue_employeeId_punchDate_key"` will fail or assign incorrect timestamps on any database that already contains multiple `LatePunchQueue` records for an employee on the same date. It is safe here exclusively because dev currently contains 0 rows and production does not exist yet. No migration files were edited.
+
+### Step 4: Sabotage Proofs (5 Sites)
+- **4.a (`src/app/api/fees/route.ts`):** Removed `resolveCreateCompanyId` scope check on parent student -> RED (`AssertionError: expected 201 to be 400`), restored via `git checkout` -> GREEN.
+- **4.b (`src/app/api/enroll/route.ts`):** Removed cross-company student/batch scope check -> RED (`AssertionError: expected 201 to be 400`), restored via `git checkout` -> GREEN.
+- **4.c (`src/app/api/export/[type]/route.ts`):** Removed `buildInstituteCompanyFilter` on student export -> RED (`AssertionError: expected ... not to contain 'SB_...'`), restored via `git checkout` -> GREEN.
+- **4.d (`src/app/api/placements/route.ts`):** Removed `assertRecordInInstituteScope` in `PATCH` -> RED (`AssertionError: expected 200 to be 404`), restored via `git checkout` -> GREEN.
+- **4.e (`src/app/api/documents/route.ts`):** Removed `assertRecordInInstituteScope` for student documents -> RED (`AssertionError: expected 200 to be 404`), restored via `git checkout` -> GREEN.
+- `git status --short` verified working tree clean for all `src/` production files.
+
+### Step 5: Missing Role Tests (`tests/integration/batch3a-institute-isolation.test.ts`)
+- **5.a:** HR and COMPANY_ADMIN of a NORMAL company (`type: 'NORMAL'`) attempting to access institute endpoints get `403 Forbidden` on all routes (`/api/students`, `/api/courses`, `/api/batches`, `/api/enroll`, `/api/fees`, `/api/placements`, `/api/assessments`) and empty CSVs (header only, 0 data rows) on `/api/export/students` and `/api/export/fees`.
+- **5.b:** Institute HR calling `/api/payroll` and `/api/export/payroll` gets `403 Forbidden`. Institute COMPANY_ADMIN calling `/api/payroll` POST gets `400 Bad Request` (`Company pay rule is not configured`), and GET/export returns only their own company scope (0 rows, header only).
+- **5.c:** STUDENT user accessing `/api/students` and `/api/documents` can view only their own record and documents; attempts to access another student's record return `404 Not Found` (GET student by id) and `403 Forbidden` (GET foreign student documents).
+- **5.d:** Client-supplied `companyId` outside the caller's assigned scope is rejected with `403 Forbidden: company out of scope` and never written to the database.
+  - `resolveCreateCompanyId` behavior for `SUPER_ADMIN`:
+    1. If exactly one active INSTITUTE company exists and `companyId` is omitted, defaults unambiguously to that single institute.
+    2. If multiple active INSTITUTE companies exist and `companyId` is omitted, throws `ApiError(400, 'companyId is required when multiple institute companies exist')` to prevent ambiguous assignments.
+    3. If `requestedCompanyId` is supplied, validates that the target company exists, is active, and has `type: 'INSTITUTE'`.
+
+### Batch 3A.1 Status
+**VERIFIED**
+
+
 
 
 
