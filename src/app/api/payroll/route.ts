@@ -785,10 +785,55 @@ export async function POST(req: Request) {
   })
 }
 
-// PATCH /api/payroll?id=&runId= - update run or individual line (SUPER_ADMIN only)
+import type { AuthContext } from '@/lib/api-auth'
+
+async function assertPaidStepUp(
+  auth: AuthContext,
+  rawBody: Record<string, unknown>,
+  parsedEmail: string | undefined,
+  entityId: string,
+  req: Request
+): Promise<void> {
+  if (auth.role !== ROLES.SUPER_ADMIN) {
+    await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Payroll', entityId, {
+      reason: 'Only SUPER_ADMIN can mark payroll as PAID',
+    }).catch(() => {})
+    throw new ApiError(403, 'Forbidden: only Super Admin can mark payroll as PAID')
+  }
+
+  // Passwords must NEVER travel in headers; x-step-up-email and x-step-up-password are rejected.
+  const stepUpEmail =
+    typeof rawBody.email === 'string'
+      ? rawBody.email.trim()
+      : typeof parsedEmail === 'string'
+        ? parsedEmail.trim()
+        : ''
+  const stepUpPassword = typeof rawBody.password === 'string' ? rawBody.password : ''
+
+  if (!stepUpEmail || !stepUpPassword) {
+    await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Payroll', entityId, {
+      reason: 'Missing step-up credentials in request body',
+    }).catch(() => {})
+    throw new ApiError(
+      403,
+      'Forbidden: step-up authentication required (email and password must be provided in request body)'
+    )
+  }
+
+  try {
+    await verifySuperadminStepUp(auth, stepUpEmail, stepUpPassword, req)
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      throw new ApiError(403, err.message)
+    }
+    throw err
+  }
+}
+
+// PATCH /api/payroll?id=&runId= - update run/process (COMPANY_ADMIN in scope, SUPER_ADMIN) or mark PAID (SUPER_ADMIN + step-up)
 export async function PATCH(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.SUPER_ADMIN])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
     if (!isPayrollEnabled()) {
       throw new ApiError(
         403,
@@ -803,27 +848,16 @@ export async function PATCH(req: Request) {
       throw new ApiError(400, 'id or runId required')
     }
 
-    const rawBody = await req.json().catch(() => ({}))
+    const rawJson = await req.json().catch(() => ({}))
+    const rawBody =
+      rawJson && typeof rawJson === 'object' && !Array.isArray(rawJson)
+        ? (rawJson as Record<string, unknown>)
+        : {}
     const body = validateBody(payrollUpdateSchema, rawBody)
 
-    // Step-up verification is MANDATORY for SUPER_ADMIN payroll mutations (BODY ONLY)
-    // Passwords must NEVER travel in headers; x-step-up-email and x-step-up-password are rejected.
-    const stepUpEmail = typeof rawBody.email === 'string' ? rawBody.email.trim() : (typeof body.email === 'string' ? body.email.trim() : '')
-    const stepUpPassword = typeof rawBody.password === 'string' ? rawBody.password : ''
-
-    if (!stepUpEmail || !stepUpPassword) {
-      await logAudit(
-        db,
-        auth.userId,
-        AUDIT_ACTIONS.STEP_UP_FAILURE,
-        'Payroll',
-        id || runId || 'unknown',
-        { reason: 'Missing step-up credentials in request body' }
-      ).catch(() => {})
-      throw new ApiError(403, 'Forbidden: step-up authentication required (email and password must be provided in request body)')
+    if (body.status === PAYROLL_STATUS.PAID) {
+      await assertPaidStepUp(auth, rawBody, body.email, id || runId || 'unknown', req)
     }
-
-    await verifySuperadminStepUp(auth, stepUpEmail, stepUpPassword, req)
 
     const scopedIds = await getScopedCompanyIds(auth)
 

@@ -416,7 +416,6 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         employeeId: 'emp_alpha',
         name: 'Alpha Worker',
       })
-      mockDb.userCompanyScope.findMany.mockResolvedValueOnce([])
 
       const req = new Request('http://localhost:3001/api/documents?ownerType=COMPANY&ownerId=comp_alpha')
       const res = await getDocuments(req)
@@ -669,10 +668,57 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
   })
 
   // =========================================================================
-  // 6. Payroll PATCH SUPER_ADMIN Role & Step-Up Security
+  // 6. Payroll PATCH Role & PAID Step-Up Security (Owner Decision (b) + Batch 3A.3 F1)
+  // Step-up password is required ONLY for ->PAID (SUPER_ADMIN only); wrong password returns 403.
   // =========================================================================
-  describe('6. Payroll PATCH SUPER_ADMIN Role & Step-Up Security (PATCH /api/payroll)', () => {
-    it('returns 403 when non-SUPER_ADMIN (COMPANY_ADMIN) attempts PATCH /api/payroll', async () => {
+  describe('6. Payroll PATCH Role & PAID Step-Up Security (PATCH /api/payroll)', () => {
+    it('allows in-scope COMPANY_ADMIN to advance DRAFT -> LOCKED without step-up', async () => {
+      setAuthContext({
+        userId: 'u_admin_alpha',
+        role: ROLES.COMPANY_ADMIN,
+        employeeId: null,
+        name: 'Company Admin Alpha',
+      })
+
+      mockDb.payrollRun.findUnique.mockResolvedValueOnce({
+        id: 'run_001',
+        companyId: 'comp_alpha',
+        month: 11,
+        year: 2026,
+        status: PAYROLL_STATUS.DRAFT,
+        lines: [],
+        totalGross: 50000,
+        totalNet: 45000,
+        totalDeductions: 5000,
+        totalStatutory: 3000,
+      })
+      mockDb.userCompanyScope.findMany.mockResolvedValueOnce([{ companyId: 'comp_alpha' }])
+      mockDb.payrollRun.update.mockResolvedValueOnce({
+        id: 'run_001',
+        companyId: 'comp_alpha',
+        month: 11,
+        year: 2026,
+        status: PAYROLL_STATUS.LOCKED,
+        totalGross: 50000,
+        totalNet: 45000,
+        totalDeductions: 5000,
+        totalStatutory: 3000,
+      })
+      mockDb.payroll.updateMany.mockResolvedValueOnce({ count: 1 })
+
+      const req = new Request('http://localhost:3001/api/payroll?id=run_001', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: PAYROLL_STATUS.LOCKED }),
+      })
+
+      const res = await patchPayroll(req)
+      expect(res.status).toBe(200)
+      const data = await res.json()
+      expect(data.data.status).toBe(PAYROLL_STATUS.LOCKED)
+    })
+
+    it('returns 403 when COMPANY_ADMIN attempts to mark payroll as PAID', async () => {
       setAuthContext({
         userId: 'u_admin_alpha',
         role: ROLES.COMPANY_ADMIN,
@@ -683,16 +729,16 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       const req = new Request('http://localhost:3001/api/payroll?id=run_001', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: PAYROLL_STATUS.LOCKED }),
+        body: JSON.stringify({ status: PAYROLL_STATUS.PAID }),
       })
 
       const res = await patchPayroll(req)
       expect(res.status).toBe(403)
       const data = await res.json()
-      expect(data.error).toBe('Forbidden: insufficient permissions')
+      expect(data.error).toContain('only Super Admin can mark payroll as PAID')
     })
 
-    it('5.d: returns 403 when SUPER_ADMIN attempts status change without step-up credentials in body', async () => {
+    it('5.d: returns 403 when SUPER_ADMIN attempts PAID without step-up credentials in body', async () => {
       setAuthContext({
         userId: 'sa_user_id',
         role: ROLES.SUPER_ADMIN,
@@ -703,7 +749,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       const req = new Request('http://localhost:3001/api/payroll?id=run_001', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: PAYROLL_STATUS.LOCKED }),
+        body: JSON.stringify({ status: PAYROLL_STATUS.PAID }),
       })
 
       const res = await patchPayroll(req)
@@ -712,7 +758,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       expect(data.error).toContain('step-up authentication required')
     })
 
-    it('5.e: returns 403 when SUPER_ADMIN supplies step-up credentials only in headers (headers no longer accepted)', async () => {
+    it('5.e: returns 403 when SUPER_ADMIN supplies PAID step-up credentials only in headers (headers no longer accepted)', async () => {
       setAuthContext({
         userId: 'sa_user_id',
         role: ROLES.SUPER_ADMIN,
@@ -727,7 +773,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
           'x-step-up-email': 'superadmin@unihr.com',
           'x-step-up-password': 'CorrectSuperAdminPassword123!',
         },
-        body: JSON.stringify({ status: PAYROLL_STATUS.LOCKED }),
+        body: JSON.stringify({ status: PAYROLL_STATUS.PAID }),
       })
 
       const res = await patchPayroll(req)
@@ -736,7 +782,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       expect(data.error).toContain('step-up authentication required')
     })
 
-    it('returns 403 when non-SUPER_ADMIN (HR) attempts PATCH /api/payroll', async () => {
+    it('returns 403 when HR attempts PATCH /api/payroll', async () => {
       setAuthContext({
         userId: 'u_hr_staff',
         role: ROLES.HR,
@@ -756,7 +802,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       expect(data.error).toBe('Forbidden: insufficient permissions')
     })
 
-    it('returns 401 when SUPER_ADMIN supplies invalid step-up password', async () => {
+    it('returns 403 when SUPER_ADMIN supplies invalid step-up password on PAID', async () => {
       setAuthContext({
         userId: 'sa_user_id',
         role: ROLES.SUPER_ADMIN,
@@ -777,19 +823,19 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
         body: JSON.stringify({
-          status: PAYROLL_STATUS.LOCKED,
+          status: PAYROLL_STATUS.PAID,
           email: 'superadmin@unihr.com',
           password: 'WrongPasswordSubmitted!',
         }),
       })
 
       const res = await patchPayroll(req)
-      expect(res.status).toBe(401)
+      expect(res.status).toBe(403)
       const data = await res.json()
       expect(data.error).toBe('Invalid credentials')
     })
 
-    it('returns 401 when SUPER_ADMIN step-up attempts to verify against another user email', async () => {
+    it('returns 403 when SUPER_ADMIN PAID step-up attempts to verify against another user email', async () => {
       setAuthContext({
         userId: 'sa_user_id',
         role: ROLES.SUPER_ADMIN,
@@ -810,19 +856,19 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
         body: JSON.stringify({
-          status: PAYROLL_STATUS.LOCKED,
+          status: PAYROLL_STATUS.PAID,
           email: 'other_admin@unihr.com',
           password: 'SomePassword123!',
         }),
       })
 
       const res = await patchPayroll(req)
-      expect(res.status).toBe(401)
+      expect(res.status).toBe(403)
       const data = await res.json()
       expect(data.error).toBe('Invalid credentials')
     })
 
-    it('returns 429 when SUPER_ADMIN step-up attempts exceed rate limit', async () => {
+    it('returns 429 when SUPER_ADMIN PAID step-up attempts exceed rate limit', async () => {
       setAuthContext({
         userId: 'sa_user_id',
         role: ROLES.SUPER_ADMIN,
@@ -847,13 +893,13 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', 'x-forwarded-for': clientIp },
           body: JSON.stringify({
-            status: PAYROLL_STATUS.LOCKED,
+            status: PAYROLL_STATUS.PAID,
             email: 'superadmin@unihr.com',
             password: 'BadPassword!',
           }),
         })
         const res = await patchPayroll(req)
-        expect(res.status).toBe(401)
+        expect(res.status).toBe(403)
       }
 
       // 6th attempt: rate limited
@@ -861,7 +907,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': clientIp },
         body: JSON.stringify({
-          status: PAYROLL_STATUS.LOCKED,
+          status: PAYROLL_STATUS.PAID,
           email: 'superadmin@unihr.com',
           password: 'BadPassword!',
         }),
@@ -873,7 +919,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       expect(lockedData.error).toBe('Too many attempts, try again later')
     })
 
-    it('permits SUPER_ADMIN to advance status when valid step-up credentials are supplied', async () => {
+    it('permits SUPER_ADMIN to advance PROCESSED -> PAID when valid step-up credentials are supplied', async () => {
       setAuthContext({
         userId: 'sa_user_id',
         role: ROLES.SUPER_ADMIN,
@@ -897,20 +943,21 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         companyId: 'comp_alpha',
         month: 11,
         year: 2026,
-        status: PAYROLL_STATUS.DRAFT,
+        status: PAYROLL_STATUS.PROCESSED,
         lines: [],
         totalGross: 50000,
         totalNet: 45000,
         totalDeductions: 5000,
         totalStatutory: 3000,
       })
+      mockDb.employee.findMany.mockResolvedValueOnce([])
 
       mockDb.payrollRun.update.mockResolvedValueOnce({
         id: 'run_001',
         companyId: 'comp_alpha',
         month: 11,
         year: 2026,
-        status: PAYROLL_STATUS.LOCKED,
+        status: PAYROLL_STATUS.PAID,
         totalGross: 50000,
         totalNet: 45000,
         totalDeductions: 5000,
@@ -924,7 +971,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
         body: JSON.stringify({
-          status: PAYROLL_STATUS.LOCKED,
+          status: PAYROLL_STATUS.PAID,
           email: 'superadmin@unihr.com',
           password: validPassword,
         }),
@@ -934,7 +981,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       expect(res.status).toBe(200)
       const data = await res.json()
       expect(data.ok).toBe(true)
-      expect(data.data.status).toBe(PAYROLL_STATUS.LOCKED)
+      expect(data.data.status).toBe(PAYROLL_STATUS.PAID)
     })
   })
 })

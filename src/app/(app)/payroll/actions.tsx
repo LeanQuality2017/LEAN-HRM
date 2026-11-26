@@ -112,6 +112,7 @@ export function PayrollRowActions({
   allowances,
   deductions,
   canFinalize = true,
+  userEmail = '',
 }: {
   id: string
   status: string
@@ -119,51 +120,141 @@ export function PayrollRowActions({
   allowances: number
   deductions: number
   canFinalize?: boolean
+  userEmail?: string
 }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
+  const [confirmPaid, setConfirmPaid] = useState(false)
+  const [paidPassword, setPaidPassword] = useState('')
+  const [paidError, setPaidError] = useState<string | null>(null)
   const [form, setForm] = useState({ basic: String(basic), allowances: String(allowances), deductions: String(deductions) })
 
-  async function save(nextStatus?: string) {
+  function resetDialogState() {
+    setConfirmPaid(false)
+    setPaidPassword('')
+    setPaidError(null)
+  }
+
+  async function save(nextStatus?: string, password?: string) {
     setLoading(true)
+    if (nextStatus === 'PAID') setPaidError(null)
     const res = await fetch(`/api/payroll?id=${id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        basic: Number(form.basic), allowances: Number(form.allowances), deductions: Number(form.deductions),
+        basic: Number(form.basic),
+        allowances: Number(form.allowances),
+        deductions: Number(form.deductions),
         ...(nextStatus ? { status: nextStatus } : {}),
+        ...(nextStatus === 'PAID' ? { email: userEmail, password: password || '' } : {}),
       }),
     })
     const json = await res.json()
     setLoading(false)
-    if (!res.ok) return toast({ title: 'Error', description: json.error, variant: 'destructive' })
-    toast({ title: nextStatus === 'PAID' ? '✅ Marked as paid' : 'Payslip updated' })
+    setPaidPassword('')
+    if (!res.ok) {
+      if (nextStatus === 'PAID') {
+        setPaidError(json.error || 'Finalization failed')
+      }
+      return toast({ title: 'Error', description: json.error, variant: 'destructive' })
+    }
+    toast({ title: nextStatus === 'PAID' ? 'Marked as paid' : 'Payslip updated' })
+    resetDialogState()
     setOpen(false)
     router.refresh()
   }
 
-  if (status === 'PAID') return <span className="text-xs text-muted-foreground">—</span>
+  if (status === 'PAID') return <span className="text-xs text-muted-foreground">-</span>
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (!nextOpen) resetDialogState()
+      }}
+    >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" className="h-7">Edit / Pay</Button>
+        <Button type="button" size="sm" variant="outline" className="h-7">Edit / Pay</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-xs">
-        <DialogHeader><DialogTitle>Update Payslip</DialogTitle></DialogHeader>
-        <div className="space-y-3">
-          {(['basic', 'allowances', 'deductions'] as const).map((f) => (
-            <div key={f} className="space-y-1.5">
-              <Label className="capitalize">{f}</Label>
-              <Input type="number" value={form[f]} onChange={(e) => setForm({ ...form, [f]: e.target.value })} disabled={status === 'PAID'} />
+        <DialogHeader><DialogTitle>{confirmPaid ? 'Confirm with password' : 'Update Payslip'}</DialogTitle></DialogHeader>
+        {confirmPaid ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              save('PAID', paidPassword)
+            }}
+            className="space-y-3"
+          >
+            {userEmail && <p className="text-xs text-muted-foreground">Signing as {userEmail}</p>}
+            <div className="space-y-1.5">
+              <Label htmlFor={`row-paid-pw-${id}`}>Password</Label>
+              <Input
+                id={`row-paid-pw-${id}`}
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                required
+                value={paidPassword}
+                onChange={(e) => {
+                  setPaidPassword(e.target.value)
+                  if (paidError) setPaidError(null)
+                }}
+                aria-invalid={Boolean(paidError)}
+                aria-describedby={paidError ? `row-paid-err-${id}` : undefined}
+              />
             </div>
-          ))}
-          <div className="flex gap-2">
-            <Button onClick={() => save()} disabled={loading} variant="outline" className="flex-1">Save Draft</Button>
-            {status === 'DRAFT' && <Button onClick={() => save('PROCESSED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800">Process</Button>}
-            {status !== 'DRAFT' && canFinalize && <Button onClick={() => save('PAID')} disabled={loading} className="flex-1 bg-emerald-600 hover:bg-emerald-700">Mark Paid</Button>}
+            {paidError && (
+              <p id={`row-paid-err-${id}`} role="alert" aria-live="polite" className="text-xs font-medium text-destructive">
+                {paidError}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" className="flex-1" disabled={loading} onClick={resetDialogState}>
+                Back
+              </Button>
+              <Button type="submit" disabled={loading || !paidPassword} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white">
+                {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
+                Confirm Paid
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-3">
+            {(['basic', 'allowances', 'deductions'] as const).map((f) => (
+              <div key={f} className="space-y-1.5">
+                <Label htmlFor={`row-${f}-${id}`} className="capitalize">{f}</Label>
+                <Input id={`row-${f}-${id}`} type="number" value={form[f]} onChange={(e) => setForm({ ...form, [f]: e.target.value })} />
+              </div>
+            ))}
+            <div className="flex gap-2">
+              <Button type="button" onClick={() => save()} disabled={loading} variant="outline" className="flex-1">Save</Button>
+              {status === 'DRAFT' && (
+                <Button type="button" onClick={() => save('LOCKED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white">Lock</Button>
+              )}
+              {status === 'LOCKED' && (
+                <Button type="button" onClick={() => save('PROCESSED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white">Process</Button>
+              )}
+              {status === 'PROCESSED' && canFinalize && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setPaidPassword('')
+                    setPaidError(null)
+                    setConfirmPaid(true)
+                  }}
+                  disabled={loading}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  Mark Paid
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </DialogContent>
     </Dialog>
   )

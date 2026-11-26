@@ -28,6 +28,10 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdmin = role === 'COMPANY_ADMIN'
   const isPayrollAdmin = isSuperAdmin || isCompanyAdmin
+  const currentUser = isSuperAdmin
+    ? await db.user.findUnique({ where: { id: auth.userId }, select: { email: true } })
+    : null
+  const userEmail = currentUser?.email ?? ''
   const sp = await searchParams
   const page = Math.max(1, parseInt(sp.page || '1', 10) || 1)
   const pageSize = 25
@@ -188,6 +192,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
           runs={runsData}
           isSuperAdmin={isSuperAdmin}
           isCompanyAdmin={isCompanyAdmin}
+          userEmail={userEmail}
         />
       )}
 
@@ -228,7 +233,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                               </Link>
                             </Button>
                           )}
-                          {isPayrollAdmin && <PayrollRowActions id={p.id} status={p.status} basic={p.basic} allowances={p.allowances} deductions={p.deductions} canFinalize={isSuperAdmin} />}
+                          {isPayrollAdmin && <PayrollRowActions id={p.id} status={p.status} basic={p.basic} allowances={p.allowances} deductions={p.deductions} canFinalize={isSuperAdmin} userEmail={userEmail} />}
                         </div>
                       </td>
                     </tr>

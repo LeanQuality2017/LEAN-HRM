@@ -1,13 +1,21 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { toast } from '@/hooks/use-toast'
 import { fmtMoney } from '@/lib/constants'
 import { AlertTriangle, RotateCcw, CheckCircle2, Loader2, Play } from 'lucide-react'
@@ -38,11 +46,13 @@ export interface PayrollRunData {
 export function PayrollRunsSection({
   runs: initialRuns,
   isSuperAdmin,
-  isCompanyAdmin,
+  isCompanyAdmin: _isCompanyAdmin,
+  userEmail = '',
 }: {
   runs: PayrollRunData[]
   isSuperAdmin: boolean
   isCompanyAdmin: boolean
+  userEmail?: string
 }) {
   const router = useRouter()
   const [runs, setRuns] = useState<PayrollRunData[]>(initialRuns)
@@ -50,10 +60,24 @@ export function PayrollRunsSection({
   const [revertDialogOpen, setRevertDialogOpen] = useState<Record<string, boolean>>({})
   const [revertReasons, setRevertReasons] = useState<Record<string, string>>({})
   const [resolvingKey, setResolvingKey] = useState<string | null>(null)
+  const [paidDialogRunId, setPaidDialogRunId] = useState<string | null>(null)
+  const [paidPassword, setPaidPassword] = useState('')
+  const [paidError, setPaidError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setRuns(initialRuns)
+  }, [initialRuns])
+
+  function closePaidDialog() {
+    setPaidDialogRunId(null)
+    setPaidPassword('')
+    setPaidError(null)
+  }
 
   function statusBadge(s: string) {
     const map: Record<string, string> = {
       DRAFT: 'bg-gray-100 text-gray-700',
+      LOCKED: 'bg-blue-100 text-blue-800',
       PROCESSED: 'bg-amber-100 text-amber-800',
       PAID: 'bg-emerald-100 text-emerald-800',
     }
@@ -89,7 +113,6 @@ export function PayrollRunsSection({
           description: `Resolved as ${action.replace('_', ' ')} on ${item.date}`,
         })
 
-        // Remove from local list
         setRuns((prev) =>
           prev.map((r) => {
             if (r.id !== runId) return r
@@ -110,10 +133,23 @@ export function PayrollRunsSection({
     }
   }
 
-  // Process a draft run
-  async function processRun(runId: string) {
+  // Process a draft or locked run (adjacent forward transitions: DRAFT -> LOCKED -> PROCESSED)
+  async function processRun(runId: string, currentStatus: string) {
     setLoadingRunId(runId)
     try {
+      if (currentStatus === 'DRAFT') {
+        const lockRes = await fetch(`/api/payroll?runId=${runId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'LOCKED' }),
+        })
+        const lockJson = await lockRes.json()
+        if (!lockRes.ok) {
+          toast({ title: 'Processing failed', description: lockJson.error, variant: 'destructive' })
+          return
+        }
+      }
+
       const res = await fetch(`/api/payroll?runId=${runId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -122,6 +158,7 @@ export function PayrollRunsSection({
       const json = await res.json()
       if (!res.ok) {
         toast({ title: 'Processing failed', description: json.error, variant: 'destructive' })
+        router.refresh()
       } else {
         toast({ title: 'Payroll processed', description: 'Run is now in PROCESSED status.' })
         router.refresh()
@@ -163,23 +200,38 @@ export function PayrollRunsSection({
     }
   }
 
-  // Mark run as PAID
-  async function markPaid(runId: string) {
-    setLoadingRunId(runId)
+  // Mark run as PAID with Super Admin step-up password confirmation
+  async function submitMarkPaid(e: React.FormEvent) {
+    e.preventDefault()
+    if (!paidDialogRunId) return
+    const targetRunId = paidDialogRunId
+    const submittedPassword = paidPassword
+    setPaidPassword('')
+    setPaidError(null)
+    setLoadingRunId(targetRunId)
+
     try {
-      const res = await fetch(`/api/payroll?runId=${runId}`, {
+      const res = await fetch(`/api/payroll?runId=${targetRunId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'PAID' }),
+        body: JSON.stringify({
+          status: 'PAID',
+          email: userEmail,
+          password: submittedPassword,
+        }),
       })
       const json = await res.json()
       if (!res.ok) {
-        toast({ title: 'Finalization failed', description: json.error, variant: 'destructive' })
+        const msg = json.error || 'Finalization failed'
+        setPaidError(msg)
+        toast({ title: 'Finalization failed', description: msg, variant: 'destructive' })
       } else {
+        closePaidDialog()
         toast({ title: 'Run marked as PAID', description: 'Payroll run is now finalized and immutable.' })
         router.refresh()
       }
     } catch {
+      setPaidError('Network error finalizing run')
       toast({ title: 'Error', description: 'Network error finalizing run', variant: 'destructive' })
     } finally {
       setLoadingRunId(null)
@@ -187,6 +239,8 @@ export function PayrollRunsSection({
   }
 
   if (!runs.length) return null
+
+  const activePaidRun = paidDialogRunId ? runs.find((r) => r.id === paidDialogRunId) : null
 
   return (
     <div className="space-y-3">
@@ -198,6 +252,7 @@ export function PayrollRunsSection({
         {runs.map((run) => {
           const exceptionCount = run.exceptions.length
           const isDraft = run.status === 'DRAFT'
+          const isLocked = run.status === 'LOCKED'
           const isProcessed = run.status === 'PROCESSED'
           const canRevert = isSuperAdmin && isProcessed
 
@@ -206,24 +261,25 @@ export function PayrollRunsSection({
               <CardHeader className="py-3 px-4 flex flex-row items-center justify-between space-y-0 border-b">
                 <div className="flex items-center gap-3">
                   <div className="font-semibold text-sm">
-                    {run.companyName} — {MONTHS[run.month - 1]} {run.year}
+                    {run.companyName} ({MONTHS[run.month - 1]} {run.year})
                   </div>
                   {statusBadge(run.status)}
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <div className="text-xs text-muted-foreground">
+                  <div className="text-xs text-muted-foreground tabular-nums">
                     Net: <span className="font-bold text-foreground">{fmtMoney(run.totalNet)}</span>
                   </div>
 
                   {/* Actions for Run */}
                   <div className="flex items-center gap-2">
-                    {isDraft && (
+                    {(isDraft || isLocked) && (
                       <Button
+                        type="button"
                         size="sm"
                         disabled={loadingRunId === run.id || exceptionCount > 0}
-                        onClick={() => processRun(run.id)}
-                        className="h-7 text-xs bg-teal-700 hover:bg-teal-800 disabled:opacity-50"
+                        onClick={() => processRun(run.id, run.status)}
+                        className="h-8 text-xs bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50"
                         title={exceptionCount > 0 ? `Cannot process: ${exceptionCount} unresolved attendance exception(s)` : 'Process run'}
                       >
                         {loadingRunId === run.id ? (
@@ -243,10 +299,11 @@ export function PayrollRunsSection({
                       >
                         <DialogTrigger asChild>
                           <Button
+                            type="button"
                             variant="outline"
                             size="sm"
                             disabled={loadingRunId === run.id}
-                            className="h-7 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
+                            className="h-8 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
                           >
                             <RotateCcw className="h-3.5 w-3.5 mr-1" /> Revert
                           </Button>
@@ -260,8 +317,10 @@ export function PayrollRunsSection({
                           </p>
                           <div className="space-y-3 mt-2">
                             <div className="space-y-1.5">
-                              <Label className="text-xs">Reason for Revert (Minimum 5 characters)</Label>
+                              <Label htmlFor={`revert-reason-${run.id}`} className="text-xs">Reason for Revert (Minimum 5 characters)</Label>
                               <Input
+                                id={`revert-reason-${run.id}`}
+                                name="reason"
                                 value={revertReasons[run.id] || ''}
                                 onChange={(e) =>
                                   setRevertReasons((prev) => ({ ...prev, [run.id]: e.target.value }))
@@ -271,6 +330,7 @@ export function PayrollRunsSection({
                               />
                             </div>
                             <Button
+                              type="button"
                               disabled={loadingRunId === run.id || (revertReasons[run.id] || '').trim().length < 5}
                               onClick={() => handleRevert(run.id)}
                               className="w-full bg-amber-700 hover:bg-amber-800 text-white text-xs"
@@ -285,10 +345,15 @@ export function PayrollRunsSection({
 
                     {isProcessed && isSuperAdmin && (
                       <Button
+                        type="button"
                         size="sm"
                         disabled={loadingRunId === run.id}
-                        onClick={() => markPaid(run.id)}
-                        className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                        onClick={() => {
+                          setPaidPassword('')
+                          setPaidError(null)
+                          setPaidDialogRunId(run.id)
+                        }}
+                        className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
                       >
                         {loadingRunId === run.id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
@@ -337,29 +402,32 @@ export function PayrollRunsSection({
 
                           <div className="flex items-center gap-1.5 shrink-0">
                             <Button
+                              type="button"
                               size="sm"
                               variant="outline"
                               disabled={isItemResolving}
                               onClick={() => resolveException(run.id, item, 'MARK_LOP')}
-                              className="h-6 px-2 text-[11px] text-red-700 border-red-200 hover:bg-red-50 hover:text-red-800"
+                              className="h-7 px-2 text-[11px] text-red-700 border-red-200 hover:bg-red-50 hover:text-red-800"
                             >
                               Mark LOP
                             </Button>
                             <Button
+                              type="button"
                               size="sm"
                               variant="outline"
                               disabled={isItemResolving}
                               onClick={() => resolveException(run.id, item, 'REGULARIZE')}
-                              className="h-6 px-2 text-[11px] text-emerald-700 border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800"
+                              className="h-7 px-2 text-[11px] text-emerald-700 border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800"
                             >
                               Regularize
                             </Button>
                             <Button
+                              type="button"
                               size="sm"
                               variant="outline"
                               disabled={isItemResolving}
                               onClick={() => resolveException(run.id, item, 'REGULARIZE_HALF_DAY')}
-                              className="h-6 px-2 text-[11px] text-teal-700 border-teal-200 hover:bg-teal-50 hover:text-teal-800"
+                              className="h-7 px-2 text-[11px] text-teal-700 border-teal-200 hover:bg-teal-50 hover:text-teal-800"
                             >
                               Half Day
                             </Button>
@@ -374,6 +442,68 @@ export function PayrollRunsSection({
           )
         })}
       </div>
+
+      <Dialog
+        open={Boolean(paidDialogRunId)}
+        onOpenChange={(open) => {
+          if (!open) closePaidDialog()
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Confirm with password</DialogTitle>
+            <DialogDescription>
+              {activePaidRun
+                ? `Finalize ${activePaidRun.companyName} (${MONTHS[activePaidRun.month - 1]} ${activePaidRun.year}) as PAID. Paid payroll runs are immutable.`
+                : 'Enter your Super Admin password to mark this payroll run as PAID.'}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitMarkPaid} className="space-y-3">
+            {userEmail && (
+              <p className="text-xs text-muted-foreground">
+                Signing as <span className="font-medium text-foreground">{userEmail}</span>
+              </p>
+            )}
+            <div className="space-y-1.5">
+              <Label htmlFor="confirm-paid-password">Password</Label>
+              <Input
+                id="confirm-paid-password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                required
+                value={paidPassword}
+                onChange={(e) => {
+                  setPaidPassword(e.target.value)
+                  if (paidError) setPaidError(null)
+                }}
+                aria-invalid={Boolean(paidError)}
+                aria-describedby={paidError ? 'confirm-paid-error' : undefined}
+                placeholder="Enter your password"
+              />
+            </div>
+            {paidError && (
+              <p id="confirm-paid-error" role="alert" aria-live="polite" className="text-xs font-medium text-destructive">
+                {paidError}
+              </p>
+            )}
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={closePaidDialog} disabled={loadingRunId !== null}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={loadingRunId !== null || !paidPassword}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                {loadingRunId !== null && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
+                Confirm Paid
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
