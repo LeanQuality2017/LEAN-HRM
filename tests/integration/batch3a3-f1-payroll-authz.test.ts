@@ -25,6 +25,9 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
   const saUserId = `f1_sa_${suffix}`
   const saEmail = `f1_sa_${suffix}@unihr.test`
   const saPassword = `SuperPass_${suffix}!9`
+  const saBUserId = `f1_sab_${suffix}`
+  const saBEmail = `f1_sab_${suffix}@unihr.test`
+  const saBPassword = `SuperPassB_${suffix}!9`
 
   const adminAUserId = `f1_adma_${suffix}`
   const adminAPassword = `AdminPass_${suffix}!9`
@@ -62,6 +65,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
     await db.user.createMany({
       data: [
         { id: saUserId, email: saEmail, name: 'F1 Super Admin', role: 'SUPER_ADMIN', passwordHash: hashPassword(saPassword), isActive: true },
+        { id: saBUserId, email: saBEmail, name: 'F1 Super Admin B', role: 'SUPER_ADMIN', passwordHash: hashPassword(saBPassword), isActive: true },
         { id: adminAUserId, email: `f1_adma_${suffix}@unihr.test`, name: 'F1 Admin A', role: 'COMPANY_ADMIN', passwordHash: hashPassword(adminAPassword), isActive: true },
         { id: adminBUserId, email: `f1_admb_${suffix}@unihr.test`, name: 'F1 Admin B', role: 'COMPANY_ADMIN', passwordHash: hashPassword(adminAPassword), isActive: true },
         { id: hrAUserId, email: `f1_hra_${suffix}@unihr.test`, name: 'F1 HR A', role: 'HR', passwordHash: 'x', isActive: true },
@@ -155,7 +159,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
   })
 
   afterAll(async () => {
-    await db.auditLog.deleteMany({ where: { userId: { in: [saUserId, adminAUserId, adminBUserId, hrAUserId] } } })
+    await db.auditLog.deleteMany({ where: { userId: { in: [saUserId, saBUserId, adminAUserId, adminBUserId, hrAUserId] } } })
     await db.notification.deleteMany({ where: { userId: { in: [empAUserId, empBUserId] } } })
     await db.attendanceSummary.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
     await db.attendance.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
@@ -170,7 +174,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
     await db.employee.deleteMany({ where: { id: { in: [empAId, empBId] } } })
     await db.companyPayRule.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
     await db.company.deleteMany({ where: { id: { in: [compAId, compBId] } } })
-    await db.user.deleteMany({ where: { id: { in: [saUserId, adminAUserId, adminBUserId, hrAUserId, empAUserId, empBUserId] } } })
+    await db.user.deleteMany({ where: { id: { in: [saUserId, saBUserId, adminAUserId, adminBUserId, hrAUserId, empAUserId, empBUserId] } } })
     await db.$disconnect()
   })
 
@@ -314,5 +318,31 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
 
     const runInDb = await db.payrollRun.findUnique({ where: { id: runAId } })
     expect(runInDb?.status).toBe('PAID')
+  })
+
+  it('9. Rejects SA-A attempting PAID with SA-B valid credentials in body (403) and accepts case-insensitive own email (200)', async () => {
+    currentAuthUser = { id: saUserId, role: 'SUPER_ADMIN', employeeId: null }
+    const mismatchRes = await payrollPATCH(
+      new Request(`http://localhost:3001/api/payroll?runId=${runBId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
+        body: JSON.stringify({ status: 'PAID', email: saBEmail, password: saBPassword }),
+      })
+    )
+    expect(mismatchRes.status).toBe(403)
+
+    const stillProcessed = await db.payrollRun.findUnique({ where: { id: runBId } })
+    expect(stillProcessed?.status).toBe('PROCESSED')
+
+    const caseRes = await payrollPATCH(
+      new Request(`http://localhost:3001/api/payroll?runId=${runBId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
+        body: JSON.stringify({ status: 'PAID', email: saEmail.toUpperCase(), password: saPassword }),
+      })
+    )
+    expect(caseRes.status).toBe(200)
+    const runBInDb = await db.payrollRun.findUnique({ where: { id: runBId } })
+    expect(runBInDb?.status).toBe('PAID')
   })
 })
