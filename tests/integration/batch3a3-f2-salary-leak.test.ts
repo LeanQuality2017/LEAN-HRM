@@ -1,0 +1,282 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { Prisma } from '@prisma/client'
+
+const testUrl = process.env.TEST_DATABASE_URL?.trim()
+if (!testUrl) {
+  throw new Error('TEST_DATABASE_URL environment variable is required for integration tests')
+}
+process.env.DATABASE_URL = testUrl
+process.env.ENABLE_DEMO_MODULES = 'true'
+
+let currentAuthUser = { id: '', role: 'SUPER_ADMIN', employeeId: null as string | null }
+vi.mock('next-auth', () => ({
+  getServerSession: vi.fn(async () => ({ user: currentAuthUser })),
+}))
+
+import { db } from '@/lib/db'
+import { GET as employeesGET, PATCH as employeesPATCH } from '@/app/api/employees/route'
+import { GET as attendanceGET } from '@/app/api/attendance/route'
+import { GET as payrollGET } from '@/app/api/payroll/route'
+import { GET as auditGET } from '@/app/api/audit/route'
+import { GET as leavesGET } from '@/app/api/leaves/route'
+import { GET as kpisGET } from '@/app/api/kpis/route'
+import { GET as reviewsGET } from '@/app/api/reviews/route'
+import EmployeesPage from '@/app/(app)/employees/page'
+
+describe('Batch 3A.3 F2: Salary Read Leak Prevention Integration Tests (unihr-test-db)', () => {
+  const suffix = Date.now().toString().slice(-6)
+  const compAId = `f2_comp_a_${suffix}`
+  const compBId = `f2_comp_b_${suffix}`
+
+  const saUserId = `f2_sa_${suffix}`
+  const adminAUserId = `f2_adma_${suffix}`
+  const adminBUserId = `f2_admb_${suffix}`
+  const hrAUserId = `f2_hra_${suffix}`
+  const mgrAUserId = `f2_mgra_${suffix}`
+  const empAUserId = `f2_empa_${suffix}`
+  const empBUserId = `f2_empb_${suffix}`
+
+  const mgrAEmpId = `f2_em_mgr_${suffix}`
+  const empAEmpId = `f2_em_a_${suffix}`
+  const empBEmpId = `f2_em_b_${suffix}`
+
+  const SALARY_CANARY_A = '47251'
+  const SALARY_CANARY_B = '68352'
+
+  beforeAll(async () => {
+    const rows = (await db.$queryRawUnsafe(
+      'SELECT current_database() AS db, current_user AS usr'
+    )) as Array<{ db: string; usr: string }>
+    expect(rows[0].db).toBe('unihr_test')
+    expect(rows[0].usr).toBe('unihr_tester')
+
+    await db.company.createMany({
+      data: [
+        { id: compAId, name: `F2 Co A ${suffix}`, code: `F2A_${suffix}`, timezone: 'Asia/Kolkata', weeklyOffDays: [0] },
+        { id: compBId, name: `F2 Co B ${suffix}`, code: `F2B_${suffix}`, timezone: 'Asia/Kolkata', weeklyOffDays: [0] },
+      ],
+    })
+
+    await db.user.createMany({
+      data: [
+        { id: saUserId, email: `f2_sa_${suffix}@unihr.test`, name: 'F2 SA', role: 'SUPER_ADMIN', passwordHash: 'x', isActive: true },
+        { id: adminAUserId, email: `f2_adma_${suffix}@unihr.test`, name: 'F2 Admin A', role: 'COMPANY_ADMIN', passwordHash: 'x', isActive: true },
+        { id: adminBUserId, email: `f2_admb_${suffix}@unihr.test`, name: 'F2 Admin B', role: 'COMPANY_ADMIN', passwordHash: 'x', isActive: true },
+        { id: hrAUserId, email: `f2_hra_${suffix}@unihr.test`, name: 'F2 HR A', role: 'HR', passwordHash: 'x', isActive: true },
+        { id: mgrAUserId, email: `f2_mgra_${suffix}@unihr.test`, name: 'F2 Mgr A', role: 'MANAGER', passwordHash: 'x', isActive: true },
+        { id: empAUserId, email: `f2_empa_${suffix}@unihr.test`, name: 'F2 Emp A', role: 'EMPLOYEE', passwordHash: 'x', isActive: true },
+        { id: empBUserId, email: `f2_empb_${suffix}@unihr.test`, name: 'F2 Emp B', role: 'EMPLOYEE', passwordHash: 'x', isActive: true },
+      ],
+    })
+
+    await db.userCompanyScope.createMany({
+      data: [
+        { userId: adminAUserId, companyId: compAId },
+        { userId: adminBUserId, companyId: compBId },
+        { userId: hrAUserId, companyId: compAId },
+      ],
+    })
+
+    await db.employee.create({
+      data: {
+        id: mgrAEmpId,
+        userId: mgrAUserId,
+        employeeCode: `F2M_${suffix}`,
+        designation: 'Manager',
+        status: 'ACTIVE',
+        joinedAt: new Date('2025-01-01T00:00:00.000Z'),
+        baseSalary: new Prisma.Decimal('81111.00'),
+        assignments: { create: { companyId: compAId, isPrimary: true } },
+      },
+    })
+
+    await db.employee.create({
+      data: {
+        id: empAEmpId,
+        userId: empAUserId,
+        employeeCode: `F2EA_${suffix}`,
+        designation: 'Engineer A',
+        status: 'ACTIVE',
+        managerId: mgrAEmpId,
+        joinedAt: new Date('2025-01-01T00:00:00.000Z'),
+        baseSalary: new Prisma.Decimal(`${SALARY_CANARY_A}.00`),
+        assignments: { create: { companyId: compAId, isPrimary: true } },
+      },
+    })
+
+    await db.employee.create({
+      data: {
+        id: empBEmpId,
+        userId: empBUserId,
+        employeeCode: `F2EB_${suffix}`,
+        designation: 'Engineer B',
+        status: 'ACTIVE',
+        joinedAt: new Date('2025-01-01T00:00:00.000Z'),
+        baseSalary: new Prisma.Decimal(`${SALARY_CANARY_B}.00`),
+        assignments: { create: { companyId: compBId, isPrimary: true } },
+      },
+    })
+
+    await db.attendance.create({
+      data: {
+        employeeId: empAEmpId,
+        companyId: compAId,
+        date: new Date('2026-09-10T00:00:00.000Z'),
+        status: 'PRESENT',
+        source: 'MANUAL',
+      },
+    })
+
+    await db.payroll.create({
+      data: {
+        employeeId: empAEmpId,
+        month: 8,
+        year: 2026,
+        basic: new Prisma.Decimal('28000.00'),
+        allowances: new Prisma.Decimal('4000.00'),
+        deductions: new Prisma.Decimal('0.00'),
+        netPay: new Prisma.Decimal('32000.00'),
+        status: 'PAID',
+        paidAt: new Date('2026-09-01T10:00:00.000Z'),
+      },
+    })
+
+    await db.auditLog.create({
+      data: {
+        userId: saUserId,
+        action: 'PAYROLL_MANUAL_EDIT',
+        entity: 'Payroll',
+        entityId: empAEmpId,
+        meta: JSON.stringify({ baseSalary: SALARY_CANARY_A, basic: '28000.00' }),
+      },
+    })
+  })
+
+  afterAll(async () => {
+    await db.auditLog.deleteMany({ where: { userId: { in: [saUserId, hrAUserId, adminAUserId] } } })
+    await db.attendance.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
+    await db.payroll.deleteMany({ where: { employeeId: { in: [empAEmpId, empBEmpId, mgrAEmpId] } } })
+    await db.employeeCompanyAssignment.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
+    await db.userCompanyScope.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
+    await db.employee.deleteMany({ where: { id: { in: [empAEmpId, empBEmpId, mgrAEmpId] } } })
+    await db.company.deleteMany({ where: { id: { in: [compAId, compBId] } } })
+    await db.user.deleteMany({ where: { id: { in: [saUserId, adminAUserId, adminBUserId, hrAUserId, mgrAUserId, empAUserId, empBUserId] } } })
+    await db.$disconnect()
+  })
+
+  function assertNoSalaryLeak(payload: unknown, canaryValue: string) {
+    const serialized = JSON.stringify(payload)
+    expect(serialized).not.toContain('baseSalary')
+    expect(serialized).not.toContain('salaryStructures')
+    expect(serialized).not.toContain('salaryRevisions')
+    expect(serialized).not.toContain('previousBase')
+    expect(serialized).not.toContain('newBase')
+    expect(serialized).not.toContain(canaryValue)
+  }
+
+  it('1. GET /api/employees omits baseSalary for HR and cross-company COMPANY_ADMIN, while allowing in-scope COMPANY_ADMIN and SUPER_ADMIN', async () => {
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const hrRes = await employeesGET(new Request('http://localhost:3001/api/employees'))
+    expect(hrRes.status).toBe(200)
+    const hrJson = await hrRes.json()
+    expect(hrJson.data.length).toBeGreaterThan(0)
+    assertNoSalaryLeak(hrJson, SALARY_CANARY_A)
+
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
+    const admARes = await employeesGET(new Request('http://localhost:3001/api/employees'))
+    expect(admARes.status).toBe(200)
+    const admAJson = await admARes.json()
+    const empARow = admAJson.data.find((e: { id: string }) => e.id === empAEmpId)
+    expect(empARow?.baseSalary).toBe(Number(SALARY_CANARY_A))
+    expect(JSON.stringify(admAJson)).not.toContain(SALARY_CANARY_B)
+
+    currentAuthUser = { id: saUserId, role: 'SUPER_ADMIN', employeeId: null }
+    const saRes = await employeesGET(new Request(`http://localhost:3001/api/employees?q=F2EA_${suffix}`))
+    expect(saRes.status).toBe(200)
+    const saJson = await saRes.json()
+    expect(saJson.data[0].baseSalary).toBe(Number(SALARY_CANARY_A))
+  })
+
+  it('2. /employees RSC never embeds baseSalary for HR, while scoped COMPANY_ADMIN sees only own company salary', async () => {
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const hrTree = await EmployeesPage({ searchParams: Promise.resolve({}) })
+    expect(JSON.stringify(hrTree)).not.toContain(SALARY_CANARY_A)
+    expect(JSON.stringify(hrTree)).not.toContain('baseSalary')
+
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
+    const admATree = await EmployeesPage({ searchParams: Promise.resolve({}) })
+    expect(JSON.stringify(admATree)).toContain('47,251')
+    expect(JSON.stringify(admATree)).not.toContain(SALARY_CANARY_B)
+  })
+
+  it('3. GET /api/attendance never leaks employee.baseSalary to HR, MANAGER, or EMPLOYEE', async () => {
+    for (const actor of [
+      { id: hrAUserId, role: 'HR', employeeId: null },
+      { id: empAUserId, role: 'EMPLOYEE', employeeId: empAEmpId },
+      { id: mgrAUserId, role: 'MANAGER', employeeId: mgrAEmpId },
+    ]) {
+      currentAuthUser = actor
+      const res = await attendanceGET(new Request(`http://localhost:3001/api/attendance?employeeId=${empAEmpId}`))
+      expect(res.status).toBe(200)
+      const json = await res.json()
+      assertNoSalaryLeak(json, SALARY_CANARY_A)
+    }
+  })
+
+  it('4. GET /api/payroll never leaks employee.baseSalary in legacy fallback to EMPLOYEE, HR, or MANAGER', async () => {
+    currentAuthUser = { id: empAUserId, role: 'EMPLOYEE', employeeId: empAEmpId }
+    const empRes = await payrollGET(new Request('http://localhost:3001/api/payroll'))
+    expect(empRes.status).toBe(200)
+    const empJson = await empRes.json()
+    expect(empJson.data.length).toBeGreaterThan(0)
+    assertNoSalaryLeak(empJson, SALARY_CANARY_A)
+
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const hrRes = await payrollGET(new Request('http://localhost:3001/api/payroll'))
+    expect(hrRes.status).toBe(200)
+    assertNoSalaryLeak(await hrRes.json(), SALARY_CANARY_A)
+
+    currentAuthUser = { id: mgrAUserId, role: 'MANAGER', employeeId: mgrAEmpId }
+    const mgrRes = await payrollGET(new Request('http://localhost:3001/api/payroll'))
+    expect(mgrRes.status).toBe(200)
+    assertNoSalaryLeak(await mgrRes.json(), SALARY_CANARY_A)
+  })
+
+  it('5. GET /api/audit, /api/leaves, /api/kpis, and /api/reviews never leak employee.baseSalary to HR or MANAGER', async () => {
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    for (const fn of [
+      () => auditGET(new Request('http://localhost:3001/api/audit')),
+      () => leavesGET(new Request('http://localhost:3001/api/leaves?scope=all')),
+      () => kpisGET(new Request('http://localhost:3001/api/kpis')),
+      () => reviewsGET(new Request('http://localhost:3001/api/reviews')),
+    ]) {
+      const res = await fn()
+      expect(res.status).toBe(200)
+      assertNoSalaryLeak(await res.json(), SALARY_CANARY_A)
+    }
+  })
+
+  it('6. HR PATCH /api/employees without baseSalary succeeds (200) and preserves DB baseSalary; sending baseSalary is rejected with 403', async () => {
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const forbiddenRes = await employeesPATCH(
+      new Request(`http://localhost:3001/api/employees?id=${empAEmpId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseSalary: 99999 }),
+      })
+    )
+    expect(forbiddenRes.status).toBe(403)
+
+    const okRes = await employeesPATCH(
+      new Request(`http://localhost:3001/api/employees?id=${empAEmpId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ designation: 'Senior Engineer A' }),
+      })
+    )
+    expect(okRes.status).toBe(200)
+
+    const empInDb = await db.employee.findUnique({ where: { id: empAEmpId } })
+    expect(empInDb?.baseSalary.toFixed(2)).toBe(`${SALARY_CANARY_A}.00`)
+  })
+})

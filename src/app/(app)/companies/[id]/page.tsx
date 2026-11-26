@@ -53,7 +53,11 @@ export default async function CompanyDrillDownPage({
       assignments: {
         include: {
           employee: {
-            include: {
+            select: {
+              id: true,
+              employeeCode: true,
+              designation: true,
+              status: true,
               user: {
                 select: {
                   id: true,

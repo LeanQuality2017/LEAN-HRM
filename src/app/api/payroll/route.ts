@@ -208,7 +208,9 @@ export async function GET(req: Request) {
         take: pageSize,
         include: {
           employee: {
-            include: {
+            select: {
+              id: true,
+              employeeCode: true,
               user: { select: { name: true, email: true } },
               assignments: { include: { company: { select: { name: true, code: true } } } },
             },

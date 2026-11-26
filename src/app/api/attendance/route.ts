@@ -226,7 +226,15 @@ export async function GET(req: Request) {
         skip,
         take: pageSize,
         include: {
-          employee: { include: { user: { select: { name: true } } } },
+          employee: {
+            select: {
+              id: true,
+              employeeCode: true,
+              designation: true,
+              status: true,
+              user: { select: { name: true } },
+            },
+          },
           company: { select: { name: true, code: true } },
         },
       }),

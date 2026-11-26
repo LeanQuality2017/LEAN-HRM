@@ -5,6 +5,7 @@ import { HR_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { hashPassword } from '@/lib/password'
 import { logAudit } from '@/lib/audit'
 import { validateBody, employeeCreateSchema, employeeUpdateSchema } from '@/lib/validation'
+import { canReadEmployeeSalary, stripSalaryFields } from '@/lib/payroll/salary-visibility'
 
 // GET /api/employees - list scoped employees (?companyId=)
 export async function GET(req: Request) {
@@ -44,13 +45,15 @@ export async function GET(req: Request) {
       },
     })
 
-    const canSeeSalaries = auth.role === ROLES.SUPER_ADMIN || auth.role === ROLES.COMPANY_ADMIN
     const sanitized = data.map((emp) => {
-      if (canSeeSalaries) {
+      const empCompanyIds = emp.assignments
+        .map((a) => ('companyId' in a && typeof a.companyId === 'string' ? a.companyId : a.company?.id))
+        .filter((cid): cid is string => Boolean(cid))
+
+      if (canReadEmployeeSalary(auth.role, administeredIds, empCompanyIds)) {
         return { ...emp, baseSalary: Number(emp.baseSalary) }
       }
-      const { baseSalary: _sal, ...rest } = emp
-      return rest
+      return stripSalaryFields(emp as unknown as Record<string, unknown>)
     })
 
     return Response.json({ ok: true, data: sanitized })
