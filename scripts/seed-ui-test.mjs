@@ -16,13 +16,14 @@ try {
   process.exit(1)
 }
 
+const ALLOWED_TEST_DBS = new Set(['unihr_test', 'unihr_ui'])
 const isLocalHost = parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '127.0.0.1'
 const isTestPort = parsedUrl.port === '5433'
-const isTestDbName = parsedUrl.pathname.replace(/^\//, '') === 'unihr_test'
+const isTestDbName = ALLOWED_TEST_DBS.has(parsedUrl.pathname.replace(/^\//, ''))
 
 if (!isLocalHost || !isTestPort || !isTestDbName) {
   console.error(
-    `FATAL: Refusing to seed non-test target (${parsedUrl.hostname}:${parsedUrl.port}${parsedUrl.pathname}). Must be localhost:5433/unihr_test.`
+    `FATAL: Refusing to seed non-test target (${parsedUrl.hostname}:${parsedUrl.port}${parsedUrl.pathname}). Must be localhost:5433/{unihr_test|unihr_ui}.`
   )
   process.exit(1)
 }
@@ -34,8 +35,8 @@ function hashPassword(password) {
   return `${salt}:${hash}`
 }
 
-// Generate one throwaway 12-char password at seed time
-const rawPassword = `Ui${randomBytes(4).toString('hex')}!9`
+// Allow explicit UI_TEST_PASSWORD override or generate one throwaway 12-char password at seed time
+const rawPassword = process.env.UI_TEST_PASSWORD?.trim() || `Ui${randomBytes(4).toString('hex')}!9`
 const passwordHash = hashPassword(rawPassword)
 
 const prisma = new PrismaClient()
@@ -43,15 +44,28 @@ const prisma = new PrismaClient()
 async function main() {
   // Guard 2: Verify live PostgreSQL target
   const rows = await prisma.$queryRawUnsafe('SELECT current_database() AS db')
-  if (rows[0]?.db !== 'unihr_test') {
-    throw new Error(`FATAL: Connected DB is ${rows[0]?.db}, expected unihr_test`)
+  if (!ALLOWED_TEST_DBS.has(rows[0]?.db)) {
+    throw new Error(`FATAL: Connected DB is ${rows[0]?.db}, expected unihr_test or unihr_ui`)
   }
 
-  // Clean existing UI test data safely in unihr_test
+  // Clean existing UI test data safely in target test DB
   await prisma.auditLog.deleteMany()
+  await prisma.notification.deleteMany()
+  await prisma.assessmentResult.deleteMany()
+  await prisma.assessment.deleteMany()
+  await prisma.placement.deleteMany()
+  await prisma.feePayment.deleteMany()
+  await prisma.studentEnrollment.deleteMany()
+  await prisma.batch.deleteMany()
+  await prisma.course.deleteMany()
+  await prisma.student.deleteMany()
   await prisma.payrollAdjustment.deleteMany()
   await prisma.latePunchQueue.deleteMany()
+  await prisma.attendanceRegularisation.deleteMany()
   await prisma.attendance.deleteMany()
+  await prisma.holiday.deleteMany()
+  await prisma.employeeShiftAssignment.deleteMany()
+  await prisma.calendarOverride.deleteMany()
   await prisma.payrollLine.deleteMany()
   await prisma.payrollRun.deleteMany()
   await prisma.payroll.deleteMany()
@@ -229,7 +243,16 @@ async function main() {
     role: 'HR',
     empCode: 'UI-HR-001',
     companyId: lqs.id,
-    scopeCompanies: allCompanies,
+    scopeCompanies: [lqs.id, lkei.id],
+  })
+
+  const hrYbw = await createStaff({
+    email: 'hrybw@uitest.unihr.local',
+    name: 'UI Institute HR',
+    role: 'HR',
+    empCode: 'UI-HR-YBW-001',
+    companyId: ybw.id,
+    scopeCompanies: [ybw.id],
   })
 
   const emp1 = await createStaff({
@@ -260,8 +283,8 @@ async function main() {
   }
   await prisma.attendance.createMany({ data: attRows })
 
-  // Locked-month (September 2026 PROCESSED run) + one PENDING LatePunchQueue row
-  await prisma.payrollRun.create({
+  // Locked-month (September 2026 PROCESSED runs + lines for U8) + one PENDING LatePunchQueue row
+  const septRunLqs = await prisma.payrollRun.create({
     data: {
       companyId: lqs.id,
       month: 9,
@@ -271,6 +294,63 @@ async function main() {
       totalDeductions: new Prisma.Decimal('0.00'),
       totalStatutory: new Prisma.Decimal('0.00'),
       totalNet: new Prisma.Decimal('40000.00'),
+      processedAt: new Date('2026-10-01T10:00:00.000Z'),
+    },
+  })
+
+  await prisma.payrollLine.create({
+    data: {
+      runId: septRunLqs.id,
+      employeeId: emp1.employee.id,
+      gross: new Prisma.Decimal('40000.00'),
+      deductions: new Prisma.Decimal('0.00'),
+      statutory: new Prisma.Decimal('0.00'),
+      tds: new Prisma.Decimal('0.00'),
+      net: new Prisma.Decimal('40000.00'),
+      daysPaid: new Prisma.Decimal('30.00'),
+      lopDays: new Prisma.Decimal('0.00'),
+      componentBreakdown: JSON.stringify({
+        earnings: [
+          { name: 'BASIC', amount: '24000.00' },
+          { name: 'HRA', amount: '16000.00' },
+        ],
+        deductions: [],
+      }),
+    },
+  })
+
+  const septRunLkei = await prisma.payrollRun.create({
+    data: {
+      companyId: lkei.id,
+      month: 9,
+      year: 2026,
+      status: 'PROCESSED',
+      totalGross: new Prisma.Decimal('40000.00'),
+      totalDeductions: new Prisma.Decimal('0.00'),
+      totalStatutory: new Prisma.Decimal('0.00'),
+      totalNet: new Prisma.Decimal('40000.00'),
+      processedAt: new Date('2026-10-01T10:00:00.000Z'),
+    },
+  })
+
+  await prisma.payrollLine.create({
+    data: {
+      runId: septRunLkei.id,
+      employeeId: emp2.employee.id,
+      gross: new Prisma.Decimal('40000.00'),
+      deductions: new Prisma.Decimal('0.00'),
+      statutory: new Prisma.Decimal('0.00'),
+      tds: new Prisma.Decimal('0.00'),
+      net: new Prisma.Decimal('40000.00'),
+      daysPaid: new Prisma.Decimal('30.00'),
+      lopDays: new Prisma.Decimal('0.00'),
+      componentBreakdown: JSON.stringify({
+        earnings: [
+          { name: 'BASIC', amount: '24000.00' },
+          { name: 'HRA', amount: '16000.00' },
+        ],
+        deductions: [],
+      }),
     },
   })
 
@@ -287,12 +367,68 @@ async function main() {
     },
   })
 
+  // Institute data for YBW (Step 1.4 & U7)
+  const instCourse = await prisma.course.create({
+    data: {
+      companyId: ybw.id,
+      name: 'Full Stack UI Test Bootcamp',
+      code: 'UI-FSB-101',
+      durationWeeks: 12,
+      fee: new Prisma.Decimal('25000.00'),
+    },
+  })
+
+  const instBatch = await prisma.batch.create({
+    data: {
+      companyId: ybw.id,
+      courseId: instCourse.id,
+      name: 'UI-Batch-2026-A',
+      startDate: new Date('2026-08-01T00:00:00.000Z'),
+      capacity: 30,
+      status: 'ONGOING',
+    },
+  })
+
+  const instStudent = await prisma.student.create({
+    data: {
+      companyId: ybw.id,
+      code: 'UI-STU-001',
+      name: 'UI Institute Student',
+      email: 'student1@uitest.unihr.local',
+      qualification: 'B.Tech',
+      status: 'ENROLLED',
+    },
+  })
+
+  await prisma.studentEnrollment.create({
+    data: {
+      companyId: ybw.id,
+      studentId: instStudent.id,
+      batchId: instBatch.id,
+      status: 'ACTIVE',
+    },
+  })
+
+  await prisma.feePayment.create({
+    data: {
+      companyId: ybw.id,
+      studentId: instStudent.id,
+      amount: new Prisma.Decimal('15000.00'),
+      method: 'UPI',
+      invoiceNo: 'INV-UI-2026-0001',
+      note: 'Initial UI test fee installment',
+      paidAt: new Date('2026-08-05T10:00:00.000Z'),
+      receivedById: hrYbw.user.id,
+    },
+  })
+
   console.log('| Role | Login Email | Password |')
   console.log('| --- | --- | --- |')
   console.log(`| SUPER_ADMIN | ${superAdmin.user.email} | ${rawPassword} |`)
   console.log(`| COMPANY_ADMIN | ${companyAdmin.user.email} | ${rawPassword} |`)
   console.log(`| MANAGER | ${manager.user.email} | ${rawPassword} |`)
   console.log(`| HR | ${hr.user.email} | ${rawPassword} |`)
+  console.log(`| HR (INSTITUTE) | ${hrYbw.user.email} | ${rawPassword} |`)
   console.log(`| EMPLOYEE | ${emp1.user.email} | ${rawPassword} |`)
   console.log(`| EMPLOYEE | ${emp2.user.email} | ${rawPassword} |`)
 }
