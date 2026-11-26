@@ -212,13 +212,16 @@ async function main() {
     return { user, employee }
   }
 
-  const superAdmin = await createStaff({
-    email: 'superadmin@uitest.unihr.local',
-    name: 'UI Super Admin',
-    role: 'SUPER_ADMIN',
-    empCode: 'UI-SA-001',
-    companyId: lqs.id,
+  const superAdminUser = await prisma.user.create({
+    data: {
+      email: 'superadmin@uitest.unihr.local',
+      name: 'UI Super Admin',
+      role: 'SUPER_ADMIN',
+      passwordHash,
+      isActive: true,
+    },
   })
+  const superAdmin = { user: superAdminUser }
 
   const companyAdmin = await createStaff({
     email: 'admin@uitest.unihr.local',
@@ -273,15 +276,59 @@ async function main() {
     managerId: manager.employee.id,
   })
 
-  // Past-month attendance set (October 2026: days 1..28 present/weekoff; days 29..30 omitted so exceptions appear)
+  // Past-month attendance set (October 2026):
+  // All LQS/LKEI staff present for all 31 days EXCEPT emp1 on 29-30 Oct 2026 so ONLY 2 exceptions appear.
   const attRows = []
-  for (let d = 1; d <= 28; d++) {
+  const lqsFullStaff = [companyAdmin.employee.id, manager.employee.id, hr.employee.id]
+  for (let d = 1; d <= 31; d++) {
     const dt = new Date(Date.UTC(2026, 9, d, 0, 0, 0, 0))
     const status = dt.getUTCDay() === 0 ? 'WEEKOFF' : 'PRESENT'
-    attRows.push({ employeeId: emp1.employee.id, companyId: lqs.id, date: dt, status, isLop: false, source: 'MANUAL' })
+    for (const eid of lqsFullStaff) {
+      attRows.push({ employeeId: eid, companyId: lqs.id, date: dt, status, isLop: false, source: 'MANUAL' })
+    }
+    if (d !== 29 && d !== 30) {
+      attRows.push({ employeeId: emp1.employee.id, companyId: lqs.id, date: dt, status, isLop: false, source: 'MANUAL' })
+    }
     attRows.push({ employeeId: emp2.employee.id, companyId: lkei.id, date: dt, status, isLop: false, source: 'MANUAL' })
   }
   await prisma.attendance.createMany({ data: attRows })
+
+  // Prior PAID run (August 2026, LQS) with PayrollLine for emp1 so PAID payslip visibility & dashboard check work immediately
+  const augRunLqs = await prisma.payrollRun.create({
+    data: {
+      companyId: lqs.id,
+      month: 8,
+      year: 2026,
+      status: 'PAID',
+      totalGross: new Prisma.Decimal('40000.00'),
+      totalDeductions: new Prisma.Decimal('0.00'),
+      totalStatutory: new Prisma.Decimal('0.00'),
+      totalNet: new Prisma.Decimal('40000.00'),
+      processedAt: new Date('2026-09-01T09:00:00.000Z'),
+      paidAt: new Date('2026-09-01T10:00:00.000Z'),
+    },
+  })
+
+  await prisma.payrollLine.create({
+    data: {
+      runId: augRunLqs.id,
+      employeeId: emp1.employee.id,
+      gross: new Prisma.Decimal('40000.00'),
+      deductions: new Prisma.Decimal('0.00'),
+      statutory: new Prisma.Decimal('0.00'),
+      tds: new Prisma.Decimal('0.00'),
+      net: new Prisma.Decimal('40000.00'),
+      daysPaid: new Prisma.Decimal('31.00'),
+      lopDays: new Prisma.Decimal('0.00'),
+      componentBreakdown: JSON.stringify({
+        earnings: [
+          { name: 'BASIC', amount: '24000.00' },
+          { name: 'HRA', amount: '16000.00' },
+        ],
+        deductions: [],
+      }),
+    },
+  })
 
   // Locked-month (September 2026 PROCESSED runs + lines for U8) + one PENDING LatePunchQueue row
   const septRunLqs = await prisma.payrollRun.create({
