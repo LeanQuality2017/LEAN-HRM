@@ -90,13 +90,13 @@ export async function GET(req: Request) {
     const whereLine: Prisma.PayrollLineWhereInput = {}
 
     if (!isPayrollAdmin) {
-      // Employees, HR, and Managers see only their own lines (and only PROCESSED/PAID)
+      // Non-admin employees, HR, and Managers see ONLY their own PAID payslips
       if (!auth.employeeId) {
         return Response.json({ ok: true, data: [], page, pageSize, total: 0 })
       }
       whereLine.employeeId = auth.employeeId
       whereLine.run = {
-        status: { in: [PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] },
+        status: PAYROLL_STATUS.PAID,
       }
     } else {
       if (companyId) {
@@ -187,7 +187,7 @@ export async function GET(req: Request) {
     if (!isPayrollAdmin) {
       if (!auth.employeeId) return Response.json({ ok: true, data: [], page, pageSize, total: 0 })
       whereLegacy.employeeId = auth.employeeId
-      whereLegacy.status = { in: [PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] }
+      whereLegacy.status = PAYROLL_STATUS.PAID
     } else {
       if (companyId) {
         whereLegacy.employee = { assignments: { some: { companyId } } }
@@ -364,7 +364,7 @@ export async function POST(req: Request) {
     }
 
     // Execute Payroll Run Orchestration in ONE atomic transaction
-    const { run, linesCreated, recipients, skipped } = await db.$transaction(async (tx) => {
+    const { run, linesCreated, skipped } = await db.$transaction(async (tx) => {
       // 1. Verify CompanyPayRule
       const payRule = await tx.companyPayRule.findUnique({
         where: { companyId: targetCompanyId },
@@ -396,7 +396,6 @@ export async function POST(req: Request) {
       let totalStatutory = new Prisma.Decimal('0.00')
       let totalNet = new Prisma.Decimal('0.00')
 
-      const createdRecipients: Array<{ email: string; name: string; netPay: string }> = []
       const skippedEmployees: Array<{
         employeeId: string
         employeeCode: string
@@ -699,24 +698,6 @@ export async function POST(req: Request) {
         totalDeductions = totalDeductions.add(finalDeductions)
         totalStatutory = totalStatutory.add(draft.statutory)
         totalNet = totalNet.add(finalNet)
-
-        // Internal notification
-        await tx.notification.create({
-          data: {
-            userId: emp.userId,
-            title: 'Payslip generated',
-            message: `Payslip for ${month}/${year} is available.`,
-            link: '/payroll',
-          },
-        })
-
-        if (emp.user?.email) {
-          createdRecipients.push({
-            email: emp.user.email,
-            name: emp.user.name || 'Employee',
-            netPay: serializeMoney(draft.net),
-          })
-        }
       }
 
       if (negativeNetErrors.length > 0) {
@@ -751,21 +732,9 @@ export async function POST(req: Request) {
       return {
         run: updatedRun,
         linesCreated: createdLinesCount,
-        recipients: createdRecipients,
         skipped: skippedEmployees,
       }
     })
-
-    // Transactional email notification outside DB transaction (no-op unless EMAIL_ENABLED=true)
-    for (const recipient of recipients) {
-      sendPayslipReadyEmail(recipient.email, {
-        name: recipient.name,
-        month,
-        year,
-        netPay: recipient.netPay,
-        viewUrl: '/payroll',
-      }).catch((err) => console.error('[EMAIL:PAYSLIP_ERROR]', err))
-    }
 
     return Response.json({
       ok: true,
@@ -1332,18 +1301,18 @@ export async function PATCH(req: Request) {
             where: { id: { in: employeeIds } },
             select: { id: true, userId: true, user: { select: { email: true, name: true } } },
           })
-          for (const emp of employees) {
-            await tx.notification.create({
-              data: {
-                userId: emp.userId,
-                title: 'Salary paid',
-                message: `Salary for ${existingRun.month}/${existingRun.year} has been paid.`,
-                link: '/payroll',
-              },
-            })
-          }
           for (const line of existingRun.lines) {
             const emp = employees.find((e) => e.id === line.employeeId)
+            if (emp?.userId) {
+              await tx.notification.create({
+                data: {
+                  userId: emp.userId,
+                  title: 'Payslip available',
+                  message: `Salary paid and payslip for ${existingRun.month}/${existingRun.year} is available.`,
+                  link: `/payroll/${line.id}/slip`,
+                },
+              })
+            }
             if (emp?.user?.email) {
               paidRecipientsList.push({
                 email: emp.user.email,

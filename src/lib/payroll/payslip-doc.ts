@@ -1,4 +1,6 @@
 import { db } from '@/lib/db'
+import { Prisma } from '@prisma/client'
+import { parseEarningsBreakdown, serializeMoney } from './money'
 import {
   Document,
   Paragraph,
@@ -319,14 +321,19 @@ export async function loadPayslipRecord(id: string) {
   })
 
   if (line) {
+    const parsed = parseEarningsBreakdown(line.componentBreakdown)
+    const totalDedDec = new Prisma.Decimal(line.deductions.toString()).add(
+      new Prisma.Decimal(line.statutory.toString())
+    )
+
     return {
       id: line.id,
       employeeId: line.employeeId,
       month: line.run.month,
       year: line.run.year,
-      basic: line.gross,
-      allowances: 0,
-      deductions: line.deductions,
+      basic: parsed.basic,
+      allowances: parsed.allowances,
+      deductions: serializeMoney(totalDedDec),
       netPay: line.net,
       gross: line.gross,
       status: line.run.status,

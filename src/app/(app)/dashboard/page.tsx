@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
+import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips'
 import {
   Users, CalendarCheck, CalendarX, FileText, Wallet, Briefcase,
   GraduationCap, Megaphone, ClipboardList, IndianRupee, Handshake, ArrowRight,
@@ -276,7 +277,7 @@ export default async function DashboardPage() {
   const [myLeaves, myReports, latestPayslip, myKpis] = await Promise.all([
     employeeId ? db.leaveRequest.count({ where: { employeeId, status: 'PENDING' } }) : Promise.resolve(0),
     employeeId ? db.dailyWorkReport.count({ where: { employeeId, status: 'SUBMITTED' } }) : Promise.resolve(0),
-    employeeId && payrollAllowed ? db.payroll.findFirst({ where: { employeeId }, orderBy: [{ year: 'desc' }, { month: 'desc' }] }) : null,
+    employeeId && payrollAllowed ? getLatestPaidPayslipForEmployee(employeeId) : Promise.resolve(null),
     employeeId ? db.kPI.findMany({ where: { employeeId }, take: 4 }) : Promise.resolve([]),
   ])
   const recentReports = employeeId ? await db.dailyWorkReport.findMany({ where: { employeeId }, orderBy: { date: 'desc' }, take: 3, include: { comments: { include: { user: { select: { name: true } } } } } }) : []
@@ -288,7 +289,7 @@ export default async function DashboardPage() {
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         <StatCard title="Pending Leaves" value={myLeaves} icon={CalendarX} tone={myLeaves ? 'warn' : 'default'} />
         <StatCard title="Reports Awaiting Review" value={myReports} icon={FileText} tone={myReports ? 'warn' : 'default'} />
-        {payrollAllowed && <StatCard title="Last Payslip" value={latestPayslip ? fmtMoney(Number(latestPayslip.netPay)) : '—'} sub={latestPayslip ? `${latestPayslip.month}/${latestPayslip.year} · ${latestPayslip.status}` : undefined} icon={Wallet} />}
+        {payrollAllowed && <StatCard title="Last Payslip" value={latestPayslip ? fmtMoney(latestPayslip.netPay) : '—'} sub={latestPayslip ? `${latestPayslip.month}/${latestPayslip.year} · ${latestPayslip.status}` : undefined} icon={Wallet} />}
         <StatCard title="My KPIs" value={myKpis.length} icon={ClipboardList} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

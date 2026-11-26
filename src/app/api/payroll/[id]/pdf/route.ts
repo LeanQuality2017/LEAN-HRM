@@ -50,9 +50,9 @@ export async function GET(
       throw new ApiError(403, 'Forbidden: not authorized to view this payslip')
     }
 
-    // For non-Admin users (including HR/Manager viewing their own payslip), only PROCESSED or PAID payslips are visible (return 404 for DRAFT)
+    // For non-Admin users (including HR/Manager viewing their own payslip), only PAID payslips are visible (return 404 otherwise)
     if (!isSuperAdmin && !isCompanyAdmin) {
-      if (record.status !== PAYROLL_STATUS.PROCESSED && record.status !== PAYROLL_STATUS.PAID) {
+      if (record.status !== PAYROLL_STATUS.PAID) {
         throw new ApiError(404, 'Payslip not found')
       }
     }

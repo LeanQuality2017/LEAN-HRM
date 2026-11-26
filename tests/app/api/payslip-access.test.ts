@@ -70,15 +70,15 @@ describe('FIX 1.3: Payslip Access Control & Visibility', () => {
     vi.clearAllMocks()
   })
 
-  it('a) allows a MANAGER who owns the payslip to download their own PDF (removes role !== MANAGER exclusion)', async () => {
+  it('a) allows a MANAGER who owns the PAID payslip to download their own PDF and hides PROCESSED payslips with 404', async () => {
     setAuthContext({
       userId: 'u_mgr_1',
       role: ROLES.MANAGER,
       employeeId: 'emp_mgr_1',
     })
 
-    const mockPayslip = {
-      id: 'pay_mgr_1',
+    const processedPayslip = {
+      id: 'pay_mgr_proc',
       employeeId: 'emp_mgr_1',
       month: 11,
       year: 2026,
@@ -97,7 +97,19 @@ describe('FIX 1.3: Payslip Access Control & Visibility', () => {
       },
     }
 
-    mockDb.payroll.findUnique.mockResolvedValue(mockPayslip)
+    mockDb.payroll.findUnique.mockResolvedValueOnce(processedPayslip)
+
+    const procReq = new Request('http://localhost:3000/api/payroll/pay_mgr_proc/pdf')
+    const procRes = await getPayslipPdf(procReq, { params: Promise.resolve({ id: 'pay_mgr_proc' }) })
+    expect(procRes.status).toBe(404)
+
+    const paidPayslip = {
+      ...processedPayslip,
+      id: 'pay_mgr_1',
+      status: PAYROLL_STATUS.PAID,
+    }
+
+    mockDb.payroll.findUnique.mockResolvedValueOnce(paidPayslip)
 
     const req = new Request('http://localhost:3000/api/payroll/pay_mgr_1/pdf')
     const res = await getPayslipPdf(req, { params: Promise.resolve({ id: 'pay_mgr_1' }) })
@@ -162,7 +174,7 @@ describe('FIX 1.3: Payslip Access Control & Visibility', () => {
       where: expect.objectContaining({
         employeeId: 'emp_1',
         run: expect.objectContaining({
-          status: { in: [PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] },
+          status: PAYROLL_STATUS.PAID,
         }),
       }),
     })
@@ -171,7 +183,7 @@ describe('FIX 1.3: Payslip Access Control & Visibility', () => {
     expect(mockDb.payroll.count).toHaveBeenCalledWith({
       where: expect.objectContaining({
         employeeId: 'emp_1',
-        status: { in: [PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] },
+        status: PAYROLL_STATUS.PAID,
       }),
     })
   })

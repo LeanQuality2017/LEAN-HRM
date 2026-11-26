@@ -7,7 +7,7 @@ import { isPayrollEnabled } from '@/lib/feature-gates'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { fmtDate, fmtMoney } from '@/lib/constants'
+import { fmtDate, fmtMoney, PAYROLL_STATUS } from '@/lib/constants'
 import { ArrowLeft, Download } from 'lucide-react'
 import { PrintButton } from './print-button'
 import { loadPayslipRecord } from '@/lib/payroll/payslip-doc'
@@ -71,15 +71,16 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
     redirect('/payroll')
   }
 
-  // For non-Admin users (including HR/Manager viewing their own payslip), only PROCESSED or PAID payslips are visible (return 404 for DRAFT)
+  // For non-Admin users (including HR/Manager viewing their own payslip), only PAID payslips are visible (404 otherwise)
   if (role !== 'SUPER_ADMIN' && role !== 'COMPANY_ADMIN') {
-    if (payslip.status !== 'PROCESSED' && payslip.status !== 'PAID') {
+    if (payslip.status !== PAYROLL_STATUS.PAID) {
       notFound()
     }
   }
 
-  const basic = Number(payslip.basic)
-  const allowances = Number(payslip.allowances)
+  const basic = payslip.basic != null ? Number(payslip.basic) : null
+  const allowances = payslip.allowances != null ? Number(payslip.allowances) : null
+  const grossEarnings = 'gross' in payslip ? Number(payslip.gross) : (basic ?? 0) + (allowances ?? 0)
   const deductions = Number(payslip.deductions)
   const netPay = Number(payslip.netPay)
   const daysPaid = 'daysPaid' in payslip ? Number(payslip.daysPaid ?? 30) : 30
@@ -195,23 +196,23 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
               <tbody className="divide-y">
                 <tr>
                   <td className="p-3 font-medium">Basic Salary</td>
-                  <td className="p-3 text-right font-medium">{fmtMoney(basic)}</td>
+                  <td className="p-3 text-right font-medium tabular-nums">{fmtMoney(basic)}</td>
                 </tr>
                 <tr>
                   <td className="p-3 text-emerald-700">Allowances</td>
-                  <td className="p-3 text-right text-emerald-700">+{fmtMoney(allowances)}</td>
+                  <td className="p-3 text-right text-emerald-700 tabular-nums">{allowances != null ? `+${fmtMoney(allowances)}` : '—'}</td>
                 </tr>
                 <tr className="bg-muted/10 font-medium">
                   <td className="p-3">Gross Earnings</td>
-                  <td className="p-3 text-right">{fmtMoney(basic + allowances)}</td>
+                  <td className="p-3 text-right tabular-nums">{fmtMoney(grossEarnings)}</td>
                 </tr>
                 <tr>
                   <td className="p-3 text-red-600">Deductions</td>
-                  <td className="p-3 text-right text-red-600">−{fmtMoney(deductions)}</td>
+                  <td className="p-3 text-right text-red-600 tabular-nums">−{fmtMoney(deductions)}</td>
                 </tr>
                 <tr className="bg-muted/40 font-bold text-base border-t-2">
                   <td className="p-3">Net Pay</td>
-                  <td className="p-3 text-right text-primary">{fmtMoney(netPay)}</td>
+                  <td className="p-3 text-right text-primary tabular-nums">{fmtMoney(netPay)}</td>
                 </tr>
               </tbody>
             </table>
