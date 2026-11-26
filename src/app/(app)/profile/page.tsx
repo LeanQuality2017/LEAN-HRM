@@ -13,14 +13,23 @@ export default async function ProfilePage() {
 
   const user = await db.user.findUnique({
     where: { id: session.user.id },
-    include: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: true,
+      createdAt: true,
       employee: {
-        include: {
-          assignments: { include: { company: { select: { name: true, code: true } } }, orderBy: { isPrimary: 'desc' } },
+        select: {
+          employeeCode: true,
+          designation: true,
+          joinedAt: true,
+          assignments: { select: { id: true, isPrimary: true, company: { select: { name: true, code: true } } }, orderBy: { isPrimary: 'desc' } },
           manager: { select: { user: { select: { name: true } } } },
         },
       },
-      student: { include: { enrollments: { include: { batch: { include: { course: true } } } } } },
+      student: { select: { code: true, status: true, enrollments: { select: { id: true, status: true, batch: { select: { name: true, course: { select: { name: true } } } } } } } },
     },
   })
 

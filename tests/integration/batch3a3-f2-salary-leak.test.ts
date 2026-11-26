@@ -21,7 +21,11 @@ import { GET as auditGET } from '@/app/api/audit/route'
 import { GET as leavesGET } from '@/app/api/leaves/route'
 import { GET as kpisGET } from '@/app/api/kpis/route'
 import { GET as reviewsGET } from '@/app/api/reviews/route'
+import { GET as notificationsGET } from '@/app/api/notifications/route'
 import EmployeesPage from '@/app/(app)/employees/page'
+import AuditPage from '@/app/(app)/audit/page'
+import ProfilePage from '@/app/(app)/profile/page'
+import CompanyDrillDownPage from '@/app/(app)/companies/[id]/page'
 
 describe('Batch 3A.3 F2: Salary Read Leak Prevention Integration Tests (unihr-test-db)', () => {
   const suffix = Date.now().toString().slice(-6)
@@ -153,7 +157,7 @@ describe('Batch 3A.3 F2: Salary Read Leak Prevention Integration Tests (unihr-te
   })
 
   afterAll(async () => {
-    await db.auditLog.deleteMany({ where: { userId: { in: [saUserId, hrAUserId, adminAUserId] } } })
+    await db.auditLog.deleteMany({ where: { userId: { in: [saUserId, hrAUserId, adminAUserId, adminBUserId] } } })
     await db.attendance.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
     await db.payroll.deleteMany({ where: { employeeId: { in: [empAEmpId, empBEmpId, mgrAEmpId] } } })
     await db.employeeCompanyAssignment.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
@@ -164,13 +168,29 @@ describe('Batch 3A.3 F2: Salary Read Leak Prevention Integration Tests (unihr-te
     await db.$disconnect()
   })
 
+  function safeStringify(val: unknown): string {
+    const seen = new WeakSet()
+    return JSON.stringify(val, (_k, v) => {
+      if (typeof v === 'function') return undefined
+      if (typeof v === 'object' && v !== null) {
+        if (seen.has(v)) return '[Circular]'
+        seen.add(v)
+      }
+      return v
+    })
+  }
+
   function assertNoSalaryLeak(payload: unknown, canaryValue: string) {
-    const serialized = JSON.stringify(payload)
+    const serialized = safeStringify(payload)
     expect(serialized).not.toContain('baseSalary')
     expect(serialized).not.toContain('salaryStructures')
     expect(serialized).not.toContain('salaryRevisions')
     expect(serialized).not.toContain('previousBase')
     expect(serialized).not.toContain('newBase')
+    expect(serialized).not.toContain('previousGross')
+    expect(serialized).not.toContain('newGross')
+    expect(serialized).not.toContain('grossSalary')
+    expect(serialized).not.toContain('ctc')
     expect(serialized).not.toContain(canaryValue)
   }
 
@@ -278,5 +298,115 @@ describe('Batch 3A.3 F2: Salary Read Leak Prevention Integration Tests (unihr-te
 
     const empInDb = await db.employee.findUnique({ where: { id: empAEmpId } })
     expect(empInDb?.baseSalary.toFixed(2)).toBe(`${SALARY_CANARY_A}.00`)
+  })
+
+  it('7. Audit log salary change details are hidden from HR/MANAGER/EMPLOYEE and visible to in-scope COMPANY_ADMIN & SUPER_ADMIN', async () => {
+    const SALARY_CANARY_REV = '58362'
+    const CTC_CANARY = '700344'
+
+    // Company Admin updates baseSalary -> must write salary change audit entry
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
+    const patchRes = await employeesPATCH(
+      new Request(`http://localhost:3001/api/employees?id=${empAEmpId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseSalary: Number(SALARY_CANARY_REV) }),
+      })
+    )
+    expect(patchRes.status).toBe(200)
+
+    // Also seed a non-PAYROLL_* employee/salary revision audit log entry with nested salary fields
+    await db.auditLog.create({
+      data: {
+        userId: adminAUserId,
+        action: 'SALARY_REVISION',
+        entity: 'Employee',
+        entityId: empAEmpId,
+        meta: JSON.stringify({
+          employeeId: empAEmpId,
+          previousBase: SALARY_CANARY_A,
+          newBase: SALARY_CANARY_REV,
+          grossSalary: SALARY_CANARY_REV,
+          ctc: CTC_CANARY,
+        }),
+      },
+    })
+
+    // HR: GET /api/audit & /audit RSC must contain NO salary keys and NO salary values
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const hrAuditRes = await auditGET(new Request('http://localhost:3001/api/audit'))
+    expect(hrAuditRes.status).toBe(200)
+    const hrAuditJson = await hrAuditRes.json()
+    assertNoSalaryLeak(hrAuditJson, SALARY_CANARY_A)
+    assertNoSalaryLeak(hrAuditJson, SALARY_CANARY_REV)
+    assertNoSalaryLeak(hrAuditJson, CTC_CANARY)
+
+    const hrAuditTree = await AuditPage()
+    assertNoSalaryLeak(hrAuditTree, SALARY_CANARY_A)
+    assertNoSalaryLeak(hrAuditTree, SALARY_CANARY_REV)
+    assertNoSalaryLeak(hrAuditTree, CTC_CANARY)
+
+    // MANAGER and EMPLOYEE(other id): GET /api/audit -> 403 and no salary keys/values
+    for (const actor of [
+      { id: mgrAUserId, role: 'MANAGER', employeeId: mgrAEmpId },
+      { id: empBUserId, role: 'EMPLOYEE', employeeId: empBEmpId },
+    ]) {
+      currentAuthUser = actor
+      const res = await auditGET(new Request('http://localhost:3001/api/audit'))
+      expect(res.status).toBe(403)
+      const json = await res.json()
+      assertNoSalaryLeak(json, SALARY_CANARY_A)
+      assertNoSalaryLeak(json, SALARY_CANARY_REV)
+    }
+
+    // In-scope COMPANY_ADMIN A and SUPER_ADMIN DO receive the salary audit details
+    for (const adminActor of [
+      { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null },
+      { id: saUserId, role: 'SUPER_ADMIN', employeeId: null },
+    ]) {
+      currentAuthUser = adminActor
+      const res = await auditGET(new Request('http://localhost:3001/api/audit'))
+      expect(res.status).toBe(200)
+      const str = JSON.stringify(await res.json())
+      expect(str).toContain(SALARY_CANARY_REV)
+    }
+
+    // Cross-company COMPANY_ADMIN B must NOT see Company A's salary audit details
+    currentAuthUser = { id: adminBUserId, role: 'COMPANY_ADMIN', employeeId: null }
+    const admBRes = await auditGET(new Request('http://localhost:3001/api/audit'))
+    expect(admBRes.status).toBe(200)
+    const admBJson = await admBRes.json()
+    assertNoSalaryLeak(admBJson, SALARY_CANARY_REV)
+  })
+
+  it('8. Remaining surfaces (/api/employees?q=, /api/notifications, /profile RSC, /companies/[id] RSC) never leak salary to HR/MANAGER/EMPLOYEE', async () => {
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const hrSearch = await employeesGET(new Request(`http://localhost:3001/api/employees?q=F2EA_${suffix}`))
+    expect(hrSearch.status).toBe(200)
+    assertNoSalaryLeak(await hrSearch.json(), SALARY_CANARY_A)
+
+    const hrNotif = await notificationsGET(new Request('http://localhost:3001/api/notifications'))
+    expect(hrNotif.status).toBe(200)
+    assertNoSalaryLeak(await hrNotif.json(), SALARY_CANARY_A)
+
+    currentAuthUser = { id: empAUserId, role: 'EMPLOYEE', employeeId: empAEmpId }
+    const profileTree = await ProfilePage()
+    assertNoSalaryLeak(profileTree, SALARY_CANARY_A)
+
+    for (const actor of [
+      { id: mgrAUserId, role: 'MANAGER', employeeId: mgrAEmpId },
+      { id: empBUserId, role: 'EMPLOYEE', employeeId: empBEmpId },
+    ]) {
+      currentAuthUser = actor
+      const empSearch = await employeesGET(new Request(`http://localhost:3001/api/employees?q=F2EA_${suffix}`))
+      expect(empSearch.status).toBe(200)
+      const empSearchJson = await empSearch.json()
+      expect(empSearchJson.data).toEqual([])
+      assertNoSalaryLeak(empSearchJson, SALARY_CANARY_A)
+    }
+
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const compTree = await CompanyDrillDownPage({ params: Promise.resolve({ id: compAId }) })
+    assertNoSalaryLeak(compTree, SALARY_CANARY_A)
   })
 })

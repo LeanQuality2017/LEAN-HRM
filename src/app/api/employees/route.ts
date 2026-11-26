@@ -6,6 +6,7 @@ import { hashPassword } from '@/lib/password'
 import { logAudit } from '@/lib/audit'
 import { validateBody, employeeCreateSchema, employeeUpdateSchema } from '@/lib/validation'
 import { canReadEmployeeSalary, stripSalaryFields } from '@/lib/payroll/salary-visibility'
+import { serializeMoney } from '@/lib/payroll/money'
 
 // GET /api/employees - list scoped employees (?companyId=)
 export async function GET(req: Request) {
@@ -222,9 +223,9 @@ export async function PATCH(req: Request) {
         'administeredCompanyIds',
         'managerId',
         'isActive',
-      ]
+      ] as const
       for (const field of forbiddenSelfFields) {
-        if ((body as any)[field] !== undefined) {
+        if (body[field] !== undefined) {
           throw new ApiError(403, `Forbidden: ${auth.role} cannot self-modify sensitive field '${field}'`)
         }
       }
@@ -244,7 +245,7 @@ export async function PATCH(req: Request) {
       'administeredCompanyIds',
     ] as const
 
-    const hasGlobalMutation = globalFields.some((f) => (body as any)[f] !== undefined)
+    const hasGlobalMutation = globalFields.some((f) => body[f] !== undefined)
     const isPartialScopeAdmin =
       administeredIds !== null &&
       !currentAssignmentCompanyIds.every((cid) => administeredIds.includes(cid))
@@ -408,6 +409,17 @@ export async function PATCH(req: Request) {
         }
       }
 
+      if (body.baseSalary != null && auth.role !== ROLES.HR) {
+        const prevBase = new Prisma.Decimal(employee.baseSalary.toString())
+        const nextBase = new Prisma.Decimal(String(body.baseSalary))
+        if (!prevBase.equals(nextBase)) {
+          await logAudit(tx, auth.userId, AUDIT_ACTIONS.EMPLOYEE_SALARY_UPDATE, 'Employee', id, {
+            employeeId: id,
+            previousBase: serializeMoney(prevBase),
+            newBase: serializeMoney(nextBase),
+          })
+        }
+      }
       if (body.role !== undefined) {
         await logAudit(tx, auth.userId, AUDIT_ACTIONS.USER_ROLE_CHANGE, 'User', employee.userId, {
           employeeId: id,

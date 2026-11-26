@@ -1,5 +1,6 @@
 import { db } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
+import { redactSalaryAuditMeta } from '@/lib/payroll/salary-visibility'
 
 type DbOrTx = Prisma.TransactionClient | typeof db
 
@@ -56,41 +57,6 @@ export async function logAudit(
 }
 
 export function redactAuditMeta(meta: unknown): unknown {
-  if (!meta) return meta
-  if (typeof meta === 'string') {
-    try {
-      const parsed = JSON.parse(meta)
-      return JSON.stringify(redactAuditMeta(parsed))
-    } catch {
-      return meta
-    }
-  }
-  if (Array.isArray(meta)) {
-    return meta.map(redactAuditMeta)
-  }
-  if (typeof meta === 'object') {
-    const sanitized: Record<string, unknown> = {}
-    for (const [key, val] of Object.entries(meta as Record<string, unknown>)) {
-      const lower = key.toLowerCase()
-      if (
-        lower.includes('salary') ||
-        lower.includes('amount') ||
-        lower.includes('basic') ||
-        lower.includes('allowance') ||
-        lower.includes('deduction') ||
-        lower.includes('netpay') ||
-        lower.includes('totalnet') ||
-        lower.includes('totalgross')
-      ) {
-        sanitized[key] = '[REDACTED]'
-      } else if (typeof val === 'object' && val !== null) {
-        sanitized[key] = redactAuditMeta(val)
-      } else {
-        sanitized[key] = val
-      }
-    }
-    return sanitized
-  }
-  return meta
+  return redactSalaryAuditMeta(meta)
 }
 

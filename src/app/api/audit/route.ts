@@ -3,7 +3,12 @@ import { db } from '@/lib/db'
 import { requireAuth, handle, getScopedCompanyIds } from '@/lib/api-auth'
 import { HR_ROLES, ROLES } from '@/lib/constants'
 import { parsePaginationParams } from '@/lib/pagination'
-import { redactAuditMeta } from '@/lib/audit'
+import {
+  canReadEmployeeSalary,
+  HIDDEN_SALARY_AUDIT_ENTITIES,
+  isHiddenSalaryAuditAction,
+  redactSalaryAuditMeta,
+} from '@/lib/payroll/salary-visibility'
 
 // GET /api/audit - list latest audit log events (HR_ROLES only: SUPER_ADMIN, COMPANY_ADMIN, HR)
 export async function GET(req: Request) {
@@ -15,8 +20,8 @@ export async function GET(req: Request) {
 
     const where: Prisma.AuditLogWhereInput = {}
 
+    const scopedIds = await getScopedCompanyIds(auth)
     if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
-      const scopedIds = await getScopedCompanyIds(auth)
       if (scopedIds && scopedIds.length) {
         where.OR = [
           { userId: auth.userId },
@@ -32,13 +37,18 @@ export async function GET(req: Request) {
       where.userId = userId
     }
 
-    if (auth.role === ROLES.HR) {
-      where.action = action
-        ? action.startsWith('PAYROLL_')
-          ? '__BLOCKED__'
-          : action
-        : { not: { startsWith: 'PAYROLL_' } }
-      where.entity = { notIn: ['Payroll', 'PayrollRun', 'PayrollAdjustment'] }
+    const canSeeSalaryAudit = canReadEmployeeSalary(auth.role, scopedIds)
+    if (!canSeeSalaryAudit) {
+      if (action) {
+        where.action = isHiddenSalaryAuditAction(action) ? '__BLOCKED__' : action
+      } else {
+        where.action = { not: { startsWith: 'PAYROLL_' } }
+        where.AND = [
+          { action: { not: { startsWith: 'SALARY_' } } },
+          { action: { not: { startsWith: 'EMPLOYEE_SALARY_' } } },
+        ]
+      }
+      where.entity = { notIn: [...HIDDEN_SALARY_AUDIT_ENTITIES] }
     } else if (action) {
       where.action = action
     }
@@ -65,13 +75,12 @@ export async function GET(req: Request) {
       }),
     ])
 
-    const sanitizedData =
-      auth.role === ROLES.HR
-        ? data.map((item) => ({
-            ...item,
-            meta: (typeof item.meta === 'string' ? redactAuditMeta(item.meta) : item.meta) as string | null,
-          }))
-        : data
+    const sanitizedData = !canSeeSalaryAudit
+      ? data.map((item) => ({
+          ...item,
+          meta: (typeof item.meta === 'string' ? redactSalaryAuditMeta(item.meta) : item.meta) as string | null,
+        }))
+      : data
 
     return Response.json({ ok: true, data: sanitizedData, page, pageSize, total })
   })
