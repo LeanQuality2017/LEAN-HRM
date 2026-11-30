@@ -60,3 +60,16 @@ export function redactAuditMeta(meta: unknown): unknown {
   return redactSalaryAuditMeta(meta)
 }
 
+/**
+ * Read-time audit redaction. HR may see FEE_* amounts for FeePayment rows only.
+ * Salary visibility rules stay in salary-visibility.ts and are not weakened.
+ */
+export function redactAuditMetaForReader(
+  meta: unknown,
+  options: { action: string; entity: string | null; canSeeSalary: boolean }
+): unknown {
+  if (options.canSeeSalary) return meta
+  if (options.action.startsWith('FEE_') && options.entity === 'FeePayment') return meta
+  return redactSalaryAuditMeta(meta)
+}
+

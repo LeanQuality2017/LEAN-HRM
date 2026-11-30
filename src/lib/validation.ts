@@ -12,7 +12,8 @@ import {
   REVIEW_STATUSES,
   STUDENT_STATUSES,
   BATCH_STATUSES,
-  PAYMENT_METHODS,
+  PAYMENT_METHODS,
+  FEE_PAYMENT_METHODS,
   PLACEMENT_STATUSES,
   COMPANY_TYPES,
 } from '@/lib/constants'
@@ -64,7 +65,8 @@ export const appStatusEnum = z.enum(APP_STATUSES)
 export const reviewStatusEnum = z.enum(REVIEW_STATUSES)
 export const studentStatusEnum = z.enum(STUDENT_STATUSES)
 export const batchStatusEnum = z.enum(BATCH_STATUSES)
-export const paymentMethodEnum = z.enum(PAYMENT_METHODS)
+export const paymentMethodEnum = z.enum(PAYMENT_METHODS)
+export const feePaymentMethodEnum = z.enum(FEE_PAYMENT_METHODS)
 export const placementStatusEnum = z.enum(PLACEMENT_STATUSES)
 export const companyTypeEnum = z.enum(COMPANY_TYPES)
 
@@ -245,19 +247,52 @@ export const enrollCreateSchema = z.object({
   batchId: shortString.min(1, 'batchId required'),
 })
 
-// 12. Fees
-export const feeCreateSchema = z.object({
+// 12. Fees
+const feeAmountInput = z.union([z.string(), z.number()])
+
+export const feeCreateSchema = z.object({
   companyId: shortString.optional(),
-  studentId: shortString.min(1, 'studentId required'),
-  amount: positiveAmount,
-  method: paymentMethodEnum.default('CASH'),
-  invoiceNo: shortString.optional(),
-  note: textField.nullish(),
+  studentId: shortString.min(1, 'studentId required'),
+  courseId: shortString.min(1, 'courseId required'),
+  amount: feeAmountInput,
+  method: feePaymentMethodEnum.default('CASH'),
+  note: textField.nullish(),
+  reference: shortString.nullish(),
+  chequeNo: shortString.nullish(),
+  chequeBank: shortString.nullish(),
+  chequeDate: z.string().trim().min(1).nullish(),
+  paidAt: z.string().trim().min(1).nullish(),
+  idempotencyKey: z.string().trim().uuid().optional(),
 })
 
-export const feeUpdateSchema = z.object({
-  method: paymentMethodEnum.optional(),
+export const feeUpdateSchema = z
+  .object({
+    note: textField.nullish(),
+  })
+  .strict()
+
+export const feeRefundSchema = z.object({
+  companyId: shortString.optional(),
+  paymentId: shortString.min(1, 'paymentId required'),
+  amount: feeAmountInput,
+  method: feePaymentMethodEnum.default('CASH'),
   note: textField.nullish(),
+  reference: shortString.nullish(),
+  chequeNo: shortString.nullish(),
+  chequeBank: shortString.nullish(),
+  chequeDate: z.string().trim().min(1).nullish(),
+  paidAt: z.string().trim().min(1).nullish(),
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(2000),
+  idempotencyKey: z.string().trim().uuid().optional(),
+})
+
+export const feeVoidSchema = z.object({
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(2000),
+})
+
+export const feeChequeActionSchema = z.object({
+  action: z.enum(['CLEAR', 'BOUNCE']),
+  reason: z.string().trim().max(2000).optional(),
 })
 
 // 13. Jobs

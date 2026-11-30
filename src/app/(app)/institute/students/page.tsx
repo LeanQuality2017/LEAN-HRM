@@ -9,6 +9,8 @@ import { AddStudentButton, EditStudentButton } from './actions'
 import { fmtMoney, HR_ROLES } from '@/lib/constants'
 import { Download, GraduationCap, Search } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
+import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
+import { serializeMoney } from '@/lib/payroll/money'
 
 function statusBadge(s: string) {
   const map: Record<string, string> = {
@@ -46,7 +48,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
       take: 200,
       include: {
         enrollments: { include: { batch: { include: { course: { select: { name: true } } } } } },
-        payments: { select: { amount: true } },
+        payments: { select: { amount: true, kind: true, status: true } },
         placements: { select: { companyName: true, role: true } },
         user: { select: { email: true } },
       },
@@ -101,7 +103,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
               </thead>
               <tbody>
                 {students.map((s) => {
-                  const totalPaid = s.payments.reduce((sum, p) => sum + Number(p.amount), 0)
+                  const totalPaid = serializeMoney(netConfirmedFromRows(s.payments))
                   const enr = s.enrollments[0]
                   const plc = s.placements[0]
                   return (
@@ -112,7 +114,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                       </td>
                       <td className="p-3 text-xs">{enr ? <><span className="font-medium">{enr.batch.name}</span><br /><span className="text-muted-foreground">{enr.batch.course.name}</span></> : <span className="text-muted-foreground">Not enrolled</span>}</td>
                       <td className="p-3 text-xs">{s.qualification ?? '—'}</td>
-                      <td className="p-3 text-right font-medium">{fmtMoney(totalPaid)}</td>
+                      <td className="p-3 text-right font-medium tabular-nums">{fmtMoney(totalPaid)}</td>
                       <td className="p-3">{statusBadge(s.status)}</td>
                       <td className="p-3 text-xs">{plc ? `${plc.companyName} (${plc.role})` : '—'}</td>
                       <td className="p-3 text-xs">{s.user ? <span className="text-emerald-700">{s.user.email}</span> : <span className="text-muted-foreground">—</span>}</td>

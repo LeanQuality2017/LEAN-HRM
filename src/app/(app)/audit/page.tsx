@@ -7,8 +7,8 @@ import { AuditView } from './audit-view'
 import {
   canReadEmployeeSalary,
   HIDDEN_SALARY_AUDIT_ENTITIES,
-  redactSalaryAuditMeta,
 } from '@/lib/payroll/salary-visibility'
+import { redactAuditMetaForReader } from '@/lib/audit'
 
 export default async function AuditPage() {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
@@ -77,7 +77,11 @@ export default async function AuditPage() {
 
   const serializedLogs = initialLogs.map((log) => ({
     ...log,
-    meta: (!canSeeSalaryAudit && typeof log.meta === 'string' ? (redactSalaryAuditMeta(log.meta) as string) : log.meta),
+    meta: redactAuditMetaForReader(log.meta, {
+      action: log.action,
+      entity: log.entity,
+      canSeeSalary: canSeeSalaryAudit,
+    }) as string | null,
     createdAt: log.createdAt.toISOString(),
   }))
 

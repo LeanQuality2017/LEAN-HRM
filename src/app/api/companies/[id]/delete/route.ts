@@ -225,11 +225,23 @@ export async function POST(
       })
       deletedCounts.departments = delDepartments.count
 
-      // 14. FeePayment receivedById
+      // 14. FeePayment actor FKs (receiver / clearer / bouncer / voider)
       if (exclusiveUserIds.length) {
         await tx.feePayment.updateMany({
           where: { receivedById: { in: exclusiveUserIds } },
           data: { receivedById: null },
+        })
+        await tx.feePayment.updateMany({
+          where: { clearedById: { in: exclusiveUserIds } },
+          data: { clearedById: null },
+        })
+        await tx.feePayment.updateMany({
+          where: { bouncedById: { in: exclusiveUserIds } },
+          data: { bouncedById: null },
+        })
+        await tx.feePayment.updateMany({
+          where: { voidedById: { in: exclusiveUserIds } },
+          data: { voidedById: null },
         })
       }
 

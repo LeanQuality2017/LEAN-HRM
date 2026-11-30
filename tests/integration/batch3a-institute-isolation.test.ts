@@ -248,7 +248,7 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     expect((await studentsDELETE(new Request(`http://localhost:3001/api/students?id=${studentBId}`, { method: 'DELETE' }))).status).toBe(404)
     expect((await coursesDELETE(new Request(`http://localhost:3001/api/courses?id=${courseBId}`, { method: 'DELETE' }))).status).toBe(404)
     expect((await batchesDELETE(new Request(`http://localhost:3001/api/batches?id=${batchBId}`, { method: 'DELETE' }))).status).toBe(404)
-    expect((await feesDELETE(new Request(`http://localhost:3001/api/fees?id=${feeBId}`, { method: 'DELETE' }))).status).toBe(404)
+    expect((await feesDELETE(new Request(`http://localhost:3001/api/fees?id=${feeBId}`, { method: 'DELETE' }))).status).toBe(405)
     expect((await placementsDELETE(new Request(`http://localhost:3001/api/placements?id=${placementBId}`, { method: 'DELETE' }))).status).toBe(404)
     expect((await assessmentsDELETE(new Request(`http://localhost:3001/api/assessments?id=${assessmentBId}`, { method: 'DELETE' }))).status).toBe(404)
 

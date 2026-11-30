@@ -7,8 +7,8 @@ import {
   canReadEmployeeSalary,
   HIDDEN_SALARY_AUDIT_ENTITIES,
   isHiddenSalaryAuditAction,
-  redactSalaryAuditMeta,
 } from '@/lib/payroll/salary-visibility'
+import { redactAuditMetaForReader } from '@/lib/audit'
 
 // GET /api/audit - list latest audit log events (HR_ROLES only: SUPER_ADMIN, COMPANY_ADMIN, HR)
 export async function GET(req: Request) {
@@ -75,12 +75,14 @@ export async function GET(req: Request) {
       }),
     ])
 
-    const sanitizedData = !canSeeSalaryAudit
-      ? data.map((item) => ({
-          ...item,
-          meta: (typeof item.meta === 'string' ? redactSalaryAuditMeta(item.meta) : item.meta) as string | null,
-        }))
-      : data
+    const sanitizedData = data.map((item) => ({
+      ...item,
+      meta: redactAuditMetaForReader(item.meta, {
+        action: item.action,
+        entity: item.entity,
+        canSeeSalary: canSeeSalaryAudit,
+      }) as string | null,
+    }))
 
     return Response.json({ ok: true, data: sanitizedData, page, pageSize, total })
   })

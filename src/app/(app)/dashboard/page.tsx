@@ -10,6 +10,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
+import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
+import { serializeMoney } from '@/lib/payroll/money'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
 import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips'
 import {
@@ -74,15 +76,16 @@ export default async function DashboardPage() {
         placements: true,
       },
     })
-    const totalPaid = student?.payments.reduce((s, p) => s + Number(p.amount), 0) ?? 0
-    const courseFee = student?.enrollments[0]?.batch.course.fee ? Number(student.enrollments[0].batch.course.fee) : 0
+    const totalPaid = student ? serializeMoney(netConfirmedFromRows(student.payments)) : serializeMoney(0)
+    const courseFeeRaw = student?.enrollments[0]?.batch.course.fee
+    const courseFee = courseFeeRaw ? serializeMoney(courseFeeRaw) : '0.00'
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-bold">Welcome, {name} 👋</h1>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard title="My Status" value={student?.status ?? '—'} icon={GraduationCap} />
           <StatCard title="Enrolled Batches" value={student?.enrollments.length ?? 0} icon={ClipboardList} />
-          <StatCard title="Fees Paid" value={fmtMoney(totalPaid)} sub={courseFee ? `of ${fmtMoney(courseFee)}` : undefined} icon={IndianRupee} tone="good" />
+          <StatCard title="Fees Paid" value={fmtMoney(totalPaid)} sub={courseFee !== '0.00' ? `of ${fmtMoney(courseFee)}` : undefined} icon={IndianRupee} tone="good" />
           <StatCard title="Placements" value={student?.placements.length ?? 0} icon={Handshake} tone={student?.placements.length ? 'good' : 'default'} />
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -109,7 +112,7 @@ export default async function DashboardPage() {
             {(student?.payments ?? []).map((p) => (
               <div key={p.id} className="flex items-center justify-between border rounded-md p-2.5 text-sm">
                 <div><span className="font-medium">{p.invoiceNo}</span> · {p.method} · {fmtDate(p.paidAt)}</div>
-                <div className="font-semibold">{fmtMoney(Number(p.amount))}</div>
+                <div className="font-semibold tabular-nums">{fmtMoney(serializeMoney(p.amount))}</div>
               </div>
             ))}
             {!student?.payments.length && <p className="text-sm text-muted-foreground text-center py-4">No payments recorded.</p>}

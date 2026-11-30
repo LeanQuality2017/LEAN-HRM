@@ -6,6 +6,7 @@ import { HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { EXPORT_TYPES, exportQuerySchema, formatCsvCell } from '@/lib/validation'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
+import { serializeMoney } from '@/lib/payroll/money'
 
 // NOTE: Auth: HR_ROLES only (SUPER_ADMIN, COMPANY_ADMIN, HR).
 // EMPLOYEE, MANAGER, and STUDENT roles are rejected with HTTP 403 Forbidden.
@@ -204,7 +205,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
       if (!isInstituteEnabled()) {
         throw new ApiError(403, 'Forbidden: institute fee export is disabled outside approved demo environments')
       }
-      header = ['invoiceNo', 'paidAt', 'studentCode', 'studentName', 'amount', 'method', 'receivedBy', 'note']
+      header = ['receiptNo', 'kind', 'status', 'paidAt', 'studentCode', 'studentName', 'amount', 'method', 'reference', 'receivedBy', 'note']
 
       const instituteScope = await getOptionalInstituteScope(auth)
       if (instituteScope !== null && instituteScope.length === 0) {
@@ -233,11 +234,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         rowCount = rows.length
         dataLines = rows.map((r) => [
           formatCsvCell(r.invoiceNo),
+          formatCsvCell(r.kind),
+          formatCsvCell(r.status),
           formatCsvCell(r.paidAt.toISOString()),
           formatCsvCell(r.student.code),
           formatCsvCell(r.student.name),
-          formatCsvCell(Number(r.amount)),
+          formatCsvCell(serializeMoney(r.amount)),
           formatCsvCell(r.method),
+          formatCsvCell(r.referenceDisplay || r.reference || ''),
           formatCsvCell(r.receivedBy?.name || ''),
           formatCsvCell(r.note || ''),
         ].join(','))
