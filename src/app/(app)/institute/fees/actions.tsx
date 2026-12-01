@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
 import { Loader2, Plus } from 'lucide-react'
-import { FEE_PAYMENT_METHODS } from '@/lib/constants'
+import { FEE_PAYMENT_METHODS, FEE_REASON_MIN } from '@/lib/constants'
 
 type StudentOption = { id: string; name: string; code: string }
 type CourseOption = { id: string; name: string; code: string; fee: string }
@@ -145,7 +145,9 @@ export function RefundButton({ paymentId, maxAmount }: { paymentId: string; maxA
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!form.reason.trim()) return toast({ title: 'Reason is required', variant: 'destructive' })
+    if (form.reason.trim().length < FEE_REASON_MIN) {
+      return toast({ title: `Reason must be at least ${FEE_REASON_MIN} characters`, variant: 'destructive' })
+    }
     setLoading(true)
     const payload: Record<string, string> = {
       paymentId,
@@ -216,8 +218,12 @@ export function RefundButton({ paymentId, maxAmount }: { paymentId: string; maxA
           <div className="space-y-1.5">
             <Label htmlFor={`refund-reason-${paymentId}`}>Reason</Label>
             <Input id={`refund-reason-${paymentId}`} name="reason" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+            <p className="text-xs text-muted-foreground">
+              {form.reason.trim().length}/{FEE_REASON_MIN} characters
+              {form.reason.trim().length < FEE_REASON_MIN ? ` · Reason must be at least ${FEE_REASON_MIN} characters` : ''}
+            </p>
           </div>
-          <Button type="submit" disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800">
+          <Button type="submit" disabled={loading || form.reason.trim().length < FEE_REASON_MIN} className="w-full bg-teal-700 hover:bg-teal-800">
             {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Record refund
           </Button>
         </form>
@@ -234,7 +240,9 @@ export function VoidButton({ paymentId }: { paymentId: string }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (reason.trim().length < 5) return toast({ title: 'Reason must be at least 5 characters', variant: 'destructive' })
+    if (reason.trim().length < FEE_REASON_MIN) {
+      return toast({ title: `Reason must be at least ${FEE_REASON_MIN} characters`, variant: 'destructive' })
+    }
     setLoading(true)
     const res = await fetch(`/api/fees/${paymentId}/void`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) })
     const json = await res.json()
@@ -259,8 +267,12 @@ export function VoidButton({ paymentId }: { paymentId: string }) {
           <div className="space-y-1.5">
             <Label htmlFor={`void-reason-${paymentId}`}>Reason</Label>
             <Input id={`void-reason-${paymentId}`} name="reason" value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+            <p className="text-xs text-muted-foreground">
+              {reason.trim().length}/{FEE_REASON_MIN} characters
+              {reason.trim().length < FEE_REASON_MIN ? ` · Reason must be at least ${FEE_REASON_MIN} characters` : ''}
+            </p>
           </div>
-          <Button type="submit" disabled={loading} variant="destructive" className="w-full">
+          <Button type="submit" disabled={loading || reason.trim().length < FEE_REASON_MIN} variant="destructive" className="w-full">
             {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Void
           </Button>
         </form>

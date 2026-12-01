@@ -33,6 +33,8 @@ export const PAYMENT_METHODS = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD'
 export const FEE_PAYMENT_METHODS = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE'] as const
 export const FEE_KINDS = ['PAYMENT', 'REFUND'] as const
 export const FEE_STATUSES = ['PENDING', 'CONFIRMED', 'BOUNCED', 'VOID'] as const
+// Minimum character length for both fee refund and fee void reasons
+export const FEE_REASON_MIN = 10
 export const FEE_KIND = {
   PAYMENT: 'PAYMENT',
   REFUND: 'REFUND',

@@ -13,7 +13,8 @@ import {
   STUDENT_STATUSES,
   BATCH_STATUSES,
   PAYMENT_METHODS,
-  FEE_PAYMENT_METHODS,
+  FEE_PAYMENT_METHODS,
+  FEE_REASON_MIN,
   PLACEMENT_STATUSES,
   COMPANY_TYPES,
 } from '@/lib/constants'
@@ -282,12 +283,12 @@ export const feeRefundSchema = z.object({
   chequeBank: shortString.nullish(),
   chequeDate: z.string().trim().min(1).nullish(),
   paidAt: z.string().trim().min(1).nullish(),
-  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(2000),
+  reason: z.string().trim().min(FEE_REASON_MIN, `Reason must be at least ${FEE_REASON_MIN} characters`).max(2000),
   idempotencyKey: z.string().trim().uuid().optional(),
 })
 
 export const feeVoidSchema = z.object({
-  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(2000),
+  reason: z.string().trim().min(FEE_REASON_MIN, `Reason must be at least ${FEE_REASON_MIN} characters`).max(2000),
 })
 
 export const feeChequeActionSchema = z.object({
