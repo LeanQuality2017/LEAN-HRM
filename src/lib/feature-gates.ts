@@ -20,7 +20,7 @@ export function isPayrollEnabled(): boolean {
 
 export function isInstituteEnabled(): boolean {
   if (process.env.NODE_ENV === 'production') {
-    return false
+    return process.env.ENABLE_INSTITUTE === 'true'
   }
   return isDemoModulesEnabled()
 }

@@ -27,7 +27,7 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL(target, req.url))
   }
 
-  if (!hasSession && !pathname.startsWith('/api') && pathname !== '/login' && pathname !== '/offline') {
+  if (!hasSession && !pathname.startsWith('/api') && pathname !== '/login' && pathname !== '/offline' && pathname !== '/forgot-password' && pathname !== '/reset-password') {
     return NextResponse.redirect(new URL('/login', req.url))
   }
 
