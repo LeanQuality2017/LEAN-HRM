@@ -165,28 +165,6 @@ export const batchUpdateSchema = z.object({
 })
 
 // 8. Companies
-export const companyCreateSchema = z.object({
-  name: nameSchema,
-  code: shortString.min(1, 'code required'),
-  type: companyTypeEnum.optional(),
-  address: textField.nullish(),
-  phone: shortString.nullish(),
-  email: emailSchema.nullish(),
-  adminEmail: emailSchema.nullish(),
-  adminPassword: passwordSchema.nullish(),
-  adminName: shortString.nullish(),
-})
-
-export const companyUpdateSchema = z.object({
-  name: shortString.optional(),
-  code: shortString.optional(),
-  type: companyTypeEnum.optional(),
-  address: textField.nullish(),
-  phone: shortString.nullish(),
-  email: emailSchema.nullish(),
-  isActive: z.boolean().optional(),
-})
-
 export const companyDeleteSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, 'Password is required'),

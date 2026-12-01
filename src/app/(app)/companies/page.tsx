@@ -8,7 +8,7 @@ import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { AddCompanyButton, ToggleCompanyButton, DeleteCompanyButton } from './actions'
+import { ToggleCompanyButton } from './actions'
 import { fmtDate } from '@/lib/constants'
 import { Building2, Users, CalendarCheck, GraduationCap, ArrowRight } from 'lucide-react'
 
@@ -50,7 +50,6 @@ export default async function CompaniesPage() {
             {isSuperAdmin ? `Super admin · ${companies.length} companies in the group` : 'Your assigned companies'}
           </p>
         </div>
-        {isSuperAdmin && <AddCompanyButton />}
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -106,7 +105,6 @@ export default async function CompaniesPage() {
                 {isSuperAdmin && (
                   <div className="flex items-center gap-1.5">
                     <ToggleCompanyButton id={c.id} isActive={c.isActive} />
-                    <DeleteCompanyButton id={c.id} name={c.name} employeeCount={statMap[c.id]?.employees ?? 0} />
                   </div>
                 )}
               </div>
