@@ -1,30 +1,107 @@
-# UniHR Scoped UI Guidelines (Batch 3A.3)
+# UniHR Primary UI Standards & Component Guidelines
 
-Derived from `src/app/globals.css` OKLCH tokens, `antislop.md` (`C-1`–`C-5`, `R-02`, `R-03`, `R-25`, `R-27`, `R-32`), and `.agents/skills/modern-web-guidance`. Applies strictly to Batch 3A.3 tables, forms, modals, toasts, and empty states. Zero redesigns or decorative animations.
+**Document Purpose:** This is the primary and authoritative user interface standard for UniHR across all modules, forms, tables, dialogs, and components.  
+**Authority:** This document supersedes all optional design skills and references. All UI implementations must strictly comply with these standards.
 
-## Tokens & Typography
-- Reuse existing CSS variables from `src/app/globals.css`: `--background`, `--foreground`, `--card`, `--border`, `--primary`, `--destructive`, `--muted-foreground`, `--ring`, `--radius` (`0.625rem`).
-- Brand action styling: solid `bg-teal-700 hover:bg-teal-800 text-white` for primary submit actions, `bg-emerald-600 hover:bg-emerald-700 text-white` for finalization, and semantic `variant="outline"` / `variant="destructive"` for secondary and destructive actions.
-- Enforce `tabular-nums` (`tabular-nums`) on currency, date, and count cells; maintain WCAG AA >= 4.5:1 contrast.
-- No decorative transitions/animations and no unrequested em dashes (`—`) in new copy.
+---
 
-## Tables
-- Wrap data tables in `overflow-x-auto max-h-[70vh] overflow-y-auto` inside `<Card><CardContent className="p-0">`.
-- Use sticky `<thead>` headers (`sticky top-0 bg-muted/80 backdrop-blur`) with semantic `<th scope="col">` headers; align text left and numbers right.
-- Omit unauthorized columns (such as Salary for HR) both server-side and in `<thead>`/`<tbody>`; adjust empty-state `colSpan` to match rendered columns.
+## 1. UI Standard Hierarchy & Optional Supporting Resources
 
-## Forms & Controls
-- Every form control must pair an explicit visible `<Label htmlFor="...">` with matching `id` and `name`.
-- Set `type="button"` on non-submit triggers (e.g., Cancel, toggle chips) and `type="submit"` inside `<form onSubmit={...}>` for Enter-key submit.
-- Bind `aria-invalid={Boolean(error)}` and link error text via `aria-describedby` only while an error is shown.
-- Render actionable controls ONLY when server permissions permit; never pass sensitive fields (such as `baseSalary` or credentials) to unauthorized clients.
+### Primary Authority
+- **`docs/ui/UI-GUIDELINES.md` (This document)**: Authoritative UI standard for UniHR design tokens, component standards, accessibility, responsiveness, and interaction rules.
 
-## Modals (`Dialog`)
-- Use `@/components/ui/dialog` (Radix Dialog) for blocking confirmations and edit forms, preserving focus trap, `Esc` dismissal, backdrop click behavior, and focus return.
-- Provide `DialogTitle` (accessible name) and concise `DialogDescription` when context is needed; place `autoFocus` on the first interactive field.
-- Sensitive confirmations (e.g., Mark Paid step-up): clear password state on modal close, cancellation, and successful submit; never log or persist secrets; keep session email read-only.
-- Render server/validation errors inline above action buttons using `role="alert"` and `aria-live="polite"`; disable submit buttons while pending (`Loader2` spinner) and ensure >= 44px effective hit targets on mobile.
+### Optional Supporting Resources & Boundaries
+The repository includes three optional supporting resources that provide design ideas and best practices:
+1. **`antislop.md`**: Optional UI-quality guidance preventing generic AI-generated interface bloat.
+   - *Boundary:* Any antislop automated installer, script, or automatic file modification requires explicit owner approval. Never run automated install scripts.
+2. **`my-ai-skills/motionsites-web-builder/`**: Optional UI inspiration for cinematic layouts and landing pages before production.
+   - *Boundary:* Inspiration only. Decorative animations, heavy 3D canvases, or unapproved styling patterns must not be added to enterprise administrative screens.
+3. **`.agents/skills/modern-web-guidance/`**: Optional skill reference for modern HTML/CSS/DOM APIs and accessibility patterns.
+   - *Boundary:* Reference for web platform capabilities. Cannot override UniHR UI standards, architecture, or security requirements.
 
-## Toasts & Empty States
-- Keep toasts concise (`useToast` / `toast()`) for async outcomes alongside inline modal errors when the dialog remains open.
-- Render clear empty states inside tables and lists (icon + plain message, never blank areas) when data arrays are empty or filtered to none for non-admins.
+> [!IMPORTANT]
+> **Non-Negotiable Rule:** Optional skills and external references **cannot override** UniHR UI standards, owner-approved decisions, architecture, or security requirements. Network installations, package installations, and external commands with significant effects require explicit owner approval.
+
+---
+
+## 2. Visual Consistency & Design Tokens
+
+### Token Architecture
+UniHR uses the OKLCH semantic token system configured in `src/app/globals.css`. Reuse CSS variables via Tailwind classes:
+- **Surface & Backgrounds**: `--background`, `--foreground`, `--card`, `--card-foreground`, `--muted`, `--muted-foreground`.
+- **Borders & Rings**: `--border`, `--input`, `--ring`, `--radius` (`0.625rem` / `rounded-lg`).
+- **Semantic Colors**: `--primary`, `--primary-foreground`, `--destructive`, `--destructive-foreground`.
+
+### Action Hierarchy & Palette
+- **Primary Submit / Save Actions**: Solid teal (`bg-teal-700 hover:bg-teal-800 text-white`).
+- **Finalization / Success Transitions** (e.g. Mark Paid, Approve): Solid emerald (`bg-emerald-600 hover:bg-emerald-700 text-white`).
+- **Secondary / Cancel Actions**: Semantic outline (`variant="outline"`).
+- **Destructive Actions** (e.g. Delete, Void, Terminate): Semantic destructive (`variant="destructive"` / `bg-red-600 hover:bg-red-700 text-white`).
+
+### Typography & Contrast
+- Standard clean sans-serif UI font stack.
+- **Tabular Numerals**: Enforce `tabular-nums` on all currency, timestamps, dates, counters, and table numeric cells.
+- **Contrast**: Maintain WCAG 2.1 AA contrast ratio (>= 4.5:1 for normal text, >= 3:1 for large text and interactive UI boundaries).
+- **Copy Restraint**: Avoid gratuitous em dashes (`—`), filler buzzwords, or marketing hyperbole in operational HR interfaces.
+
+---
+
+## 3. Data Tables & Lists
+
+- **Container Structure**: Wrap data tables in `overflow-x-auto max-h-[70vh] overflow-y-auto` inside `<Card><CardContent className="p-0">`.
+- **Sticky Headers**: Implement sticky `<thead>` headers (`sticky top-0 bg-muted/80 backdrop-blur z-10`) with semantic `<th scope="col">`.
+- **Column Alignment**: Text aligned left; numerical, monetary, and date values aligned right; action buttons aligned right or center.
+- **Tenant & Role Scoping in Tables**: Omit unauthorized columns (e.g. Base Salary for HR or Staff) both server-side and in `<thead>`/`<tbody>`. Adjust empty-state `colSpan` dynamically to match rendered columns.
+- **Pagination & Bounds**: Always display page controls or bounding metadata (`Showing X to Y of Z records`).
+
+---
+
+## 4. Form Controls & Accessibility
+
+- **Explicit Labeling**: Every input, select, textarea, and switch must pair an explicit visible `<Label htmlFor="element-id">` matching the control's `id` and `name`.
+- **Button Semantics**: Set `type="button"` on non-submitting triggers (e.g. Cancel buttons, filter toggles, dialog triggers). Set `type="submit"` exclusively inside `<form onSubmit={...}>` for Enter-key submission.
+- **Error States & ARIA**:
+  - Bind `aria-invalid={Boolean(error)}` on invalid form fields.
+  - Link error descriptions via `aria-describedby="element-id-error"`.
+  - Render error messages in accessible live regions using `role="alert"` and `aria-live="polite"`.
+- **Touch Target Sizing**: Ensure interactive controls have an effective minimum hit target of 44×44px on mobile viewports.
+
+---
+
+## 5. Modals & Dialogs (`Dialog`)
+
+- **Primitives**: Use `@/components/ui/dialog` (Radix Dialog primitive) for blocking confirmations, edit drawers, and modal forms.
+- **Focus Management**:
+  - Radix handles focus trapping and return focus automatically.
+  - Set `autoFocus` on the first interactive input inside the modal.
+  - Ensure `Esc` key and backdrop click dismiss non-critical modals.
+- **Accessible Titles**: Every dialog must include a visible or screen-reader accessible `<DialogTitle>` and optional `<DialogDescription>`.
+- **Sensitive Step-Up Actions**: For sensitive actions (e.g. Mark Paid, salary adjustments):
+  - Session email must remain read-only.
+  - Clear password/credentials state immediately upon dialog dismissal, cancellation, or successful execution.
+  - Never log, store in local storage, or transmit credentials outside the secure auth payload.
+
+---
+
+## 6. Responsive Design & Layouts
+
+- **Breakpoints**: Mobile-first responsive layouts using standard Tailwind breakpoints (`sm: 640px`, `md: 768px`, `lg: 1024px`, `xl: 1280px`).
+- **Form Layouts**: Multi-column forms must collapse gracefully to single-column (`grid-cols-1 md:grid-cols-2`) on small screens.
+- **No Horizontal Page Overflow**: Ensure main containers (`max-w-7xl`, `w-full`) never force horizontal scroll on mobile; horizontal scroll is confined strictly to data tables (`overflow-x-auto`).
+
+---
+
+## 7. UX Quality & Interaction Design
+
+- **Restraint Over Decoration**: Zero unsolicited animations, pulse effects, or decorative floating graphics. Transitions must be minimal and functional (e.g., standard opacity or height transitions on accordions/dropdowns).
+- **Reduced Motion**: Respect system preferences:
+  ```css
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+  ```
+- **Empty States**: Render informative, clean empty states (an icon, a clear explanatory heading, and an optional creation button) whenever lists or tables contain zero items. Never render blank white voids.
+- **Loading Indicators**: Disable submit buttons and display a spinning `Loader2` during asynchronous submissions to prevent duplicate form submissions.

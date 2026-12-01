@@ -1,6 +1,6 @@
 # UniHR (LEAN-HRM) — Developer Handover & System Architecture Guide
 
-**Version:** 2.1 (Post-Audit Remediation & Attendance/Shift Engine Wiring)  
+**Version:** 2.2 (Verified Architecture & Multi-Company Baseline)  
 **Target Audience:** Any incoming software engineer, technical lead, or auditor.  
 **Objective:** Provide a 100% complete, zero-ambiguity understanding of the UniHR platform from first principles.
 
@@ -39,13 +39,13 @@
 | **Authentication** | NextAuth.js | `4.24.15` | JWT session credentials provider; role and employeeId stored in session token. |
 | **Password Hashing** | Node.js `node:crypto` (`scrypt`) | Native | Built-in salted scrypt hashing (`N=16384, r=8, p=1`). No external native dependencies. |
 | **Validation** | Zod | `4.6.7` | Strict runtime schema parsing on every mutation endpoint via `validateBody()`. |
-| **Testing** | Vitest | `5.1.1` | 21 test suites, 224 unit and integration tests passing in under 2 seconds. |
+| **Testing** | Vitest & Playwright | `5.1.1` / `1.65.1` | Automated unit, integration, and end-to-end regression test suites. |
 
 ---
 
 ## 3. Domain Model & Database Schema
 
-The schema is defined in `prisma/schema.prisma` across 32 models.
+The schema is defined in `prisma/schema.prisma` across **48 models** (including Company, User, UserCompanyScope, Employee, EmployeeCompanyAssignment, Attendance, LeaveRequest, Payroll, Student, Course, Batch, StudentEnrollment, FeePayment, DocumentSequence, Assessment, Placement, AuditLog).
 
 ### Key Architectural Distinctions: Scope vs. Assignment
 One of the most critical domain invariants in UniHR is the distinction between **administrative authority** and **employment link**:
@@ -114,7 +114,7 @@ One of the most critical domain invariants in UniHR is the distinction between *
 ### Phase 2: Biometric Sync Architecture (`/api/attendance/sync`)
 - **Machine-to-Machine Authentication**: Protected via `x-api-key` header matching `process.env.BIOMETRIC_API_KEY`.
 - **Timing-Safe Comparison**: Uses `crypto.timingSafeEqual` to prevent timing attacks.
-- **Batch Processing with Individual Failure Isolation**: A batch of up to 500 punches is processed row-by-row; a failure on punch #12 (e.g. employee not found or no shift configured) records an item error in `errors[]` and does not abort the remaining 499 punches.
+- **Batch Processing with Individual Failure Isolation**: A batch of up to 500 punches is processed row-by-row; individual punch failures are captured in `errors[]` without aborting the batch.
 - **Compound Uniqueness & Idempotent Upsert**:
   - Identified by `@@unique([employeeId, companyId, date])`.
   - Re-running punches does not duplicate records; merges non-null checkIn/checkOut and updates classification.
@@ -128,7 +128,7 @@ One of the most critical domain invariants in UniHR is the distinction between *
   - All CSV exports (`/api/export/[type]`) sanitize cells starting with `=`, `+`, `-`, `@`, `\t`, or `\r` by prefixing a single quote (`'`).
 
 ### Phase 4: Attendance & Shift Classification Engine
-The attendance engine was migrated from hardcoded `10:00 AM` threshold checks to a pure, deterministic multi-timezone engine:
+The attendance engine was migrated from hardcoded threshold checks to a pure, deterministic multi-timezone engine:
 1. **Pure Classifier (`src/lib/attendance/classify.ts`)**:
    - Pure function `classifyDay({ dateKey, isHoliday, isWeekoff, punches, shift, timeZone })`.
    - Evaluates:
@@ -158,33 +158,22 @@ The attendance engine was migrated from hardcoded `10:00 AM` threshold checks to
 
 ## 5. API Route Directory & Contract Map
 
-All routes are in `src/app/api/` and strictly wrapped with `requireAuth()` and `handle()`.
+All **51 route handlers** are located in `src/app/api/` and strictly wrapped with `requireAuth()` and `handle()`.
 
-| Endpoint | Methods | Authorized Roles | Description |
+| Endpoint Group | Route Paths | Authorized Roles | Description |
 | --- | --- | --- | --- |
-| `/api/auth/[...nextauth]` | POST, GET | Public | Credentials JWT login and session management. |
-| `/api/auth/forgot-password`| POST | Public | Enumeration-resistant password reset link dispatch. |
-| `/api/auth/reset-password` | POST | Public | Verifies token and updates scrypt password hash. |
-| `/api/companies` | GET, POST, PATCH | Super Admin / Scoped Admin | Company creation, administration, and listing. |
-| `/api/employees` | GET, POST, PATCH | HR / Company Admin | Employee profile and onboarding lifecycle. |
-| `/api/assignments` | GET, POST, PATCH | HR / Company Admin | Employment company assignments. |
-| `/api/attendance` | GET, POST | All Staff / HR / Admin | Web punch check-in / check-out toggle and list. |
-| `/api/attendance/sync` | POST, GET | Biometric Machine / Admin | Machine push punch sync (API key authenticated). |
-| `/api/shifts` | GET, POST | Staff (GET) / HR (POST) | Shift listing and creation with default enforcement. |
-| `/api/shifts/[id]` | GET, PATCH, DELETE | Staff (GET) / HR (PATCH/DEL) | Shift details, modification, and safe deletion. |
-| `/api/holidays` | GET, POST | Staff (GET) / HR (POST) | Holiday calendar management and year queries. |
-| `/api/holidays/[id]` | GET, PATCH, DELETE | Staff (GET) / HR (PATCH/DEL) | Holiday modification and removal. |
-| `/api/leaves` | GET, POST | Employee / HR | Leave application with atomic balance verification. |
-| `/api/leaves/[id]` | PATCH | Manager / HR | Leave approval/rejection and LEAVE attendance row sync. |
-| `/api/leaves/balance` | GET | Employee (own) / HR (scoped) | Leave balance query. |
-| `/api/payroll` | GET, POST | HR / Company Admin | Payroll generation and state machine transitions. |
-| `/api/payroll/[id]/pdf` | GET | Employee (own) / HR | Deterministic payslip PDF download. |
-| `/api/work-reports` | GET, POST | Employee / Manager | Daily EOD submission and manager review comments. |
-| `/api/jobs` & `/api/applications` | GET, POST, PATCH | HR / Recruiter | Recruitment pipeline and applicant tracking. |
-| `/api/students`, `/api/courses` | GET, POST, PATCH | Institute Admin | SkillEdge student admissions and course records. |
-| `/api/fees`, `/api/assessments` | GET, POST | Institute Admin | Student fee payments and exam evaluations. |
-| `/api/audit` | GET | Super Admin / Admin | Filtered audit trail inspection. |
-| `/api/export/[type]` | GET | HR / Admin | Sanitized CSV data exports. |
+| **Auth** | `/api/auth/[...nextauth]`, `forgot-password`, `reset-password`, `change-password` | Public / Authenticated | Authentication, credential resets, and password changes. |
+| **Companies** | `/api/companies`, `/api/companies/[id]`, `/api/companies/[id]/delete` | Super Admin / Scoped Admin | Company lifecycle, settings, and scoping. |
+| **Employees** | `/api/employees`, `/api/employees/[id]`, `/api/assignments` | HR / Company Admin | Employee profiles, onboarding, and company assignments. |
+| **Attendance** | `/api/attendance`, `/api/attendance/sync`, `/api/attendance/regularisation` | Staff / Admin / Biometric Machine | Punches, biometric sync, and missed punch regularisations. |
+| **Shifts & Holidays**| `/api/shifts`, `/api/shifts/[id]`, `/api/holidays`, `/api/holidays/[id]` | Staff (GET) / HR (Mutations) | Shift catalog, defaults, and holiday schedules. |
+| **Leaves** | `/api/leaves`, `/api/leaves/[id]`, `/api/leaves/balance` | Employee / Manager / HR | Leave applications, transactional approvals, and balance queries. |
+| **Payroll** | `/api/payroll`, `/api/payroll/[id]`, `/api/payroll/[id]/pdf`, `/api/payroll/export` | HR / Admin / Employee (own) | Payroll generation, state machine transitions, PDF payslips, and exports. |
+| **Institute** | `/api/students`, `/api/courses`, `/api/batches`, `/api/fees`, `/api/assessments` | Institute Admin / HR | Students, courses, batches, fee payments, and assessments. |
+| **Work Reports** | `/api/work-reports`, `/api/work-reports/[id]` | Employee / Manager | Daily EOD reports and manager reviews. |
+| **Recruitment** | `/api/jobs`, `/api/applications` | HR / Recruiter | Job openings and applicant tracking. |
+| **Performance** | `/api/performance`, `/api/kpis` | HR / Manager / Employee | Reviews, ratings, and KPI tracking. |
+| **Governance** | `/api/audit`, `/api/export/[type]`, `/api/health` | Admin / System | Transactional audit trails, data exports, and health liveness. |
 
 ---
 
@@ -236,35 +225,12 @@ npx tsc --noEmit
 # 3. Linter (Zero ESLint warnings or errors required)
 npx eslint .
 
-# 4. Automated Test Suite (All 224 unit & integration tests must pass)
-npx vitest run
+# 4. Automated Regression & Unit Test Suite
+npm test
 
-# 5. Production Build (Must compile and generate all 36 routes cleanly)
+# 5. Production Build
 npx next build
 ```
-
-### Current Test Suite Coverage (21 Test Files, 224 Tests)
-- `tests/lib/rate-limit.test.ts` (7 tests)
-- `tests/lib/attendance/classify.test.ts` (8 tests)
-- `tests/lib/attendance/timezone.test.ts` (13 tests)
-- `tests/lib/attendance/resolve-shift.test.ts` (3 tests)
-- `tests/lib/attendance/classify-wiring.test.ts` (7 tests)
-- `tests/lib/attendance/company-scope.test.ts` (7 tests)
-- `tests/app/api/attendance-sync-classify.test.ts` (5 tests)
-- `tests/app/api/shifts-holidays.test.ts` (7 tests)
-- `tests/app/api/leaves-balance.test.ts` (14 tests)
-- `tests/lib/payroll/payroll-engine.test.ts` (24 tests)
-- `tests/lib/payroll/payroll-run-resilience.test.ts` (3 tests)
-- `tests/lib/payroll/money-serialization.test.ts` (13 tests)
-- `tests/lib/payroll/payslip-doc.test.ts` (5 tests)
-- `tests/lib/payroll/tds.test.ts` (20 tests)
-- `tests/lib/payroll/settlement.test.ts` (10 tests)
-- `tests/lib/payroll/state-machine.test.ts` (10 tests)
-- `tests/lib/leave/accrual.test.ts` (18 tests)
-- `tests/lib/security-isolation.test.ts` (25 tests)
-- `tests/lib/password.test.ts` (6 tests)
-- `tests/lib/s3.test.ts` (13 tests)
-- `tests/lib/mail.test.ts` (6 tests)
 
 ---
 
@@ -274,5 +240,4 @@ npx next build
 2. **Never Use Floating-Point for Money**: Always use `Prisma.Decimal` and `serializeMoney()`.
 3. **Attendance is Engine-Driven**: Never write hardcoded punch status checks or cutoff hours. Always pass punches through `classifyDay()` and resolve shifts via `resolveShiftForDate()`.
 4. **Transactions are Mandatory for Multi-Step Writes**: Leave approvals, payroll processing, shift default flips, and company onboarding must always be wrapped in `db.$transaction()`.
-5. **Quality Gates Must Pass**: Before presenting any feature or patch, run `prisma validate`, `tsc --noEmit`, `eslint .`, `vitest run`, and `next build`.
-
+5. **Quality Gates Must Pass**: Before presenting any feature or patch, run `prisma validate`, `tsc --noEmit`, `eslint .`, `npm test`, and `next build`.
