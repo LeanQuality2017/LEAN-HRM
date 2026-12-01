@@ -72,6 +72,12 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     return null
   }
 
+  // /settings/* -> SUPER_ADMIN, COMPANY_ADMIN, HR
+  if (path === '/settings' || path.startsWith('/settings/')) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) return '/dashboard'
+    return null
+  }
+
   // General staff modules (/attendance, /work-reports, /performance, /leaves) -> staff roles
   if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'].includes(role)) {
     return '/dashboard'

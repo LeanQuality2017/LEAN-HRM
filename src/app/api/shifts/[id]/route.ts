@@ -119,7 +119,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       where: { shiftId: id },
     })
     if (assignmentCount > 0) {
-      throw new ApiError(400, 'Cannot delete shift: it is assigned to employees')
+      throw new ApiError(400, `Cannot delete shift: it is assigned to ${assignmentCount} employee(s)`)
     }
 
     await db.$transaction(async (tx) => {

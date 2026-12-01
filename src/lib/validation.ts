@@ -593,3 +593,18 @@ export const regularisationReviewSchema = z
     message: 'action or status (APPROVE/REJECT or APPROVED/REJECTED) is required',
     path: ['action'],
   })
+
+export const shiftBulkAssignSchema = z.object({
+  shiftId: shortString.min(1, 'shiftId required'),
+  employeeIds: z
+    .array(shortString.min(1))
+    .min(1, 'Select at least one employee')
+    .max(200, 'Cannot assign more than 200 employees at once'),
+  effectiveFrom: z
+    .string()
+    .min(1, 'effectiveFrom required')
+    .refine((val) => !isNaN(Date.parse(val)), {
+      message: 'Valid effectiveFrom date required (e.g. YYYY-MM-DD)',
+    }),
+  replaceOpenAssignment: z.boolean().default(true),
+})

@@ -298,7 +298,7 @@ describe('Shifts and Holidays Configuration API (Step 4.6)', () => {
 
     expect(res.status).toBe(400)
     const json = (await res.json()) as { error: string }
-    expect(json.error).toContain('assigned to employees')
+    expect(json.error).toContain('assigned to 2 employee(s)')
     expect(mockDb.shift.delete).not.toHaveBeenCalled()
   })
 
