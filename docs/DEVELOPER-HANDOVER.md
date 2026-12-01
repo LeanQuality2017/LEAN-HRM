@@ -214,6 +214,16 @@ npm run dev
 
 UniHR enforces strict quality and correctness gates before any work is committed.
 
+### 7.1 Run the preflight first (cold, honest gates)
+
+A warm `.next/types` directory plus `tsconfig.tsbuildinfo` makes `npx tsc --noEmit` report green on code that does not actually typecheck. That has produced false "all gates pass" reports in this repo before. `scripts/preflight.mjs` wipes the cache first, so what it prints is real:
+
+```powershell
+npm run preflight
+npm run preflight:full
+npm run preflight -- --fast
+```
+
 ### The 5 Standard Quality Commands
 ```bash
 # 1. Schema integrity
@@ -231,6 +241,25 @@ npm test
 # 5. Production Build
 npx next build
 ```
+
+### 7.3 Integration test environment
+
+The integration suites are fail-closed: they assert `current_database()` is `unihr_test` and `current_user` is `unihr_tester`, and refuse to run otherwise.
+
+```powershell
+Copy-Item .env.test.example .env.test   # once, then fill in real values
+```
+
+`.env.test` is gitignored. `.env.test.example` is committed and holds placeholders only. Some Prisma commands read `DATABASE_URL` even when you mean the test database, so set both in the same shell session before migrating:
+
+```powershell
+$env:DATABASE_URL      = "<test url>"
+$env:TEST_DATABASE_URL = "<test url>"
+npx prisma migrate deploy
+npx vitest run tests/integration
+```
+
+`npm run preflight` skips the integration suite, and says so, when `TEST_DATABASE_URL` is not set.
 
 ---
 
