@@ -76,7 +76,9 @@
     "deepmerge-ts": "^8.0.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4",
+    "@types/node": "^26.6.9",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "^5.1.1",

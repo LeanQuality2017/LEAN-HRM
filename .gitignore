@@ -75,3 +75,10 @@ scripts/postprocess_hrms_plan.py
 .aider-desk/
 
 /scratch/
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/

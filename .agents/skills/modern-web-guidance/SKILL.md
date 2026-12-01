@@ -8,6 +8,9 @@ description: |
 
 # Modern Web Guidance
 
+> [!NOTE]
+> **UniHR Project Boundary Notice:** In the UniHR repository, [`docs/ui/UI-GUIDELINES.md`](../../../docs/ui/UI-GUIDELINES.md) is the primary UI authority. Modern Web Guidance serves as an optional skill for web platform best practices and accessibility reference. It cannot override UniHR UI standards, owner decisions, architecture, or security requirements. Package installations or external network commands require explicit owner approval.
+
 Search and retrieve standardized modern web best practices at the **start** of implementing or updating any web UI, CSS layout/animation, or client-side JS logic (dates/timezones, sanitization, performance, accessibility, UX fixes) before writing ad-hoc solutions or adding dependencies.
 
 ## Primary Workflow
