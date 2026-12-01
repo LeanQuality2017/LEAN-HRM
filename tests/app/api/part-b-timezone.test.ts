@@ -75,9 +75,12 @@ vi.mock('@/lib/api-auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api-auth')>()
   return {
     ...actual,
-    requireAuth: vi.fn(async () => {
+    requireAuth: vi.fn(async (roles?: string[]) => {
       const auth = getAuthContext()
       if (!auth) throw new actual.ApiError(401, 'Unauthorized')
+      if (roles && roles.length > 0 && !roles.includes(auth.role)) {
+        throw new actual.ApiError(403, 'Forbidden: insufficient permissions')
+      }
       return auth
     }),
   }
@@ -126,10 +129,11 @@ describe('PART B - Timezone Governance & UTC Independence', () => {
     // Simulate instant 2026-03-31T19:00:00.000Z
     vi.useFakeTimers({ now: new Date('2026-03-31T19:00:00.000Z') })
 
+    // Self-punch via the web toggle is MANAGER+ only; EMPLOYEE is forbidden (see attendance-self-punch-authz.test.ts).
     setAuthContext({
       userId: 'u_emp_tz',
       employeeId: 'emp_tz_1',
-      role: ROLES.EMPLOYEE,
+      role: ROLES.MANAGER,
     })
 
     mockDb.employeeCompanyAssignment.findMany.mockResolvedValue([

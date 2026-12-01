@@ -11,7 +11,7 @@ import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 // POST /api/attendance - web check-in / check-out toggle for today
 export async function POST() {
   return handle(async () => {
-    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'])
     if (!auth.employeeId) throw new ApiError(400, 'Not an employee account')
     const employeeId = auth.employeeId
 

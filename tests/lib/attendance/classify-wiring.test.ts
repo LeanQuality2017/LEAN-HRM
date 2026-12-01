@@ -244,6 +244,8 @@ describe('Attendance Engine Wiring & Classification (Step 4.4)', () => {
 
   // 6. End-to-end route wiring: POST /api/attendance persists classification fields
   it('POST /api/attendance persists status, lateMinutes, earlyExitMinutes, otMinutes, isLop, shiftId, classifiedAt', async () => {
+    // Self-punch via the web toggle is MANAGER+ only; EMPLOYEE is forbidden (see attendance-self-punch-authz.test.ts).
+    setAuthContext({ role: ROLES.MANAGER, employeeId: 'emp_1' })
     mockDb.employeeShiftAssignment.findFirst.mockResolvedValue(null)
     mockDb.shift.findFirst.mockResolvedValue(shift930)
     mockDb.attendance.findUnique.mockResolvedValue(null)

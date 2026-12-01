@@ -198,7 +198,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       )}
 
       {!isAdmin && employeeId && (
-        <AttendanceWidget checkIn={myToday?.checkIn?.toISOString() ?? null} checkOut={myToday?.checkOut?.toISOString() ?? null} />
+        <AttendanceWidget checkIn={myToday?.checkIn?.toISOString() ?? null} checkOut={myToday?.checkOut?.toISOString() ?? null} canPunch={role !== 'EMPLOYEE'} />
       )}
 
       {isAdmin && !isLatePunchTab && (

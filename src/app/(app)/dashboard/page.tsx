@@ -288,7 +288,7 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Welcome, {name.split(' ')[0] ?? 'User'} 👋</h1>
-      {employeeId && <AttendanceWidget checkIn={todayAtt?.checkIn?.toISOString() ?? null} checkOut={todayAtt?.checkOut?.toISOString() ?? null} />}
+      {employeeId && <AttendanceWidget checkIn={todayAtt?.checkIn?.toISOString() ?? null} checkOut={todayAtt?.checkOut?.toISOString() ?? null} canPunch={role !== 'EMPLOYEE'} />}
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         <StatCard title="Pending Leaves" value={myLeaves} icon={CalendarX} tone={myLeaves ? 'warn' : 'default'} />
         <StatCard title="Reports Awaiting Review" value={myReports} icon={FileText} tone={myReports ? 'warn' : 'default'} />
