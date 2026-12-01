@@ -230,7 +230,7 @@ export async function PATCH(req: Request) {
 }
 
 // DELETE /api/fees — authenticate first; every authenticated role receives 405
-export async function DELETE(_req?: Request) {
+export async function DELETE(_req: Request) {
   return handle(async () => {
     await requireAuth()
     throw new ApiError(405, 'Fee payments cannot be deleted')

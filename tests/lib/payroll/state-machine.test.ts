@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validateAdjacentStatusTransition } from '@/app/api/payroll/route'
+import { validateAdjacentStatusTransition } from '@/lib/payroll/state-machine'
 import { PAYROLL_STATUS } from '@/lib/constants'
 
 describe('Payroll State Machine Transitions', () => {

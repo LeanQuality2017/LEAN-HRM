@@ -13,7 +13,7 @@ import {
 } from '@/lib/institute/scope'
 
 // GET /api/students - list institute students or fetch single student (?id=); STUDENT sees own record only
-export async function GET(req?: Request) {
+export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth()
     if (!isInstituteEnabled()) {
