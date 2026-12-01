@@ -119,6 +119,10 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
     })
   }
 
+  function delReq() {
+    return new Request('http://localhost:3001/api/fees', { method: 'DELETE' })
+  }
+
   it('records cash payment with allocated receipt, string amount, and ignores client companyId', async () => {
     currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
     const key = randomUUID()
@@ -278,13 +282,13 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
 
   it('DELETE authenticates first then returns 405 for every role', async () => {
     currentAuthUser = { id: '', role: '', employeeId: null }
-    expect((await feesDELETE()).status).toBe(401)
+    expect((await feesDELETE(delReq())).status).toBe(401)
     currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
-    expect((await feesDELETE()).status).toBe(405)
+    expect((await feesDELETE(delReq())).status).toBe(405)
     currentAuthUser = { id: mgrUserId, role: 'MANAGER', employeeId: null }
-    expect((await feesDELETE()).status).toBe(405)
+    expect((await feesDELETE(delReq())).status).toBe(405)
     currentAuthUser = { id: saUserId, role: 'SUPER_ADMIN', employeeId: null }
-    expect((await feesDELETE()).status).toBe(405)
+    expect((await feesDELETE(delReq())).status).toBe(405)
   })
 
   it('PATCH cannot change amount and GET serializes money as string', async () => {
