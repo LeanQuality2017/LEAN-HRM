@@ -13,7 +13,9 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
-    "devtools:mcp": "npx -y chrome-devtools-mcp@latest"
+    "devtools:mcp": "npx -y chrome-devtools-mcp@latest",
+    "preflight": "node scripts/preflight.mjs",
+    "preflight:full": "node scripts/preflight.mjs --full"
   },
   "dependencies": {
     "@prisma/client": "^6.11.1",

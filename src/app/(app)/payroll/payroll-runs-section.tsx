@@ -17,7 +17,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { toast } from '@/hooks/use-toast'
-import { fmtMoney } from '@/lib/constants'
+import { fmtMoney, PAYROLL_REASON_MIN } from '@/lib/constants'
 import { AlertTriangle, RotateCcw, CheckCircle2, Loader2, Play } from 'lucide-react'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -168,8 +168,8 @@ export function PayrollRunsSection({
   // F2: Revert a processed run
   async function handleRevert(runId: string) {
     const reason = revertReasons[runId] || ''
-    if (reason.trim().length < 5) {
-      toast({ title: 'Reason required', description: 'Revert reason must be at least 5 characters.', variant: 'destructive' })
+    if (reason.trim().length < PAYROLL_REASON_MIN) {
+      toast({ title: 'Reason required', description: `Revert reason must be at least ${PAYROLL_REASON_MIN} characters.`, variant: 'destructive' })
       return
     }
 
@@ -312,7 +312,7 @@ export function PayrollRunsSection({
                           </p>
                           <div className="space-y-3 mt-2">
                             <div className="space-y-1.5">
-                              <Label htmlFor={`revert-reason-${run.id}`} className="text-xs">Reason for Revert (Minimum 5 characters)</Label>
+                              <Label htmlFor={`revert-reason-${run.id}`} className="text-xs">Reason for Revert (Minimum {PAYROLL_REASON_MIN} characters)</Label>
                               <Input
                                 id={`revert-reason-${run.id}`}
                                 name="reason"
@@ -326,7 +326,7 @@ export function PayrollRunsSection({
                             </div>
                             <Button
                               type="button"
-                              disabled={loadingRunId === run.id || (revertReasons[run.id] || '').trim().length < 5}
+                              disabled={loadingRunId === run.id || (revertReasons[run.id] || '').trim().length < PAYROLL_REASON_MIN}
                               onClick={() => handleRevert(run.id)}
                               className="w-full bg-amber-700 hover:bg-amber-800 text-white text-xs"
                             >

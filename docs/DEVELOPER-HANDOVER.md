@@ -11,7 +11,7 @@
 **UniHR** is a unified multi-company Human Resource Management System (HRMS) built for a commercial group of three interconnected companies:
 1. **Alpha Technologies (`ALPHA`)**: Standard software & IT services enterprise.
 2. **Beta Solutions (`BETA`)**: Standard consulting and operations enterprise.
-3. **SkillEdge Academy (`SKILLEDGE`)**: A training and placement institute that manages both conventional employees (instructors/staff) and a full educational pipeline (students, courses, batches, fees, assessments, and corporate placements).
+3. **Ybroworlld Placement Institute (`YBW`)**: A training and placement institute that manages both conventional employees (instructors/staff) and a full educational pipeline (students, courses, batches, fees, assessments, and corporate placements).
 
 ### Core System Capabilities
 - **Multi-Tenant / Multi-Company Separation**: Unified login for all employees, HR, and executives across group companies with strict cryptographic and database tenant isolation.
@@ -62,7 +62,7 @@ One of the most critical domain invariants in UniHR is the distinction between *
 |                                                                                         |
 |   +-------------------+          +--------------------+          +------------------+   |
 |   |      Company      |<---------| UserCompanyScope   |--------->|       User       |   |
-|   | (ALPHA/BETA/SKILL)|          | (Admin Authority)  |          | (Login / Auth)   |   |
+|   | (ALPHA/BETA/YBW)  |          | (Admin Authority)  |          | (Login / Auth)   |   |
 |   +-------------------+          +--------------------+          +------------------+   |
 |             ^                                                              ^            |
 |             |                                                              |            |

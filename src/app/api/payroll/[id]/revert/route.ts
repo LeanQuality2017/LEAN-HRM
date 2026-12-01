@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, assertCompanyInScope, getScopedCompanyIds } from '@/lib/api-auth'
-import { ROLES, PAYROLL_STATUS } from '@/lib/constants'
+import { ROLES, PAYROLL_STATUS, PAYROLL_REASON_MIN } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { logAudit } from '@/lib/audit'
 
 const revertSchema = z.object({
-  reason: z.string().min(5, 'Reason must be at least 5 characters'),
+  reason: z.string().trim().min(PAYROLL_REASON_MIN, `Reason must be at least ${PAYROLL_REASON_MIN} characters`),
 })
 
 // POST /api/payroll/[id]/revert - SUPER_ADMIN only reverts PROCESSED payroll to DRAFT

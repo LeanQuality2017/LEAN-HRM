@@ -35,6 +35,11 @@ export const FEE_KINDS = ['PAYMENT', 'REFUND'] as const
 export const FEE_STATUSES = ['PENDING', 'CONFIRMED', 'BOUNCED', 'VOID'] as const
 // Minimum character length for both fee refund and fee void reasons
 export const FEE_REASON_MIN = 10
+
+// Minimum length for a free-text reason on a payroll revert. Enforced in the
+// revert dialog, the revert API schema, and covered by tests/lib/payroll/reason-min.test.ts.
+export const PAYROLL_REASON_MIN = 5
+
 export const FEE_KIND = {
   PAYMENT: 'PAYMENT',
   REFUND: 'REFUND',

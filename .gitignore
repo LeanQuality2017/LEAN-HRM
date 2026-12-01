@@ -34,6 +34,7 @@ yarn-error.log*
 .env*
 .env
 !.env.example
+!.env.test.example
 
 # database
 db/*.db
@@ -82,3 +83,6 @@ scripts/postprocess_hrms_plan.py
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+# preflight transcript (regenerate with `npm run preflight`)
+preflight.log
