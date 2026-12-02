@@ -4,7 +4,6 @@ import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { ApplyLeaveButton } from './apply-button'
 import { fmtDate } from '@/lib/constants'
 import { CalendarX } from 'lucide-react'
@@ -17,12 +16,16 @@ import {
   getLeaveYearBoundaries,
 } from '@/lib/leave'
 
-function statusBadge(s: string) {
-  const map: Record<string, string> = {
-    PENDING: 'bg-amber-100 text-amber-800', APPROVED: 'bg-emerald-100 text-emerald-800',
-    REJECTED: 'bg-red-100 text-red-800', CANCELLED: 'bg-gray-100 text-gray-700',
-  }
-  return <Badge className={`${map[s]} text-[10px] border-0`}>{s}</Badge>
+function statusText(s: string) {
+  const cls =
+    s === 'PENDING'
+      ? 'text-amber-700'
+      : s === 'APPROVED'
+        ? 'text-emerald-700'
+        : s === 'REJECTED'
+          ? 'text-destructive'
+          : 'text-muted-foreground'
+  return <span className={`font-medium text-xs ${cls}`}>{s}</span>
 }
 
 export default async function LeavesPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
@@ -123,60 +126,81 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h1 className="text-xl font-bold">My Leaves</h1>
         <div className="flex gap-2">
-          {isAdmin && <Button asChild variant="outline"><Link href="/leaves/approvals">Review Requests</Link></Button>}
+          {isAdmin && <Button asChild variant="outline" className="min-h-11"><Link href="/leaves/approvals">Review Requests</Link></Button>}
           {employeeId && balanceCards.length > 0 && <ApplyLeaveButton leaveTypes={balanceCards} />}
         </div>
       </div>
 
       {employeeId && balanceCards.length > 0 && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {balanceCards.map((bc) => (
-            <Card key={bc.id} className="p-3 border">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-medium text-muted-foreground truncate" title={bc.name}>
-                  {bc.name}
-                </span>
-                {bc.isUnpaid && <Badge variant="secondary" className="text-[10px]">Unpaid</Badge>}
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">Leave balance</h2>
+          <Card>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 border-b border-border">
+                    <tr>
+                      <th scope="col" className="p-3 text-left font-medium">Leave type</th>
+                      <th scope="col" className="p-3 text-right font-medium">Credited</th>
+                      <th scope="col" className="p-3 text-right font-medium">Used</th>
+                      <th scope="col" className="p-3 text-right font-medium">Pending</th>
+                      <th scope="col" className="p-3 text-right font-medium">Available</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {balanceCards.map((bc) => (
+                      <tr key={bc.id} className="border-t hover:bg-muted/40">
+                        <td className="p-3 font-medium">
+                          {bc.name}
+                          {bc.isUnpaid && <span className="ml-2 text-xs font-normal text-muted-foreground">Unpaid</span>}
+                        </td>
+                        <td className="p-3 text-right tabular-nums text-muted-foreground">
+                          {bc.isUnpaid ? '-' : bc.credited}
+                        </td>
+                        <td className="p-3 text-right tabular-nums text-muted-foreground">
+                          {bc.isUnpaid ? '-' : bc.used}
+                        </td>
+                        <td className="p-3 text-right tabular-nums text-muted-foreground">
+                          {bc.isUnpaid ? '-' : bc.pending}
+                        </td>
+                        <td className="p-3 text-right font-semibold tabular-nums">
+                          {bc.isUnpaid ? '-' : bc.available}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="text-2xl font-bold">{bc.isUnpaid ? '—' : bc.available}</span>
-                {!bc.isUnpaid && <span className="text-xs text-muted-foreground">days left</span>}
-              </div>
-              {!bc.isUnpaid && (
-                <div className="mt-1 text-[11px] text-muted-foreground truncate">
-                  Credited: {bc.credited} · Used: {bc.used}{bc.pending > 0 ? ` · Pending: ${bc.pending}` : ''}
-                </div>
-              )}
-            </Card>
-          ))}
-        </div>
+            </CardContent>
+          </Card>
+        </section>
       )}
 
       <Card>
         <CardContent className="p-0">
           <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
+              <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
                 <tr>
-                  <th className="p-3 font-medium">Type</th>
-                  <th className="p-3 font-medium">From</th>
-                  <th className="p-3 font-medium">To</th>
-                  <th className="p-3 font-medium">Days</th>
-                  <th className="p-3 font-medium">Reason</th>
-                  <th className="p-3 font-medium">Status</th>
-                  <th className="p-3 font-medium">Reviewer</th>
+                  <th scope="col" className="p-3 font-medium">Type</th>
+                  <th scope="col" className="p-3 font-medium">From</th>
+                  <th scope="col" className="p-3 font-medium">To</th>
+                  <th scope="col" className="p-3 text-right font-medium">Days</th>
+                  <th scope="col" className="p-3 font-medium">Reason</th>
+                  <th scope="col" className="p-3 font-medium">Status</th>
+                  <th scope="col" className="p-3 font-medium">Reviewer</th>
                 </tr>
               </thead>
               <tbody>
                 {myLeaves.map((l) => (
                   <tr key={l.id} className="border-t hover:bg-muted/40">
                     <td className="p-3 font-medium">{l.leaveType.name}</td>
-                    <td className="p-3 whitespace-nowrap">{fmtDate(l.startDate)}</td>
-                    <td className="p-3 whitespace-nowrap">{fmtDate(l.endDate)}</td>
-                    <td className="p-3">{l.days}</td>
+                    <td className="p-3 whitespace-nowrap tabular-nums">{fmtDate(l.startDate)}</td>
+                    <td className="p-3 whitespace-nowrap tabular-nums">{fmtDate(l.endDate)}</td>
+                    <td className="p-3 text-right tabular-nums">{l.days}</td>
                     <td className="p-3 max-w-[220px] truncate" title={l.reason}>{l.reason}</td>
-                    <td className="p-3">{statusBadge(l.status)}</td>
-                    <td className="p-3 text-xs text-muted-foreground">{l.reviewedBy?.name ?? '—'}{l.reviewComment ? ` · ${l.reviewComment}` : ''}</td>
+                    <td className="p-3">{statusText(l.status)}</td>
+                    <td className="p-3 text-xs text-muted-foreground">{l.reviewedBy?.name ?? '-'}{l.reviewComment ? ` · ${l.reviewComment}` : ''}</td>
                   </tr>
                 ))}
                 {!myLeaves.length && (

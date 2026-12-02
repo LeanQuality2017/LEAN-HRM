@@ -2,7 +2,6 @@ import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
 import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { StatCard } from '@/components/stat-card'
 import { RecordPlacementButton } from './actions'
 import { fmtDate, fmtMoney } from '@/lib/constants'
@@ -10,6 +9,15 @@ import { Handshake, TrendingUp, IndianRupee } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 import { computeAveragePlacementSalary } from '@/lib/institute/money'
 import { serializeMoney } from '@/lib/payroll/money'
+
+function placementStatusText(status: string) {
+  const map: Record<string, string> = {
+    JOINED: 'text-emerald-700 font-medium',
+    PLACED: 'text-emerald-700 font-medium',
+    WITHDRAWN: 'text-destructive font-medium',
+  }
+  return <span className={`text-xs ${map[status] ?? 'text-muted-foreground'}`}>{status}</span>
+}
 
 export default async function PlacementsPage() {
   const auth = await getAuth()
@@ -56,29 +64,28 @@ export default async function PlacementsPage() {
         <CardContent className="p-0">
           <div className="overflow-x-auto max-h-[60vh] overflow-y-auto">
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
+              <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
                 <tr>
-                  <th className="p-3 font-medium">Student</th>
-                  <th className="p-3 font-medium">Company</th>
-                  <th className="p-3 font-medium">Role</th>
-                  <th className="p-3 font-medium text-right">CTC</th>
-                  <th className="p-3 font-medium">Placed On</th>
-                  <th className="p-3 font-medium">Status</th>
+                  <th scope="col" className="p-3 font-medium">Student</th>
+                  <th scope="col" className="p-3 font-medium">Company</th>
+                  <th scope="col" className="p-3 font-medium">Role</th>
+                  <th scope="col" className="p-3 font-medium text-right">CTC</th>
+                  <th scope="col" className="p-3 font-medium text-right">Placed On</th>
+                  <th scope="col" className="p-3 font-medium">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {placements.map((p) => (
-                  <tr key={p.id} className="border-t hover:bg-muted/40">
-                    <td className="p-3"><div className="font-medium">{p.student.name}</div><div className="text-xs text-muted-foreground">{p.student.code} · {p.student.qualification ?? '—'}</div></td>
+                  <tr key={p.id} className="border-t border-border hover:bg-muted/40">
+                    <td className="p-3">
+                      <div className="font-medium">{p.student.name}</div>
+                      <div className="text-xs text-muted-foreground"><span className="font-mono">{p.student.code}</span> · {p.student.qualification ?? '—'}</div>
+                    </td>
                     <td className="p-3 font-medium">{p.companyName}</td>
                     <td className="p-3">{p.role}</td>
                     <td className="p-3 text-right font-semibold tabular-nums">{p.salary != null ? fmtMoney(serializeMoney(p.salary)) : '—'}</td>
-                    <td className="p-3 whitespace-nowrap text-xs">{fmtDate(p.placedAt)}</td>
-                    <td className="p-3">
-                      <Badge className={p.status === 'JOINED' ? 'bg-emerald-100 text-emerald-800 border-0 text-[10px]' : p.status === 'PLACED' ? 'bg-teal-100 text-teal-800 border-0 text-[10px]' : 'bg-gray-100 text-gray-600 border-0 text-[10px]'}>
-                        {p.status}
-                      </Badge>
-                    </td>
+                    <td className="p-3 text-right whitespace-nowrap text-xs tabular-nums">{fmtDate(p.placedAt)}</td>
+                    <td className="p-3">{placementStatusText(p.status)}</td>
                   </tr>
                 ))}
                 {!placements.length && (
@@ -89,6 +96,9 @@ export default async function PlacementsPage() {
           </div>
         </CardContent>
       </Card>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {placements.length > 0 ? `Showing 1 to ${placements.length} of ${placements.length} records` : 'Showing 0 of 0 records'}
+      </p>
     </div>
   )
 }

@@ -3,7 +3,6 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { NewAnnouncementButton } from './new-button'
 import { fmtDate } from '@/lib/constants'
 import { Megaphone } from 'lucide-react'
@@ -43,24 +42,33 @@ export default async function AnnouncementsPage() {
         {canPost && companies.length > 0 && <NewAnnouncementButton companies={companies} />}
       </div>
 
-      <div className="space-y-3 max-w-3xl">
-        {announcements.map((a) => (
-          <Card key={a.id}>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Megaphone className="h-4 w-4 text-teal-700" />
-                <span className="font-semibold text-sm">{a.title}</span>
-                {a.company ? <Badge variant="outline" className="text-[10px]">{a.company.code}</Badge> : <Badge className="bg-teal-700 text-[10px]">ALL COMPANIES</Badge>}
-                <span className="text-[10px] text-muted-foreground ml-auto">{a.createdBy.name} · {fmtDate(a.createdAt)}</span>
+      <Card className="max-w-3xl">
+        <CardContent className="p-0">
+          <div className="divide-y divide-border">
+            {announcements.map((a) => (
+              <div key={a.id} className="p-4 hover:bg-muted/30">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-semibold text-sm">{a.title}</span>
+                  {a.company ? (
+                    <span className="font-mono text-xs text-muted-foreground">{a.company.code}</span>
+                  ) : (
+                    <span className="text-xs font-medium text-teal-700">All Companies</span>
+                  )}
+                  <span className="text-xs text-muted-foreground tabular-nums sm:ml-auto">{a.createdBy.name} · {fmtDate(a.createdAt)}</span>
+                </div>
+                <p className="text-sm mt-2 whitespace-pre-line text-foreground/90">{a.content}</p>
               </div>
-              <p className="text-sm mt-2 whitespace-pre-line text-foreground/90">{a.content}</p>
-            </CardContent>
-          </Card>
-        ))}
-        {!announcements.length && (
-          <div className="p-10 text-center text-muted-foreground"><Megaphone className="h-8 w-8 mx-auto mb-2 opacity-40" />No announcements yet.</div>
-        )}
-      </div>
+            ))}
+            {!announcements.length && (
+              <div className="p-10 text-center text-muted-foreground space-y-2">
+                <Megaphone className="h-8 w-8 mx-auto opacity-40" />
+                <p className="text-sm font-medium text-foreground">No announcements yet</p>
+                <p className="text-xs">Company-wide and group-wide updates will appear here.</p>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   )
 }

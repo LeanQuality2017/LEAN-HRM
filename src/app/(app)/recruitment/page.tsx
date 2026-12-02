@@ -3,12 +3,16 @@ export const dynamic = 'force-dynamic'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { NewJobButton, AddCandidateButton, CandidateStageSelect, JobStatusToggle } from './actions'
 import { fmtDate } from '@/lib/constants'
 import { Briefcase } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
+
+function jobStatusText(status: string) {
+  const cls = status === 'OPEN' ? 'text-emerald-700 font-medium' : 'text-muted-foreground'
+  return <span className={`text-xs ${cls}`}>{status}</span>
+}
 
 export default async function RecruitmentPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
@@ -106,8 +110,8 @@ export default async function RecruitmentPage({ searchParams }: { searchParams?:
         <TabsContent value="pipeline">
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-3">
             {['NEW', 'SCREENING', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED'].map((s) => (
-              <div key={s} className="rounded-md border p-2 text-center">
-                <div className="text-lg font-bold">{stageCount(s)}</div>
+              <div key={s} className="rounded-md border border-border p-2 text-center bg-card">
+                <div className="text-lg font-bold tabular-nums">{stageCount(s)}</div>
                 <div className="text-[10px] text-muted-foreground">{s}</div>
               </div>
             ))}
@@ -116,24 +120,24 @@ export default async function RecruitmentPage({ searchParams }: { searchParams?:
             <CardContent className="p-0">
               <div className="overflow-x-auto max-h-[60vh] overflow-y-auto">
                 <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
+                  <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
                     <tr>
-                      <th className="p-3 font-medium">Candidate</th>
-                      <th className="p-3 font-medium">Applied For</th>
-                      <th className="p-3 font-medium">Exp</th>
-                      <th className="p-3 font-medium">Summary</th>
-                      <th className="p-3 font-medium">Applied On</th>
-                      <th className="p-3 font-medium">Stage</th>
+                      <th scope="col" className="p-3 font-medium">Candidate</th>
+                      <th scope="col" className="p-3 font-medium">Applied For</th>
+                      <th scope="col" className="p-3 font-medium text-right">Exp</th>
+                      <th scope="col" className="p-3 font-medium">Summary</th>
+                      <th scope="col" className="p-3 font-medium">Applied On</th>
+                      <th scope="col" className="p-3 font-medium">Stage</th>
                     </tr>
                   </thead>
                   <tbody>
                     {applications.map((a) => (
-                      <tr key={a.id} className="border-t hover:bg-muted/40">
+                      <tr key={a.id} className="border-t border-border hover:bg-muted/40">
                         <td className="p-3"><div className="font-medium">{a.name}</div><div className="text-xs text-muted-foreground">{a.email}{a.phone ? ` · ${a.phone}` : ''}</div></td>
-                        <td className="p-3"><Badge variant="outline" className="text-[10px]">{a.jobOpening.company.code}</Badge> {a.jobOpening.title}</td>
-                        <td className="p-3">{a.experience}y</td>
-                        <td className="p-3 max-w-[200px] truncate text-xs text-muted-foreground" title={a.resumeNote ?? ''}>{a.resumeNote ?? '—'}</td>
-                        <td className="p-3 whitespace-nowrap text-xs text-muted-foreground">{fmtDate(a.createdAt)}</td>
+                        <td className="p-3"><span className="font-mono text-xs text-muted-foreground mr-1.5">{a.jobOpening.company.code}</span>{a.jobOpening.title}</td>
+                        <td className="p-3 text-right tabular-nums">{a.experience}y</td>
+                        <td className="p-3 max-w-[200px] truncate text-xs text-muted-foreground" title={a.resumeNote ?? ''}>{a.resumeNote ?? '-'}</td>
+                        <td className="p-3 whitespace-nowrap text-xs text-muted-foreground tabular-nums">{fmtDate(a.createdAt)}</td>
                         <td className="p-3"><CandidateStageSelect id={a.id} status={a.status} /></td>
                       </tr>
                     ))}
@@ -160,11 +164,11 @@ export default async function RecruitmentPage({ searchParams }: { searchParams?:
                 <CardHeader className="pb-2 flex-row items-start justify-between space-y-0">
                   <div>
                     <CardTitle className="text-sm">{j.title}</CardTitle>
-                    <p className="text-xs text-muted-foreground mt-0.5">{j.company.code} · {j.department ?? '—'} · {j.openings} position(s)</p>
+                    <p className="text-xs text-muted-foreground mt-0.5 tabular-nums"><span className="font-mono">{j.company.code}</span> · {j.department ?? '-'} · {j.openings} position(s)</p>
                   </div>
                   <div className="flex flex-col items-end gap-1">
-                    <Badge className={j.status === 'OPEN' ? 'bg-emerald-100 text-emerald-800 border-0 text-[10px]' : 'bg-gray-100 text-gray-600 border-0 text-[10px]'}>{j.status}</Badge>
-                    <span className="text-[10px] text-muted-foreground">{j._count.applications} applicant(s)</span>
+                    {jobStatusText(j.status)}
+                    <span className="text-xs text-muted-foreground tabular-nums">{j._count.applications} applicant(s)</span>
                   </div>
                 </CardHeader>
                 <CardContent>

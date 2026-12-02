@@ -23,6 +23,8 @@ export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[]
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [form, setForm] = useState({ leaveTypeId: '', startDate: '', endDate: '', reason: '' })
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [submitted, setSubmitted] = useState(false)
 
   const selectedType = leaveTypes.find((lt) => lt.id === form.leaveTypeId)
   const available = selectedType?.available ?? 0
@@ -42,46 +44,96 @@ export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[]
   const isOverdrawn = Boolean(!isUnpaid && form.leaveTypeId && requestedDays > available)
 
   async function submit() {
-    if (!form.leaveTypeId || !form.startDate || !form.endDate || !form.reason) {
-      return toast({ title: 'Missing fields', description: 'Fill all fields before submitting.', variant: 'destructive' })
+    setSubmitted(true)
+    setErrorMsg(null)
+    if (!form.leaveTypeId || !form.startDate || !form.endDate || !form.reason.trim()) {
+      const msg = 'Fill all fields before submitting.'
+      setErrorMsg(msg)
+      return toast({ title: 'Missing fields', description: msg, variant: 'destructive' })
     }
     if (isOverdrawn) {
+      const msg = `Available ${available} days, you requested ${requestedDays}`
+      setErrorMsg(msg)
       return toast({
         title: 'Insufficient Balance',
-        description: `Available ${available} days, you requested ${requestedDays}`,
+        description: msg,
         variant: 'destructive',
       })
     }
     setLoading(true)
-    const res = await fetch('/api/leaves', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) })
+    const res = await fetch('/api/leaves', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form),
+    })
     const json = await res.json()
     setLoading(false)
-    if (!res.ok) return toast({ title: 'Error', description: json.error, variant: 'destructive' })
-    toast({ title: '✅ Leave applied', description: 'Sent for approval.' })
+    if (!res.ok) {
+      const msg = json.error || 'Failed to submit leave application.'
+      setErrorMsg(msg)
+      return toast({ title: 'Error', description: msg, variant: 'destructive' })
+    }
+    toast({ title: 'Leave applied', description: 'Sent for approval.' })
     setOpen(false)
+    setSubmitted(false)
+    setErrorMsg(null)
     setForm({ leaveTypeId: '', startDate: '', endDate: '', reason: '' })
     router.refresh()
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) {
+          setSubmitted(false)
+          setErrorMsg(null)
+        }
+      }}
+    >
       <DialogTrigger asChild>
-        <Button className="bg-teal-700 hover:bg-teal-800"><Plus className="h-4 w-4 mr-1.5" /> Apply Leave</Button>
+        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+          <Plus className="h-4 w-4 mr-1.5" /> Apply Leave
+        </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader><DialogTitle>Apply for Leave</DialogTitle></DialogHeader>
         <div className="space-y-3">
+          {errorMsg && (
+            <div
+              id="apply-leave-error"
+              role="alert"
+              aria-live="polite"
+              className="flex items-center gap-1.5 text-xs text-destructive bg-destructive/10 p-2.5 rounded-lg border border-destructive"
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <Label>Leave Type</Label>
+              <Label htmlFor="apply-leave-type">Leave Type</Label>
               {selectedType && (
-                <span className="text-xs text-muted-foreground font-medium">
+                <span className="text-xs text-muted-foreground font-medium tabular-nums">
                   {isUnpaid ? 'LOP / Unpaid' : `Available: ${available} day(s)`}
                 </span>
               )}
             </div>
-            <Select value={form.leaveTypeId} onValueChange={(v) => setForm({ ...form, leaveTypeId: v })}>
-              <SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger>
+            <Select
+              value={form.leaveTypeId}
+              onValueChange={(v) => setForm({ ...form, leaveTypeId: v })}
+              name="leaveTypeId"
+            >
+              <SelectTrigger
+                id="apply-leave-type"
+                autoFocus
+                aria-invalid={submitted && !form.leaveTypeId ? true : undefined}
+                aria-describedby={errorMsg ? 'apply-leave-error' : undefined}
+                className="min-h-11 w-full"
+              >
+                <SelectValue placeholder="Select type" />
+              </SelectTrigger>
               <SelectContent>
                 {leaveTypes.map((lt) => (
                   <SelectItem key={lt.id} value={lt.id}>
@@ -91,32 +143,64 @@ export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[]
               </SelectContent>
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label>From</Label>
-              <Input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+              <Label htmlFor="apply-leave-from">From</Label>
+              <Input
+                id="apply-leave-from"
+                name="startDate"
+                type="date"
+                value={form.startDate}
+                onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                aria-invalid={submitted && !form.startDate ? true : undefined}
+                aria-describedby={errorMsg ? 'apply-leave-error' : undefined}
+                className="min-h-11"
+              />
             </div>
             <div className="space-y-1.5">
-              <Label>To</Label>
-              <Input type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+              <Label htmlFor="apply-leave-to">To</Label>
+              <Input
+                id="apply-leave-to"
+                name="endDate"
+                type="date"
+                value={form.endDate}
+                onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                aria-invalid={submitted && !form.endDate ? true : undefined}
+                aria-describedby={errorMsg ? 'apply-leave-error' : undefined}
+                className="min-h-11"
+              />
             </div>
           </div>
           {requestedDays > 0 && (
-            <div className="text-xs text-muted-foreground">
-              Requested: <span className="font-semibold text-foreground">{requestedDays}</span> day(s)
+            <div className="text-xs text-muted-foreground tabular-nums">
+              Requested: <span className="font-semibold text-foreground tabular-nums">{requestedDays}</span> day(s)
             </div>
           )}
           {isOverdrawn && (
-            <div className="flex items-center gap-1.5 text-xs text-red-600 bg-red-50 p-2 rounded border border-red-200">
+            <div className="flex items-center gap-1.5 text-xs text-destructive bg-destructive/10 p-2 rounded border border-destructive">
               <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-              <span>Available {available} days, you requested {requestedDays}</span>
+              <span className="tabular-nums">Available {available} days, you requested {requestedDays}</span>
             </div>
           )}
           <div className="space-y-1.5">
-            <Label>Reason</Label>
-            <Textarea value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Reason for leave" rows={3} />
+            <Label htmlFor="apply-leave-reason">Reason</Label>
+            <Textarea
+              id="apply-leave-reason"
+              name="reason"
+              value={form.reason}
+              onChange={(e) => setForm({ ...form, reason: e.target.value })}
+              placeholder="Reason for leave"
+              rows={3}
+              aria-invalid={submitted && !form.reason.trim() ? true : undefined}
+              aria-describedby={errorMsg ? 'apply-leave-error' : undefined}
+            />
           </div>
-          <Button onClick={submit} disabled={loading || isOverdrawn} className="w-full bg-teal-700 hover:bg-teal-800 disabled:opacity-50">
+          <Button
+            type="button"
+            onClick={submit}
+            disabled={loading || isOverdrawn}
+            className="w-full min-h-11 bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50"
+          >
             {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Submit Application
           </Button>
         </div>

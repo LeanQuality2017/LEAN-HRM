@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Clock } from 'lucide-react'
 import { NewShiftButton, EditShiftButton, DeleteShiftButton, AssignShiftButton } from './actions'
@@ -57,7 +56,7 @@ export default async function ShiftsPage() {
     id: emp.id,
     name: emp.user.name,
     code: emp.employeeCode,
-    companyCode: emp.assignments[0]?.company.code ?? '—',
+    companyCode: emp.assignments[0]?.company.code ?? '-',
   }))
 
   const shiftsByCompany = new Map<string, typeof shifts>()
@@ -76,11 +75,11 @@ export default async function ShiftsPage() {
             {shifts.length} shifts across {companies.length} companies
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button asChild variant="outline" className="min-h-11">
             <Link href="/settings/holidays">Manage holidays</Link>
           </Button>
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className="min-h-11">
             <Link href="/settings/week-off">Week-off policy</Link>
           </Button>
           <NewShiftButton companies={companies} />
@@ -106,12 +105,12 @@ export default async function ShiftsPage() {
             return (
               <Card key={company.id}>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">{companyLabel}</CardTitle>
+                  <CardTitle className="text-sm font-mono">{companyLabel}</CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-muted/80 text-left">
+                      <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
                         <tr>
                           <th scope="col" className="p-3 font-medium">Name</th>
                           <th scope="col" className="p-3 font-medium">Timings</th>
@@ -129,20 +128,20 @@ export default async function ShiftsPage() {
                           return (
                             <tr key={shift.id} className="border-t hover:bg-muted/40">
                               <td className="p-3 font-medium">{shift.name}</td>
-                              <td className="p-3 whitespace-nowrap">
+                              <td className="p-3 whitespace-nowrap tabular-nums">
                                 <span>{shift.startTime} - {shift.endTime}</span>
                                 {overnight && (
-                                  <Badge variant="outline" className="text-[10px] ml-2">
+                                  <span className="ml-2 text-xs font-medium text-muted-foreground">
                                     overnight
-                                  </Badge>
+                                  </span>
                                 )}
                               </td>
-                              <td className="p-3 whitespace-nowrap">{shift.breakMinutes} min</td>
-                              <td className="p-3 whitespace-nowrap">{shift.graceMinutes} min</td>
+                              <td className="p-3 whitespace-nowrap tabular-nums">{shift.breakMinutes} min</td>
+                              <td className="p-3 whitespace-nowrap tabular-nums">{shift.graceMinutes} min</td>
                               <td className="p-3 whitespace-nowrap tabular-nums">
                                 {formatMultiplier(shift.weekoffMultiplier.toString())}
                               </td>
-                              <td className="p-3 whitespace-nowrap">
+                              <td className="p-3 whitespace-nowrap tabular-nums">
                                 {shift._count.assignments === 0 ? (
                                   <span className="text-muted-foreground">Not assigned yet</span>
                                 ) : (
@@ -151,11 +150,11 @@ export default async function ShiftsPage() {
                               </td>
                               <td className="p-3">
                                 {shift.isDefault ? (
-                                  <Badge className="text-[10px] border-0 bg-emerald-100 text-emerald-800">
+                                  <span className="text-xs font-medium text-teal-700">
                                     Default
-                                  </Badge>
+                                  </span>
                                 ) : (
-                                  '—'
+                                  <span className="text-muted-foreground">-</span>
                                 )}
                               </td>
                               <td className="p-3">

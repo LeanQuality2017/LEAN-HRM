@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CalendarOff } from 'lucide-react'
 import { formatWeeklyOffDays, workingDaysPerWeek } from '@/lib/calendar/week-off'
@@ -41,11 +40,11 @@ export default async function WeekOffPage() {
               : 'Read-only view for your assigned companies.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button asChild variant="outline" className="min-h-11">
             <Link href="/settings/shifts">Shifts</Link>
           </Button>
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className="min-h-11">
             <Link href="/settings/holidays">Holidays</Link>
           </Button>
         </div>
@@ -79,9 +78,11 @@ export default async function WeekOffPage() {
                     <tr key={company.id} className="border-t hover:bg-muted/40">
                       <td className="p-3 font-medium">
                         <div className="flex items-center gap-2">
-                          <span>{company.code} · {company.name}</span>
+                          <span>
+                            <span className="font-mono">{company.code}</span> · {company.name}
+                          </span>
                           {!company.isActive && (
-                            <Badge variant="outline" className="text-[10px]">Inactive</Badge>
+                            <span className="text-xs font-medium text-muted-foreground">INACTIVE</span>
                           )}
                         </div>
                       </td>
@@ -89,9 +90,9 @@ export default async function WeekOffPage() {
                         {company.timezone}
                       </td>
                       <td className="p-3">
-                        <Badge variant="secondary" className="font-normal">
+                        <span className="tabular-nums">
                           {formatWeeklyOffDays(company.weeklyOffDays)}
-                        </Badge>
+                        </span>
                       </td>
                       <td className="p-3 text-right tabular-nums">
                         {workingDaysPerWeek(company.weeklyOffDays)} days / week

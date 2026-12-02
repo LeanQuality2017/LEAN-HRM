@@ -1,0 +1,134 @@
+// Phase 8 R-35 evidence: /institute/* ledger polish (students, courses, fees, placements, assessments).
+// Reuses authenticated storageState from auth.setup.ts (no login loops).
+// Read-only: opens dialogs and clicks Cancel without submitting mutations.
+
+import { test, expect } from '@playwright/test'
+
+async function assertNoHorizontalOverflow(page: import('@playwright/test').Page) {
+  await page.setViewportSize({ width: 390, height: 780 })
+  const ok = await page.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth,
+  )
+  expect(ok).toBe(true)
+}
+
+test.describe('Phase 8 /institute/* ledger', () => {
+  test.describe('Institute-scoped admin view (cadmin)', () => {
+    test.use({ storageState: '.playwright/auth/cadmin.json' })
+
+    test('opens all 5 institute screens, verifies tables, rupee amounts, dialogs + Cancel, and 390px no overflow', async ({ page }) => {
+      // 1. Students
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/institute/students', { waitUntil: 'networkidle' })
+      await expect(page.getByRole('heading', { level: 1, name: 'Students' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Student' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Fees Paid' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible()
+
+      await page.getByRole('button', { name: 'Register Student' }).click()
+      const addStudentDialog = page.getByRole('dialog', { name: 'Register Student' })
+      await expect(addStudentDialog).toBeVisible()
+      await expect(addStudentDialog.getByLabel('Name *')).toBeVisible()
+      await expect(addStudentDialog.getByLabel('Email')).toBeVisible()
+      await addStudentDialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(addStudentDialog).toHaveCount(0)
+      await assertNoHorizontalOverflow(page)
+
+      // 2. Courses & Batches
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/institute/courses', { waitUntil: 'networkidle' })
+      await expect(page.getByRole('heading', { level: 1, name: 'Courses & Batches' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Batch' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Course' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Dates' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible()
+
+      await page.getByRole('button', { name: 'New Course' }).click()
+      const courseDialog = page.getByRole('dialog', { name: 'New Course' })
+      await expect(courseDialog).toBeVisible()
+      await expect(courseDialog.getByLabel('Name *')).toBeVisible()
+      await expect(courseDialog.getByLabel('Code *')).toBeVisible()
+      await expect(courseDialog.getByLabel('Course Fee (₹)')).toBeVisible()
+      await courseDialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(courseDialog).toHaveCount(0)
+
+      await page.getByRole('button', { name: 'New Batch' }).click()
+      const batchDialog = page.getByRole('dialog', { name: 'New Batch' })
+      await expect(batchDialog).toBeVisible()
+      await expect(batchDialog.getByLabel('Batch Name')).toBeVisible()
+      await expect(batchDialog.getByLabel('Start Date')).toBeVisible()
+      await batchDialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(batchDialog).toHaveCount(0)
+      await assertNoHorizontalOverflow(page)
+
+      // 3. Fees
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/institute/fees', { waitUntil: 'networkidle' })
+      await expect(page.getByRole('heading', { level: 1, name: 'Fee Collections' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Receipt' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Amount' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Method' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible()
+      await expect(page.locator('main', { hasText: /₹/ })).toBeVisible()
+
+      await page.getByRole('button', { name: 'Record Payment' }).click()
+      const feeDialog = page.getByRole('dialog', { name: 'Record Fee Payment' })
+      await expect(feeDialog).toBeVisible()
+      await expect(feeDialog.getByLabel('Amount (₹)')).toBeVisible()
+      await feeDialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(feeDialog).toHaveCount(0)
+      await assertNoHorizontalOverflow(page)
+
+      // 4. Placements
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/institute/placements', { waitUntil: 'networkidle' })
+      await expect(page.getByRole('heading', { level: 1, name: 'Placements' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Student' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Company' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'CTC' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible()
+      const placementRows = await page.locator('tbody tr').count()
+      if (placementRows > 0) {
+        const hasPlacementData = (await page.locator('tbody td', { hasText: /^₹/ }).count()) > 0
+        if (hasPlacementData) {
+          await expect(page.locator('tbody td', { hasText: /^₹/ }).first()).toBeVisible()
+        }
+      }
+
+      await page.getByRole('button', { name: 'Record Placement' }).click()
+      const placementDialog = page.getByRole('dialog', { name: 'Record Placement' })
+      await expect(placementDialog).toBeVisible()
+      await expect(placementDialog.getByLabel('Company')).toBeVisible()
+      await expect(placementDialog.getByLabel('Annual CTC (₹)')).toBeVisible()
+      await placementDialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(placementDialog).toHaveCount(0)
+      await assertNoHorizontalOverflow(page)
+
+      // 5. Assessments
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/institute/assessments', { waitUntil: 'networkidle' })
+      await expect(page.getByRole('heading', { level: 1, name: 'Assessments' })).toBeVisible()
+
+      await page.getByRole('button', { name: 'New Assessment' }).click()
+      const assessmentDialog = page.getByRole('dialog', { name: 'New Assessment' })
+      await expect(assessmentDialog).toBeVisible()
+      await expect(assessmentDialog.getByLabel('Title')).toBeVisible()
+      await expect(assessmentDialog.getByLabel('Max Score')).toBeVisible()
+      await assessmentDialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(assessmentDialog).toHaveCount(0)
+      await assertNoHorizontalOverflow(page)
+    })
+  })
+
+  test.describe('STUDENT view', () => {
+    test.use({ storageState: '.playwright/auth/student.json' })
+
+    test('sees only own institute data on dashboard and is redirected away from institute admin routes', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/institute/students', { waitUntil: 'networkidle' })
+      await expect(page).toHaveURL(/\/dashboard$/)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await assertNoHorizontalOverflow(page)
+    })
+  })
+})

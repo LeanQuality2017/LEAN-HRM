@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -79,14 +78,14 @@ export function PayrollRunsSection({
     setPaidError(null)
   }
 
-  function statusBadge(s: string) {
+  function statusText(s: string) {
     const map: Record<string, string> = {
-      DRAFT: 'bg-gray-100 text-gray-700',
-      LOCKED: 'bg-blue-100 text-blue-800',
-      PROCESSED: 'bg-amber-100 text-amber-800',
-      PAID: 'bg-emerald-100 text-emerald-800',
+      DRAFT: 'text-muted-foreground',
+      LOCKED: 'text-foreground font-medium',
+      PROCESSED: 'text-amber-700 font-medium',
+      PAID: 'text-emerald-700 font-medium',
     }
-    return <Badge className={`${map[s] || 'bg-muted'} text-[10px] border-0`}>{s}</Badge>
+    return <span className={`text-xs font-medium ${map[s] || 'text-muted-foreground'}`}>{s}</span>
   }
 
   // F1: Resolve an attendance exception
@@ -252,29 +251,29 @@ export function PayrollRunsSection({
           const canRevert = isSuperAdmin && isProcessed
 
           return (
-            <Card key={run.id} className="border shadow-sm">
-              <CardHeader className="py-3 px-4 flex flex-row items-center justify-between space-y-0 border-b">
+            <Card key={run.id} className="border">
+              <CardHeader className="py-3 px-4 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b">
                 <div className="flex items-center gap-3">
                   <div className="font-semibold text-sm">
                     {run.companyName} ({MONTHS[run.month - 1]} {run.year})
                   </div>
-                  {statusBadge(run.status)}
+                  {statusText(run.status)}
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 flex-wrap">
                   <div className="text-xs text-muted-foreground tabular-nums">
                     Net: <span className="font-bold text-foreground">{fmtMoney(run.totalNet)}</span>
                   </div>
 
                   {/* Actions for Run */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     {(isDraft || isLocked) && (
                       <Button
                         type="button"
                         size="sm"
                         disabled={loadingRunId === run.id || exceptionCount > 0}
                         onClick={() => processRun(run.id, run.status)}
-                        className="h-8 text-xs bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50"
+                        className="min-h-11 text-xs bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50"
                         title={exceptionCount > 0 ? `Cannot process: ${exceptionCount} unresolved attendance exception(s)` : 'Process run'}
                       >
                         {loadingRunId === run.id ? (
@@ -298,7 +297,7 @@ export function PayrollRunsSection({
                             variant="outline"
                             size="sm"
                             disabled={loadingRunId === run.id}
-                            className="h-8 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
+                            className="min-h-11 text-xs text-amber-700 border-amber-300 hover:bg-amber-50"
                           >
                             <RotateCcw className="h-3.5 w-3.5 mr-1" /> Revert
                           </Button>
@@ -310,30 +309,47 @@ export function PayrollRunsSection({
                           <p className="text-xs text-muted-foreground">
                             Reverting unlocks attendance for {MONTHS[run.month - 1]} {run.year} and releases any applied adjustments back to PENDING.
                           </p>
-                          <div className="space-y-3 mt-2">
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              void handleRevert(run.id)
+                            }}
+                            className="space-y-3 mt-2"
+                          >
                             <div className="space-y-1.5">
                               <Label htmlFor={`revert-reason-${run.id}`} className="text-xs">Reason for Revert (Minimum {PAYROLL_REASON_MIN} characters)</Label>
                               <Input
                                 id={`revert-reason-${run.id}`}
                                 name="reason"
+                                autoFocus
                                 value={revertReasons[run.id] || ''}
                                 onChange={(e) =>
                                   setRevertReasons((prev) => ({ ...prev, [run.id]: e.target.value }))
                                 }
                                 placeholder="e.g. Revised attendance received from branch"
-                                className="text-xs"
+                                className="text-xs min-h-11"
                               />
                             </div>
-                            <Button
-                              type="button"
-                              disabled={loadingRunId === run.id || (revertReasons[run.id] || '').trim().length < PAYROLL_REASON_MIN}
-                              onClick={() => handleRevert(run.id)}
-                              className="w-full bg-amber-700 hover:bg-amber-800 text-white text-xs"
-                            >
-                              {loadingRunId === run.id && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
-                              Confirm Revert to Draft
-                            </Button>
-                          </div>
+                            <div className="flex gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setRevertDialogOpen((prev) => ({ ...prev, [run.id]: false }))}
+                                disabled={loadingRunId === run.id}
+                                className="min-h-11 text-xs"
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="submit"
+                                disabled={loadingRunId === run.id || (revertReasons[run.id] || '').trim().length < PAYROLL_REASON_MIN}
+                                className="flex-1 bg-amber-700 hover:bg-amber-800 text-white text-xs min-h-11"
+                              >
+                                {loadingRunId === run.id && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
+                                Confirm Revert to Draft
+                              </Button>
+                            </div>
+                          </form>
                         </DialogContent>
                       </Dialog>
                     )}
@@ -348,7 +364,7 @@ export function PayrollRunsSection({
                           setPaidError(null)
                           setPaidDialogRunId(run.id)
                         }}
-                        className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                        className="min-h-11 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
                       >
                         {loadingRunId === run.id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
@@ -364,13 +380,13 @@ export function PayrollRunsSection({
 
               {/* F1: Exceptions Panel */}
               {isDraft && exceptionCount > 0 && (
-                <CardContent className="p-3 bg-amber-50/50 border-t border-amber-200/60">
-                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-amber-200/50">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
-                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                      Attendance Exceptions ({exceptionCount} missing attendance records)
+                <CardContent className="p-3 bg-muted/30 border-t border-border">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-border">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                      Attendance Exceptions (<span className="tabular-nums">{exceptionCount}</span> missing attendance records)
                     </div>
-                    <span className="text-[11px] text-amber-700 font-medium">
+                    <span className="text-[11px] text-muted-foreground font-medium">
                       Process action disabled until all exceptions are resolved
                     </span>
                   </div>
@@ -383,7 +399,7 @@ export function PayrollRunsSection({
                       return (
                         <div
                           key={itemKey}
-                          className="flex items-center justify-between gap-3 p-2 bg-white rounded border border-amber-200 text-xs shadow-2xs"
+                          className="flex flex-wrap items-center justify-between gap-3 p-2 bg-card rounded border border-border text-xs"
                         >
                           <div>
                             <span className="font-semibold text-foreground">
@@ -392,18 +408,19 @@ export function PayrollRunsSection({
                             {item.employeeCode && (
                               <span className="text-muted-foreground font-mono">({item.employeeCode})</span>
                             )}
-                            <span className="ml-2 text-amber-800 font-medium">Date: {item.date}</span>
+                            <span className="ml-2 text-muted-foreground font-medium tabular-nums">Date: {item.date}</span>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                             <Button
                               type="button"
                               size="sm"
                               variant="outline"
                               disabled={isItemResolving}
                               onClick={() => resolveException(run.id, item, 'MARK_LOP')}
-                              className="h-7 px-2 text-[11px] text-red-700 border-red-200 hover:bg-red-50 hover:text-red-800"
+                              className="min-h-11 px-3 text-[11px] text-destructive border-border hover:bg-muted"
                             >
+                              {isItemResolving && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
                               Mark LOP
                             </Button>
                             <Button
@@ -412,8 +429,9 @@ export function PayrollRunsSection({
                               variant="outline"
                               disabled={isItemResolving}
                               onClick={() => resolveException(run.id, item, 'REGULARIZE')}
-                              className="h-7 px-2 text-[11px] text-emerald-700 border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800"
+                              className="min-h-11 px-3 text-[11px] text-emerald-700 border-border hover:bg-muted"
                             >
+                              {isItemResolving && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
                               Regularize
                             </Button>
                             <Button
@@ -422,8 +440,9 @@ export function PayrollRunsSection({
                               variant="outline"
                               disabled={isItemResolving}
                               onClick={() => resolveException(run.id, item, 'REGULARIZE_HALF_DAY')}
-                              className="h-7 px-2 text-[11px] text-teal-700 border-teal-200 hover:bg-teal-50 hover:text-teal-800"
+                              className="min-h-11 px-3 text-[11px] text-teal-700 border-border hover:bg-muted"
                             >
+                              {isItemResolving && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
                               Half Day
                             </Button>
                           </div>
@@ -476,6 +495,7 @@ export function PayrollRunsSection({
                 aria-invalid={Boolean(paidError)}
                 aria-describedby={paidError ? 'confirm-paid-error' : undefined}
                 placeholder="Enter your password"
+                className="min-h-11"
               />
             </div>
             {paidError && (
@@ -484,13 +504,13 @@ export function PayrollRunsSection({
               </p>
             )}
             <DialogFooter className="gap-2">
-              <Button type="button" variant="outline" onClick={closePaidDialog} disabled={loadingRunId !== null}>
+              <Button type="button" variant="outline" onClick={closePaidDialog} disabled={loadingRunId !== null} className="min-h-11">
                 Cancel
               </Button>
               <Button
                 type="submit"
                 disabled={loadingRunId !== null || !paidPassword}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white min-h-11"
               >
                 {loadingRunId !== null && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
                 Confirm Paid

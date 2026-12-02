@@ -1,0 +1,593 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { MANAGEMENT_ROLES, fmtDate, fmtTime } from '@/lib/constants'
+
+interface RegularisationItem {
+  id: string
+  employeeId: string
+  date: string
+  requestedStatus: string
+  requestedCheckIn: string | null
+  requestedCheckOut: string | null
+  reason: string
+  status: string
+  reviewComment: string | null
+  employee?: {
+    id: string
+    employeeCode: string
+    user: { name: string; email: string }
+  }
+  reviewer?: {
+    id: string
+    name: string
+    email: string
+  } | null
+}
+
+function statusClass(status: string): string {
+  if (status === 'APPROVED') return 'text-emerald-700 font-medium'
+  if (status === 'PENDING') return 'text-amber-700 font-medium'
+  if (status === 'REJECTED') return 'text-destructive font-medium'
+  return 'text-muted-foreground font-medium'
+}
+
+function toIsoFromDateAndTime(workDate: string, time: string): string | undefined {
+  if (!workDate || !time) return undefined
+  const parsed = new Date(`${workDate}T${time}:00`)
+  if (Number.isNaN(parsed.getTime())) return undefined
+  return parsed.toISOString()
+}
+
+export function RegularisationPanel({
+  role,
+  employeeId,
+}: {
+  role: string
+  employeeId: string | null
+}) {
+  const router = useRouter()
+  const isManager = MANAGEMENT_ROLES.includes(role)
+
+  const [myRequests, setMyRequests] = useState<RegularisationItem[]>([])
+  const [myLoading, setMyLoading] = useState<boolean>(!!employeeId)
+  const [myError, setMyError] = useState<string | null>(null)
+
+  const [pendingRequests, setPendingRequests] = useState<RegularisationItem[]>([])
+  const [pendingLoading, setPendingLoading] = useState<boolean>(isManager)
+  const [pendingError, setPendingError] = useState<string | null>(null)
+
+  // Submit dialog state
+  const [submitOpen, setSubmitOpen] = useState(false)
+  const [workDate, setWorkDate] = useState('')
+  const [checkInTime, setCheckInTime] = useState('')
+  const [checkOutTime, setCheckOutTime] = useState('')
+  const [requestedStatus, setRequestedStatus] = useState<'PRESENT' | 'HALF_DAY' | 'WFH'>('PRESENT')
+  const [reason, setReason] = useState('')
+  const [submitLoading, setSubmitLoading] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
+  // Review confirm dialog state
+  const [reviewTarget, setReviewTarget] = useState<{
+    item: RegularisationItem
+    action: 'APPROVE' | 'REJECT'
+  } | null>(null)
+  const [reviewComment, setReviewComment] = useState('')
+  const [reviewLoading, setReviewLoading] = useState(false)
+  const [reviewError, setReviewError] = useState<string | null>(null)
+
+  const fetchMyRequests = useCallback(async () => {
+    if (!employeeId) {
+      setMyRequests([])
+      setMyLoading(false)
+      return
+    }
+    setMyLoading(true)
+    setMyError(null)
+    try {
+      const url = isManager
+        ? `/api/attendance/regularisation?employeeId=${encodeURIComponent(employeeId)}`
+        : '/api/attendance/regularisation'
+      const res = await fetch(url)
+      const json = await res.json()
+      if (!res.ok) {
+        setMyError(json.error || 'Failed to load regularisation requests.')
+      } else {
+        setMyRequests(Array.isArray(json.data) ? json.data : [])
+      }
+    } catch {
+      setMyError('Failed to load regularisation requests.')
+    } finally {
+      setMyLoading(false)
+    }
+  }, [employeeId, isManager])
+
+  const fetchPendingRequests = useCallback(async () => {
+    if (!isManager) {
+      setPendingRequests([])
+      setPendingLoading(false)
+      return
+    }
+    setPendingLoading(true)
+    setPendingError(null)
+    try {
+      const res = await fetch('/api/attendance/regularisation?status=PENDING')
+      const json = await res.json()
+      if (!res.ok) {
+        setPendingError(json.error || 'Failed to load pending approvals.')
+      } else {
+        setPendingRequests(Array.isArray(json.data) ? json.data : [])
+      }
+    } catch {
+      setPendingError('Failed to load pending approvals.')
+    } finally {
+      setPendingLoading(false)
+    }
+  }, [isManager])
+
+  useEffect(() => {
+    void fetchMyRequests()
+    void fetchPendingRequests()
+  }, [fetchMyRequests, fetchPendingRequests])
+
+  function resetSubmitForm() {
+    setWorkDate('')
+    setCheckInTime('')
+    setCheckOutTime('')
+    setRequestedStatus('PRESENT')
+    setReason('')
+    setSubmitError(null)
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setSubmitError(null)
+
+    const trimmedReason = reason.trim()
+    if (trimmedReason.length < 3) {
+      setSubmitError('Reason must be at least 3 characters.')
+      return
+    }
+
+    const payload: Record<string, string> = {
+      workDate,
+      requestedStatus,
+      reason: trimmedReason,
+    }
+    const isoIn = toIsoFromDateAndTime(workDate, checkInTime)
+    const isoOut = toIsoFromDateAndTime(workDate, checkOutTime)
+    if (isoIn) payload.requestedCheckIn = isoIn
+    if (isoOut) payload.requestedCheckOut = isoOut
+
+    setSubmitLoading(true)
+    try {
+      const res = await fetch('/api/attendance/regularisation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setSubmitError(json.error || 'Failed to submit regularisation request.')
+        return
+      }
+      setSubmitOpen(false)
+      resetSubmitForm()
+      await Promise.all([fetchMyRequests(), fetchPendingRequests()])
+    } catch {
+      setSubmitError('Network error while submitting request.')
+    } finally {
+      setSubmitLoading(false)
+    }
+  }
+
+  async function handleReviewConfirm(e: React.FormEvent) {
+    e.preventDefault()
+    if (!reviewTarget) return
+    setReviewLoading(true)
+    setReviewError(null)
+    try {
+      const res = await fetch(`/api/attendance/regularisation/${reviewTarget.item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: reviewTarget.action,
+          reviewComment: reviewComment.trim() || undefined,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setReviewError(json.error || 'Failed to process regularisation request.')
+        return
+      }
+      setReviewTarget(null)
+      setReviewComment('')
+      await Promise.all([fetchMyRequests(), fetchPendingRequests()])
+      router.refresh()
+    } catch {
+      setReviewError('Network error while updating request.')
+    } finally {
+      setReviewLoading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {employeeId && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <h2 className="text-base font-semibold text-foreground">Regularisation</h2>
+            <Button
+              type="button"
+              onClick={() => {
+                setSubmitError(null)
+                setSubmitOpen(true)
+              }}
+              className="bg-teal-700 hover:bg-teal-800 text-white min-h-11"
+            >
+              Request regularisation
+            </Button>
+          </div>
+
+          <div className="space-y-2">
+            <h3 className="text-sm font-medium text-foreground">My requests</h3>
+            {myLoading ? (
+              <div
+                aria-busy="true"
+                className="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground flex items-center gap-2"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Loading regularisation requests...</span>
+              </div>
+            ) : myError ? (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="rounded-lg border border-destructive bg-destructive/10 px-4 py-3 text-sm text-destructive flex items-center justify-between gap-3 flex-wrap"
+              >
+                <span>{myError}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void fetchMyRequests()}
+                  className="min-h-11"
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : myRequests.length === 0 ? (
+              <div className="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground text-center">
+                No regularisation requests yet.
+              </div>
+            ) : (
+              <div className="rounded-lg border border-border bg-card divide-y divide-border">
+                {myRequests.map((item) => (
+                  <div
+                    key={item.id}
+                    className="px-4 py-3 flex items-start justify-between gap-4 flex-wrap text-sm"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <span className="font-medium tabular-nums">{fmtDate(item.date)}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {item.requestedStatus.replaceAll('_', ' ')}
+                        </span>
+                        {(item.requestedCheckIn || item.requestedCheckOut) && (
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {fmtTime(item.requestedCheckIn)} / {fmtTime(item.requestedCheckOut)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground">{item.reason}</p>
+                      {item.reviewer && (
+                        <p className="text-xs text-muted-foreground">
+                          Reviewer: {item.reviewer.name}
+                          {item.reviewComment ? ` (${item.reviewComment})` : ''}
+                        </p>
+                      )}
+                    </div>
+                    <span className={`text-xs shrink-0 ${statusClass(item.status)}`}>
+                      {item.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {isManager && (
+        <section className="space-y-2" aria-label="Regularisation approvals">
+          <h2 className="text-base font-semibold text-foreground">Regularisation approvals</h2>
+          {pendingLoading ? (
+            <div
+              aria-busy="true"
+              className="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground flex items-center gap-2"
+            >
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Loading pending approvals...</span>
+            </div>
+          ) : pendingError ? (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="rounded-lg border border-destructive bg-destructive/10 px-4 py-3 text-sm text-destructive flex items-center justify-between gap-3 flex-wrap"
+            >
+              <span>{pendingError}</span>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void fetchPendingRequests()}
+                className="min-h-11"
+              >
+                Retry
+              </Button>
+            </div>
+          ) : pendingRequests.length === 0 ? (
+            <div className="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground text-center">
+              No pending regularisation requests.
+            </div>
+          ) : (
+            <div className="rounded-lg border border-border bg-card divide-y divide-border">
+              {pendingRequests.map((item) => (
+                <div
+                  key={item.id}
+                  className="px-4 py-3 flex items-center justify-between gap-4 flex-wrap text-sm"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium">{item.employee?.user.name ?? 'Employee'}</span>
+                      {item.employee?.employeeCode && (
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {item.employee.employeeCode}
+                        </span>
+                      )}
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {fmtDate(item.date)}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {item.requestedStatus.replaceAll('_', ' ')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{item.reason}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setReviewError(null)
+                        setReviewComment('')
+                        setReviewTarget({ item, action: 'APPROVE' })
+                      }}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white min-h-11"
+                    >
+                      Approve
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setReviewError(null)
+                        setReviewComment('')
+                        setReviewTarget({ item, action: 'REJECT' })
+                      }}
+                      className="border-destructive text-destructive hover:bg-destructive/10 min-h-11"
+                    >
+                      Reject
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Submit Regularisation Dialog */}
+      <Dialog
+        open={submitOpen}
+        onOpenChange={(next) => {
+          setSubmitOpen(next)
+          if (!next) resetSubmitForm()
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Request regularisation</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {submitError && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="rounded-lg border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                {submitError}
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label htmlFor="reg-work-date">Work date</Label>
+              <Input
+                id="reg-work-date"
+                name="workDate"
+                type="date"
+                required
+                autoFocus
+                value={workDate}
+                onChange={(e) => setWorkDate(e.target.value)}
+                className="min-h-11"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="reg-check-in">Check-in time (optional)</Label>
+                <Input
+                  id="reg-check-in"
+                  name="checkInTime"
+                  type="time"
+                  value={checkInTime}
+                  onChange={(e) => setCheckInTime(e.target.value)}
+                  className="min-h-11"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="reg-check-out">Check-out time (optional)</Label>
+                <Input
+                  id="reg-check-out"
+                  name="checkOutTime"
+                  type="time"
+                  value={checkOutTime}
+                  onChange={(e) => setCheckOutTime(e.target.value)}
+                  className="min-h-11"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="reg-status">Requested status</Label>
+              <select
+                id="reg-status"
+                name="requestedStatus"
+                value={requestedStatus}
+                onChange={(e) =>
+                  setRequestedStatus(e.target.value as 'PRESENT' | 'HALF_DAY' | 'WFH')
+                }
+                className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="PRESENT">PRESENT</option>
+                <option value="HALF_DAY">HALF DAY</option>
+                <option value="WFH">WFH</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="reg-reason">Reason</Label>
+              <textarea
+                id="reg-reason"
+                name="reason"
+                required
+                minLength={3}
+                rows={3}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Explain missed punch or attendance correction"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSubmitOpen(false)}
+                className="min-h-11"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={submitLoading}
+                className="bg-teal-700 hover:bg-teal-800 text-white min-h-11"
+              >
+                {submitLoading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+                Submit request
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Review Confirm Dialog */}
+      <Dialog
+        open={reviewTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setReviewTarget(null)
+            setReviewComment('')
+            setReviewError(null)
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {reviewTarget?.action === 'APPROVE'
+                ? 'Approve regularisation request'
+                : 'Reject regularisation request'}
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleReviewConfirm} className="space-y-4">
+            {reviewTarget && (
+              <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs space-y-1">
+                <div className="font-medium text-foreground">
+                  {reviewTarget.item.employee?.user.name ?? 'Employee'} (
+                  <span className="font-mono">{reviewTarget.item.employee?.employeeCode ?? '-'}</span>)
+                </div>
+                <div className="text-muted-foreground tabular-nums">
+                  {fmtDate(reviewTarget.item.date)} ·{' '}
+                  {reviewTarget.item.requestedStatus.replaceAll('_', ' ')}
+                </div>
+                <div className="text-muted-foreground">{reviewTarget.item.reason}</div>
+              </div>
+            )}
+            {reviewError && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="rounded-lg border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                {reviewError}
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label htmlFor="reg-review-comment">Review comment (optional)</Label>
+              <textarea
+                id="reg-review-comment"
+                name="reviewComment"
+                rows={2}
+                autoFocus
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                placeholder="Optional note for employee"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setReviewTarget(null)}
+                className="min-h-11"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={reviewLoading}
+                variant={reviewTarget?.action === 'REJECT' ? 'destructive' : 'default'}
+                className={
+                  reviewTarget?.action === 'APPROVE'
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white min-h-11'
+                    : 'min-h-11'
+                }
+              >
+                {reviewLoading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+                {reviewTarget?.action === 'APPROVE' ? 'Confirm approval' : 'Confirm rejection'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

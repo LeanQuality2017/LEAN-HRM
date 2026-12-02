@@ -31,41 +31,38 @@ Operational rules documented in `AGENTS.md`, `docs/DEVELOPER-HANDOVER.md`, and `
 
 ## 4. Current technical state
 
-Verified on branch `fix/p1-audit-remediation` (head commit `adf33a0`, plus the uncommitted test-harness and CI changes described in this document):
+Verified on branch `feat/p7-ui-ux` (head commit `0d94a87`, with local uncommitted skill churn in `my-ai-skills/**`, `skills-lock.json`, and `.agents/skills/improve-ui/`):
 
-- **Migrations**: `17` migration directories (`(Get-ChildItem prisma/migrations -Directory | Measure-Object).Count`), plus `migration_lock.toml` (18 items total in `prisma/migrations`).
-- **App pages**: `23` `page.tsx` files (`(Get-ChildItem "src/app/(app)" -Recurse -Filter page.tsx | Measure-Object).Count`).
-- **API routes**: `55` `route.ts` files (`(Get-ChildItem src/app/api -Recurse -Filter route.ts | Measure-Object).Count`).
+- **Migrations**: `17` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
+- **App pages**: `23` `page.tsx` files under `src/app/(app)`.
+- **API routes**: `55` `route.ts` files under `src/app/api`.
 - **Unit tests**: `76` files / `501` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/`.
 - **Integration tests**: `10` files / `64` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester`.
-- **Playwright E2E**: `4` files / `9` tests under `e2e/` (`npx playwright test --list`), including the `auth.setup.ts` setup project.
-- **Preflight gates** (`npm run preflight`, Node `v24.15.0`, Playwright `1.65.1`, cold cache wipe, `TEST_DATABASE_URL` set and `DATABASE_URL` deliberately unset):
-  - `route types` (`npx next typegen`): PASS (exit=0, 1.0s)
-  - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 10.1s)
-  - `lint` (`npx eslint .`): PASS (exit=0, 9.3s)
-  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS (exit=0, 19.3s) — 76 files / 501 tests passed
-  - `integration tests` (`npx vitest run tests/integration`): PASS (exit=0, 4.6s) — 10 files / 64 tests passed
+- **Playwright E2E**: `12` `.spec.ts` files + `auth.setup.ts` (`13` files / `33` tests via `npx playwright test --list`), `33/33` passed in the Phase 9 run (`ENABLE_DEMO_MODULES=true`).
+- **Preflight gates** (`npm run preflight` with `TEST_DATABASE_URL` set, cold cache wipe):
+  - `route types` (`npx next typegen`): PASS (exit=0, 1.1s)
+  - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 31.2s)
+  - `lint` (`npx eslint .`): PASS (exit=0, 18.6s)
+  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS (exit=0, 50.3s) — 76 files / 501 tests passed
+  - `integration tests` (`npx vitest run tests/integration`): PASS (exit=0, 10.2s) — 10 files / 64 tests passed
   - `ALL GATES PASSED`
 
 ## 5. What has been built in this phase, and why
 
-Completed audit remediations:
+Completed P7 Operations Ledger UI phases (Phases 1–9, `docs/ui/DESIGN.md` locked at `2f15b9c`):
 
-1. **Company rename to `LQS` / `LKE` / `YBW` and the week-off surface**: the group names now match the real entities (LeanQuality Solutions India Pvt. Ltd., Lean K (KEI) Services (I) Pvt. Ltd., Ybroworlld Placement Institute) in the schema, seed, navigation, and copy. Week-off is Sunday-only for all three companies, enforced by a collision-safe migration, the pure resolver `src/lib/calendar/week-off.ts`, `PATCH /api/calendar/week-off`, and the `/settings/week-off` page (`page.tsx` + `actions.tsx`).
-2. **Institute money arithmetic moved to `Prisma.Decimal`**: `src/lib/institute/money.ts` and `src/lib/institute/fee-ledger.ts` use the payroll money helpers (`toDecimal`, `add`, `div`, `serializeMoney`), and the student, course, placement, dashboard, fee, and export paths serialize money with `serializeMoney()` instead of leaking `Number` values to the client.
-3. **Real-database coverage for company and week-off mutations**: `tests/integration/companies-is-active-toggle.test.ts` calls the real `PATCH /api/companies` (`isActive`) and `PATCH /api/calendar/week-off` handlers against PostgreSQL, proving the rows flip, roles are rejected without mutation, and `AuditLog` is written.
-4. **Browser end-to-end suite and CI wiring**: `e2e/` now contains a Playwright suite (`public-and-auth`, `rbac-and-scoping`, `settings-week-off`, plus the `auth.setup.ts` role-login project). `tests/vitest.setup.ts` hoists `TEST_DATABASE_URL` into `DATABASE_URL` before test-module imports (previously static `import { db } from '@/lib/db'` hoisted above the assignment and bound to the development database), `scripts/preflight.mjs` passes `DATABASE_URL` to the integration step, the demo seed writes `BANK_TRANSFER` (the value allowed by the fee-ledger check constraint) so CI seeding succeeds, and `.github/workflows/playwright.yml` runs a disposable `postgres:16` service through `prisma migrate deploy`, `npm run preflight`, demo/role seeding, and `npx playwright test` on PRs to `main`/`master`.
-
-Also landed in this phase:
-
-- **Shift and holiday settings screens (`5c658bf`)**: `src/app/(app)/settings/shifts/page.tsx` and `src/app/(app)/settings/holidays/page.tsx` (with `actions.tsx`) give `SUPER_ADMIN`, `COMPANY_ADMIN`, and `HR` browser UIs to create, edit, and manage shifts and holidays.
-- **Bulk shift assignment (`5c658bf`)**: `POST /api/shift-assignments` verifies shift and employee scope inside `db.$transaction`, closes prior open assignments by setting `effectiveTo` (never deleting history), and skips employees already on that shift.
-- **`todayInKolkata` timezone fix (`5c658bf`)**: `todayInKolkata()` in `src/lib/shifts/format.ts` uses `Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' })` so shift-assignment forms default to the current IST date.
-- **Cold preflight runner (`30f8293`)**: `scripts/preflight.mjs` deletes `.next/types` and `tsconfig.tsbuildinfo` before running `next typegen`, `tsc --noEmit`, `eslint .`, and the test suites, writing the full transcript to `preflight.log`.
+1. **Shell & Dashboard (Phases 1–2, `48e9f27`, `ecb9b1e`, `0a7aef6`)**: Operations Ledger app shell, login polish, role-aware dashboard action queue, and deterministic shell E2E coverage.
+2. **`WO-UI-REG` — Attendance & Regularisation (Phase 3, `eb4f1a2`, `4f2c54b`) — DONE**: Ruled attendance ledger, employee regularisation modal, and manager/HR approval workflow.
+3. **Leaves & Employees (Phases 4–5, `da5f100`, `aac80dc`)**: Leave balance ledger, labelled approval actions, employee ledger with Decimal salary display, and labelled Edit/Add dialogs.
+4. **`WO-UI-SHIFTS` — Settings Trio (Phase 6, `9b3ba26`, building on `5c658bf`) — DONE**: Ledger polish across shifts, holidays, and week-off settings screens.
+5. **Payroll & Institute (Phases 7–8, `fef34e5`, `e0dd1e8`)**: Payroll run/payslip ledger polish and Institute ledger polish across students, courses, fees, placements, and assessments.
+6. **Remaining Modules (Phase 9, `0d94a87`)**: Ledger polish across work reports, announcements, recruitment, performance, companies (`isActive`-only toggle preserved), audit log, and profile.
 
 ## 6. Known open items, in priority order
 
-1. **Human UI walkthrough of shift, attendance, leave, and payroll screens**: the only remaining manual sign-off item. The Playwright suite now covers public/auth routing, RBAC scoping, and the week-off settings screen, but a human still needs to walk attendance, leave, payroll, and shift screens end to end against a seeded database after the `/settings` shift and holiday screens landed.
+1. **Human UI walkthrough by owner (NOT DONE)**: Manual end-to-end verification by the owner across HR (`hr.alpha`), employee, manager, and student accounts has not happened yet.
+2. **Tracked item — `PayrollRunData` / `PayrollRowActions` `Number()` prop contract**: `src/app/(app)/payroll/page.tsx` still passes `Number()`-coerced numeric props to `PayrollRunData` / `PayrollRowActions` (tracked for follow-up cleanup).
+3. **Skill churn in local tree (uncommitted, owner decision pending)**: Local working-tree deletions/modifications under `my-ai-skills/**`, `skills-lock.json`, and untracked `.agents/skills/improve-ui/` remain uncommitted pending owner decision.
 
 ## 7. How to verify anything, in one page
 
@@ -127,6 +124,6 @@ Role accounts for login verification at `http://localhost:3001/login` (shared pa
 - `src/lib/` — Domain logic and helpers (`api-auth.ts`, `page-guard.ts`, `constants.ts`, `payroll/`, `attendance/`, `calendar/`, `leave/`, `shifts/`, `institute/`).
 - `prisma/` — `schema.prisma`, `seed.ts` (triple-guarded demo seed), and 17 migration directories under `prisma/migrations/`.
 - `tests/` — Unit tests under `tests/app/` and `tests/lib/` (76 files, 501 tests; `tests/unit/` does not exist) and fail-closed PostgreSQL integration tests under `tests/integration/` (10 files, 64 tests).
-- `e2e/` — Playwright browser suite (4 files, 9 tests) with the `auth.setup.ts` role-login project, driven by `playwright.config.ts` and `.github/workflows/playwright.yml`.
+- `e2e/` — Playwright browser suite (`12` `.spec.ts` files + `auth.setup.ts` = `13` files, `33` tests), driven by `playwright.config.ts` and `.github/workflows/playwright.yml`.
 - `scripts/` — Operational tooling (`preflight.mjs`, `seed-role-accounts.ts`, `check-role-logins.ts`, `tests/fixtures.mjs`, `tests/gate-test-db.mjs`).
 - `docs/` — Project documentation (`ROADMAP.md`, `DEVELOPER-HANDOVER.md`, `PROJECT-STATE.md`, `ui/UI-GUIDELINES.md`, `archive/`).

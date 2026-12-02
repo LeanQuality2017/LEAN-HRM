@@ -1,12 +1,13 @@
 export const dynamic = 'force-dynamic'
 
+import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { AddEmployeeButton, EditEmployeeButton } from './actions'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
 import { canReadEmployeeSalary } from '@/lib/payroll/salary-visibility'
+import { serializeMoney } from '@/lib/payroll/money'
 import { Users } from 'lucide-react'
 
 export default async function EmployeesPage({ searchParams }: { searchParams?: Promise<{ q?: string }> }) {
@@ -117,28 +118,48 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
                     <tr key={e.id} className="border-t hover:bg-muted/40">
                       <td className="p-3">
                         <div className="font-medium">{e.user.name}</div>
-                        <div className="text-xs text-muted-foreground">{e.employeeCode} · {e.user.email}</div>
-                      </td>
-                      <td className="p-3"><Badge variant="outline" className="text-[10px]">{ROLE_LABELS[e.user.role] ?? e.user.role}</Badge></td>
-                      <td className="p-3">
-                        <div className="flex flex-wrap gap-1">
-                          {e.assignments.map((a) => (
-                            <Badge key={a.id} variant="outline" className={`text-[10px] ${a.isPrimary ? 'border-teal-600 text-teal-700' : ''}`}>{a.company.code}</Badge>
-                          ))}
+                        <div className="text-xs text-muted-foreground">
+                          <span className="font-mono">{e.employeeCode}</span> · {e.user.email}
                         </div>
+                      </td>
+                      <td className="p-3 text-xs font-medium">{ROLE_LABELS[e.user.role] ?? e.user.role}</td>
+                      <td className="p-3 font-mono text-xs">
+                        {e.assignments.map((a, idx) => (
+                          <span key={a.id}>
+                            {idx > 0 && <span className="text-muted-foreground">, </span>}
+                            <span className={a.isPrimary ? 'text-teal-700 font-medium' : 'text-foreground'}>
+                              {a.company.code}
+                            </span>
+                          </span>
+                        ))}
                       </td>
                       <td className="p-3">{e.designation}</td>
                       {canSeeSalaries && (
                         <td className="p-3 text-right tabular-nums">
-                          {rowSalaryAllowed ? fmtMoney(Number(e.baseSalary)) : '-'}
+                          {rowSalaryAllowed &&
+                          'baseSalary' in e &&
+                          (e.baseSalary === null ||
+                            typeof e.baseSalary === 'string' ||
+                            typeof e.baseSalary === 'number' ||
+                            e.baseSalary instanceof Prisma.Decimal)
+                            ? fmtMoney(serializeMoney(e.baseSalary))
+                            : '-'}
                         </td>
                       )}
                       <td className="p-3 text-xs">{e.manager ? e.manager.user.name : '-'}</td>
-                      <td className="p-3 whitespace-nowrap text-xs text-muted-foreground">{fmtDate(e.joinedAt)}</td>
+                      <td className="p-3 whitespace-nowrap text-xs text-muted-foreground tabular-nums">{fmtDate(e.joinedAt)}</td>
                       <td className="p-3">
-                        <Badge className={`text-[10px] border-0 ${e.status === 'ACTIVE' && e.user.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-600'}`}>
+                        <span
+                          className={`text-xs font-medium ${
+                            !e.user.isActive
+                              ? 'text-destructive'
+                              : e.status === 'ACTIVE'
+                                ? 'text-emerald-700'
+                                : 'text-muted-foreground'
+                          }`}
+                        >
                           {e.user.isActive ? e.status : 'LOGIN DISABLED'}
-                        </Badge>
+                        </span>
                       </td>
                       <td className="p-3">
                         <EditEmployeeButton

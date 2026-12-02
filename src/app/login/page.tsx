@@ -101,17 +101,10 @@ function LoginForm() {
       </div>
 
       {/* ── Form panel ───────────────────────────────────────────── */}
-      <div
-        className="flex flex-col justify-center min-h-full px-10 py-16
-                   max-md:px-6 max-md:py-8"
-        style={{ backgroundColor: '#f8faf9' }}
-      >
+      <div className="flex flex-col justify-center min-h-full px-10 py-16 max-md:px-6 max-md:py-8 bg-card">
         <div className="w-full max-w-sm mx-auto">
           {/* Form heading */}
-          <h2
-            className="login-form-anim font-sans font-semibold mb-6"
-            style={{ fontSize: '1.25rem', color: '#0d1c1a' }}
-          >
+          <h2 className="login-form-anim font-sans font-semibold mb-6 text-foreground text-[1.25rem]">
             Sign in
           </h2>
 
@@ -119,9 +112,8 @@ function LoginForm() {
             {/* Error alert */}
             {errorMessage && (
               <div
-                className="flex items-center gap-2 p-3 rounded-lg border text-sm"
+                className="flex items-center gap-2 p-3 rounded-lg border border-destructive bg-destructive/10 text-destructive text-sm"
                 role="alert"
-                style={{ backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
               >
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{errorMessage}</span>
@@ -132,8 +124,7 @@ function LoginForm() {
             <div className="login-field-email space-y-1.5">
               <Label
                 htmlFor="email"
-                className="font-sans font-medium text-[0.8125rem] uppercase tracking-[0.08em]"
-                style={{ color: '#5a6e6c' }}
+                className="font-sans font-medium text-sm text-foreground"
               >
                 Work email
               </Label>
@@ -150,11 +141,9 @@ function LoginForm() {
                 autoCapitalize="none"
                 enterKeyHint="next"
                 aria-invalid={errorMessage ? true : undefined}
-                className="min-h-11 text-base [font-size:max(1rem,1em)]
-                           border-[#cbd5d4] focus-visible:ring-[#0f766e]
-                           focus-visible:ring-2 focus-visible:ring-offset-1
+                className="min-h-11 text-base [font-size:max(1rem,1em)] border-input
+                           focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2
                            [@media(pointer:coarse)]:min-h-12"
-                style={{ backgroundColor: '#ffffff' }}
               />
             </div>
 
@@ -163,17 +152,13 @@ function LoginForm() {
               <div className="flex items-center justify-between">
                 <Label
                   htmlFor="password"
-                  className="font-sans font-medium text-[0.8125rem] uppercase tracking-[0.08em]"
-                  style={{ color: '#5a6e6c' }}
+                  className="font-sans font-medium text-sm text-foreground"
                 >
                   Password
                 </Label>
                 <Link
                   href="/forgot-password"
-                  className="text-[0.8125rem] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f766e] rounded"
-                  style={{ color: '#5a6e6c' }}
-                  onMouseEnter={(e) => ((e.currentTarget as HTMLAnchorElement).style.color = '#0f766e')}
-                  onMouseLeave={(e) => ((e.currentTarget as HTMLAnchorElement).style.color = '#5a6e6c')}
+                  className="text-sm text-muted-foreground underline-offset-2 hover:text-teal-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                 >
                   Forgot password?
                 </Link>
@@ -181,17 +166,15 @@ function LoginForm() {
               <Input
                 id="password"
                 type="password"
-                placeholder="••••••••"
+                placeholder="Enter password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 autoComplete="current-password"
                 enterKeyHint="done"
-                className="min-h-11 text-base [font-size:max(1rem,1em)]
-                           border-[#cbd5d4] focus-visible:ring-[#0f766e]
-                           focus-visible:ring-2 focus-visible:ring-offset-1
+                className="min-h-11 text-base [font-size:max(1rem,1em)] border-input
+                           focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2
                            [@media(pointer:coarse)]:min-h-12"
-                style={{ backgroundColor: '#ffffff' }}
               />
             </div>
 
@@ -200,12 +183,11 @@ function LoginForm() {
               <Button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-full min-h-11 text-[0.9375rem] font-medium
-                           tracking-[0.02em] text-white
-                           hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#0f766e]
+                className="w-full rounded-lg min-h-11 text-[0.9375rem] font-medium
+                           bg-teal-700 text-white hover:bg-teal-800
+                           focus-visible:ring-2 focus-visible:ring-ring
                            focus-visible:ring-offset-2
                            [@media(pointer:coarse)]:min-h-12"
-                style={{ backgroundColor: '#0f766e' }}
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Sign in
@@ -223,11 +205,12 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <div
-          className="min-h-dvh grid grid-cols-1 md:grid-cols-[55fr_45fr]"
+          className="min-h-dvh grid grid-cols-1 md:grid-cols-[55fr_45fr] bg-cover"
+          style={{ backgroundColor: '#0d2d2d' }}
           aria-hidden="true"
         >
-          <div style={{ backgroundColor: '#0d2d2d' }} />
-          <div style={{ backgroundColor: '#f8faf9' }} />
+          <div className="hidden md:block" />
+          <div className="bg-card" />
         </div>
       }
     >

@@ -4,7 +4,6 @@ import Link from 'next/link'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CalendarDays } from 'lucide-react'
 import { YearSelector, NewHolidayButton, EditHolidayButton, DeleteHolidayButton } from './actions'
@@ -66,11 +65,11 @@ export default async function HolidaysPage({
             {holidays.length} holidays in {year}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button asChild variant="outline" className="min-h-11">
             <Link href="/settings/shifts">Shifts</Link>
           </Button>
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className="min-h-11">
             <Link href="/settings/week-off">Week-off policy</Link>
           </Button>
           <YearSelector year={year} years={yearOptions} />
@@ -103,12 +102,14 @@ export default async function HolidaysPage({
             return (
               <Card key={company.id}>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">{companyLabel}</CardTitle>
+                  <CardTitle className="text-sm">
+                    <span className="font-mono">{company.code}</span> · {company.name}
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-muted/80 text-left">
+                      <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
                         <tr>
                           <th scope="col" className="p-3 font-medium">Date</th>
                           <th scope="col" className="p-3 font-medium">Day</th>
@@ -125,16 +126,16 @@ export default async function HolidaysPage({
 
                           return (
                             <tr key={holiday.id} className="border-t hover:bg-muted/40">
-                              <td className="p-3 whitespace-nowrap">{dateText}</td>
+                              <td className="p-3 whitespace-nowrap tabular-nums">{dateText}</td>
                               <td className="p-3 whitespace-nowrap text-muted-foreground">{dayText}</td>
                               <td className="p-3 font-medium">{holiday.name}</td>
                               <td className="p-3">
                                 {holiday.isOptional ? (
-                                  <Badge variant="outline" className="text-[10px]">
+                                  <span className="text-xs font-medium text-muted-foreground">
                                     Optional
-                                  </Badge>
+                                  </span>
                                 ) : (
-                                  '—'
+                                  <span className="text-muted-foreground">-</span>
                                 )}
                               </td>
                               {isSuperAdmin && (
