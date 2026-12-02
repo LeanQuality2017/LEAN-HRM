@@ -83,7 +83,7 @@ export function EditWeekOffButton({ company }: { company: WeekOffCompany }) {
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm">
+        <Button type="button" variant="outline" size="sm" className="min-h-11">
           <Pencil className="h-3.5 w-3.5 mr-1" />
           Edit
         </Button>
@@ -105,6 +105,8 @@ export function EditWeekOffButton({ company }: { company: WeekOffCompany }) {
                   <div key={option.value} className="flex items-center gap-2.5 min-h-11 px-2 rounded-md border">
                     <Checkbox
                       id={id}
+                      name={`weeklyOffDay-${option.value}`}
+                      autoFocus={option.value === WEEKDAY_OPTIONS[0].value}
                       checked={selected.includes(option.value)}
                       onCheckedChange={(checked) => toggleDay(option.value, checked === true)}
                       aria-invalid={Boolean(error)}
@@ -123,10 +125,10 @@ export function EditWeekOffButton({ company }: { company: WeekOffCompany }) {
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" className="bg-teal-700 hover:bg-teal-800 text-white" disabled={loading}>
+            <Button type="submit" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11" disabled={loading}>
               {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Policy
             </Button>

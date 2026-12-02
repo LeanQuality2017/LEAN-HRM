@@ -112,6 +112,7 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
   const singleCompanyId = companies.length === 1 ? companies[0].id : ''
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [form, setForm] = useState<ShiftFormState>({
     companyId: singleCompanyId,
     name: '',
@@ -136,12 +137,22 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
     })
   }
 
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen)
+    setError('')
+    if (!nextOpen) {
+      resetForm()
+    }
+  }
+
   async function submit() {
+    setError('')
     const validated = validateShiftFields(
       { ...form, companyId: form.companyId || singleCompanyId },
       true
     )
     if ('error' in validated) {
+      setError(validated.error)
       return toast({ title: 'Check shift details', description: validated.error, variant: 'destructive' })
     }
 
@@ -154,9 +165,11 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
+        const msg = json.error || 'Something went wrong.'
+        setError(msg)
         return toast({
           title: 'Could not create shift',
-          description: json.error || 'Something went wrong.',
+          description: msg,
           variant: 'destructive',
         })
       }
@@ -170,9 +183,9 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white" disabled={companies.length === 0}>
+        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11" disabled={companies.length === 0}>
           <Plus className="h-4 w-4 mr-1.5" /> New Shift
         </Button>
       </DialogTrigger>
@@ -180,12 +193,23 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
         <DialogHeader>
           <DialogTitle>New Shift</DialogTitle>
         </DialogHeader>
-        <div className="space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+          className="space-y-3"
+        >
+          {error && (
+            <p role="alert" aria-live="polite" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
           {companies.length > 1 && (
             <div className="space-y-1.5">
-              <Label>Company *</Label>
-              <Select value={form.companyId} onValueChange={(v) => setForm({ ...form, companyId: v })}>
-                <SelectTrigger>
+              <Label htmlFor="new-shift-company">Company *</Label>
+              <Select name="companyId" value={form.companyId} onValueChange={(v) => setForm({ ...form, companyId: v })}>
+                <SelectTrigger id="new-shift-company" className="min-h-11 w-full">
                   <SelectValue placeholder="Select a company" />
                 </SelectTrigger>
                 <SelectContent>
@@ -203,9 +227,12 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
             <Label htmlFor="new-shift-name">Shift name *</Label>
             <Input
               id="new-shift-name"
+              name="name"
+              autoFocus
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               placeholder="General Shift"
+              className="min-h-11"
             />
           </div>
 
@@ -214,20 +241,24 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
               <Label htmlFor="new-shift-start">Start time *</Label>
               <Input
                 id="new-shift-start"
+                name="startTime"
                 type="time"
                 step={60}
                 value={form.startTime}
                 onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+                className="min-h-11"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="new-shift-end">End time *</Label>
               <Input
                 id="new-shift-end"
+                name="endTime"
                 type="time"
                 step={60}
                 value={form.endTime}
                 onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+                className="min-h-11"
               />
             </div>
           </div>
@@ -237,20 +268,24 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
               <Label htmlFor="new-shift-break">Break (minutes)</Label>
               <Input
                 id="new-shift-break"
+                name="breakMinutes"
                 type="number"
                 min={0}
                 value={form.breakMinutes}
                 onChange={(e) => setForm({ ...form, breakMinutes: e.target.value })}
+                className="min-h-11"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="new-shift-grace">Grace period (minutes)</Label>
               <Input
                 id="new-shift-grace"
+                name="graceMinutes"
                 type="number"
                 min={0}
                 value={form.graceMinutes}
                 onChange={(e) => setForm({ ...form, graceMinutes: e.target.value })}
+                className="min-h-11"
               />
             </div>
           </div>
@@ -259,18 +294,21 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
             <Label htmlFor="new-shift-multiplier">Week-off pay multiplier</Label>
             <Input
               id="new-shift-multiplier"
+              name="weekoffMultiplier"
               type="number"
               min={1}
               max={10}
               step={0.25}
               value={form.weekoffMultiplier}
               onChange={(e) => setForm({ ...form, weekoffMultiplier: e.target.value })}
+              className="min-h-11"
             />
           </div>
 
-          <div className="flex items-center space-x-2 pt-1">
+          <div className="flex items-center space-x-2 min-h-11">
             <Checkbox
               id="new-shift-default"
+              name="isDefault"
               checked={form.isDefault}
               onCheckedChange={(checked) => setForm({ ...form, isDefault: checked === true })}
             />
@@ -279,10 +317,15 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
             </Label>
           </div>
 
-          <Button onClick={submit} disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800 text-white">
-            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Shift
-          </Button>
-        </div>
+          <div className="flex gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Shift
+            </Button>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   )
@@ -298,6 +341,7 @@ export function EditShiftButton({
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [form, setForm] = useState<ShiftFormState>({
     companyId: '',
     name: shift.name,
@@ -309,9 +353,28 @@ export function EditShiftButton({
     isDefault: shift.isDefault,
   })
 
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen)
+    setError('')
+    if (nextOpen) {
+      setForm({
+        companyId: '',
+        name: shift.name,
+        startTime: shift.startTime,
+        endTime: shift.endTime,
+        breakMinutes: String(shift.breakMinutes),
+        graceMinutes: String(shift.graceMinutes),
+        weekoffMultiplier: String(shift.weekoffMultiplier),
+        isDefault: shift.isDefault,
+      })
+    }
+  }
+
   async function submit() {
+    setError('')
     const validated = validateShiftFields(form, false)
     if ('error' in validated) {
+      setError(validated.error)
       return toast({ title: 'Check shift details', description: validated.error, variant: 'destructive' })
     }
 
@@ -325,9 +388,11 @@ export function EditShiftButton({
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
+        const msg = json.error || 'Something went wrong.'
+        setError(msg)
         return toast({
           title: 'Could not update shift',
-          description: json.error || 'Something went wrong.',
+          description: msg,
           variant: 'destructive',
         })
       }
@@ -340,9 +405,9 @@ export function EditShiftButton({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${shift.name}`}>
+        <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${shift.name}`} className="min-h-11 min-w-11">
           <Pencil className="h-3.5 w-3.5" />
         </Button>
       </DialogTrigger>
@@ -350,11 +415,29 @@ export function EditShiftButton({
         <DialogHeader>
           <DialogTitle>Edit Shift</DialogTitle>
         </DialogHeader>
-        <div className="space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+          className="space-y-3"
+        >
+          {error && (
+            <p role="alert" aria-live="polite" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
           {companyLabel && (
             <div className="space-y-1.5">
-              <Label>Company</Label>
-              <Input value={companyLabel} disabled readOnly />
+              <Label htmlFor={`edit-shift-company-${shift.id}`}>Company</Label>
+              <Input
+                id={`edit-shift-company-${shift.id}`}
+                name="company"
+                value={companyLabel}
+                disabled
+                readOnly
+                className="min-h-11"
+              />
             </div>
           )}
 
@@ -362,9 +445,12 @@ export function EditShiftButton({
             <Label htmlFor={`edit-shift-name-${shift.id}`}>Shift name *</Label>
             <Input
               id={`edit-shift-name-${shift.id}`}
+              name="name"
+              autoFocus
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               placeholder="General Shift"
+              className="min-h-11"
             />
           </div>
 
@@ -373,20 +459,24 @@ export function EditShiftButton({
               <Label htmlFor={`edit-shift-start-${shift.id}`}>Start time *</Label>
               <Input
                 id={`edit-shift-start-${shift.id}`}
+                name="startTime"
                 type="time"
                 step={60}
                 value={form.startTime}
                 onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+                className="min-h-11"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`edit-shift-end-${shift.id}`}>End time *</Label>
               <Input
                 id={`edit-shift-end-${shift.id}`}
+                name="endTime"
                 type="time"
                 step={60}
                 value={form.endTime}
                 onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+                className="min-h-11"
               />
             </div>
           </div>
@@ -396,20 +486,24 @@ export function EditShiftButton({
               <Label htmlFor={`edit-shift-break-${shift.id}`}>Break (minutes)</Label>
               <Input
                 id={`edit-shift-break-${shift.id}`}
+                name="breakMinutes"
                 type="number"
                 min={0}
                 value={form.breakMinutes}
                 onChange={(e) => setForm({ ...form, breakMinutes: e.target.value })}
+                className="min-h-11"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`edit-shift-grace-${shift.id}`}>Grace period (minutes)</Label>
               <Input
                 id={`edit-shift-grace-${shift.id}`}
+                name="graceMinutes"
                 type="number"
                 min={0}
                 value={form.graceMinutes}
                 onChange={(e) => setForm({ ...form, graceMinutes: e.target.value })}
+                className="min-h-11"
               />
             </div>
           </div>
@@ -418,18 +512,21 @@ export function EditShiftButton({
             <Label htmlFor={`edit-shift-multiplier-${shift.id}`}>Week-off pay multiplier</Label>
             <Input
               id={`edit-shift-multiplier-${shift.id}`}
+              name="weekoffMultiplier"
               type="number"
               min={1}
               max={10}
               step={0.25}
               value={form.weekoffMultiplier}
               onChange={(e) => setForm({ ...form, weekoffMultiplier: e.target.value })}
+              className="min-h-11"
             />
           </div>
 
-          <div className="flex items-center space-x-2 pt-1">
+          <div className="flex items-center space-x-2 min-h-11">
             <Checkbox
               id={`edit-shift-default-${shift.id}`}
+              name="isDefault"
               checked={form.isDefault}
               onCheckedChange={(checked) => setForm({ ...form, isDefault: checked === true })}
             />
@@ -438,10 +535,15 @@ export function EditShiftButton({
             </Label>
           </div>
 
-          <Button onClick={submit} disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800 text-white">
-            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save Changes
-          </Button>
-        </div>
+          <div className="flex gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save Changes
+            </Button>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   )
@@ -455,12 +557,13 @@ export function DeleteShiftButton({
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const assignmentCount = shift._count.assignments
   const deletable = canDeleteShift(assignmentCount)
 
   async function onDelete() {
     if (!deletable) return
-
+    setError('')
     setLoading(true)
     try {
       const res = await fetch(`/api/shifts/${shift.id}`, {
@@ -468,9 +571,11 @@ export function DeleteShiftButton({
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
+        const msg = json.error || 'Something went wrong.'
+        setError(msg)
         return toast({
           title: 'Could not delete shift',
-          description: json.error || 'Something went wrong.',
+          description: msg,
           variant: 'destructive',
         })
       }
@@ -483,9 +588,15 @@ export function DeleteShiftButton({
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        setError('')
+      }}
+    >
       <AlertDialogTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label={`Delete ${shift.name}`}>
+        <Button type="button" variant="ghost" size="icon" aria-label={`Delete ${shift.name}`} className="min-h-11 min-w-11">
           <Trash2 className="h-3.5 w-3.5 text-destructive" />
         </Button>
       </AlertDialogTrigger>
@@ -500,18 +611,23 @@ export function DeleteShiftButton({
                   This shift is assigned to {assignmentCount} employee(s). It cannot be deleted until they are moved to another shift.
                 </p>
               )}
+              {error && (
+                <p role="alert" aria-live="polite" className="font-medium text-destructive">
+                  {error}
+                </p>
+              )}
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={loading}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={loading} className="min-h-11">Cancel</AlertDialogCancel>
           <AlertDialogAction
             onClick={(e) => {
               e.preventDefault()
               void onDelete()
             }}
             disabled={!deletable || loading}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90 min-h-11"
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Delete Shift
           </AlertDialogAction>
@@ -538,6 +654,7 @@ export function AssignShiftButton({
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [effectiveFrom, setEffectiveFrom] = useState(() => todayInKolkata())
@@ -568,8 +685,11 @@ export function AssignShiftButton({
 
   async function submit() {
     if (selectedIds.length === 0) return
+    setError('')
     if (!effectiveFrom) {
-      return toast({ title: 'Check details', description: 'Effective from date is required.', variant: 'destructive' })
+      const msg = 'Effective from date is required.'
+      setError(msg)
+      return toast({ title: 'Check details', description: msg, variant: 'destructive' })
     }
 
     setLoading(true)
@@ -587,9 +707,11 @@ export function AssignShiftButton({
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
+        const msg = json.error || 'Something went wrong.'
+        setError(msg)
         return toast({
           title: 'Could not assign shift',
-          description: json.error || 'Something went wrong.',
+          description: msg,
           variant: 'destructive',
         })
       }
@@ -619,18 +741,18 @@ export function AssignShiftButton({
 
   const employeeNameById = new Map(employees.map((e) => [e.id, `${e.name} (${e.code})`]))
 
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen)
+    setError('')
+    if (!nextOpen) {
+      setSkippedEntries([])
+    }
+  }
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        setOpen(nextOpen)
-        if (!nextOpen) {
-          setSkippedEntries([])
-        }
-      }}
-    >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" aria-label={`Assign ${shift.name}`}>
+        <Button type="button" variant="outline" size="sm" aria-label={`Assign ${shift.name}`} className="min-h-11">
           <UserPlus className="h-3.5 w-3.5 mr-1" /> Assign
         </Button>
       </DialogTrigger>
@@ -638,24 +760,38 @@ export function AssignShiftButton({
         <DialogHeader>
           <DialogTitle>Assign &ldquo;{shift.name}&rdquo;</DialogTitle>
         </DialogHeader>
-        <div className="space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+          className="space-y-3"
+        >
+          {error && (
+            <p role="alert" aria-live="polite" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor={`assign-search-${shift.id}`}>Search employees</Label>
             <Input
               id={`assign-search-${shift.id}`}
+              name="search"
+              autoFocus
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name or employee code"
+              className="min-h-11"
             />
           </div>
 
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-muted-foreground">{selectedIds.length} selected</span>
             <div className="flex items-center gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={selectAllShown} disabled={visibleEmployees.length === 0}>
+              <Button type="button" variant="ghost" size="sm" onClick={selectAllShown} disabled={visibleEmployees.length === 0} className="min-h-11">
                 Select all shown
               </Button>
-              <Button type="button" variant="ghost" size="sm" onClick={clearSelection} disabled={selectedIds.length === 0}>
+              <Button type="button" variant="ghost" size="sm" onClick={clearSelection} disabled={selectedIds.length === 0} className="min-h-11">
                 Clear
               </Button>
             </div>
@@ -667,17 +803,20 @@ export function AssignShiftButton({
               return (
                 <label
                   key={emp.id}
-                  className="flex items-center justify-between gap-2 p-2.5 text-sm cursor-pointer hover:bg-muted/40"
+                  htmlFor={`assign-emp-${shift.id}-${emp.id}`}
+                  className="flex items-center justify-between gap-2 p-2.5 min-h-11 text-sm cursor-pointer hover:bg-muted/40"
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Checkbox
+                      id={`assign-emp-${shift.id}-${emp.id}`}
+                      name={`employee-${emp.id}`}
                       checked={checked}
                       onCheckedChange={() => toggleEmployee(emp.id)}
                     />
                     <span className="truncate font-medium">{emp.name}</span>
                   </span>
                   <span className="text-xs text-muted-foreground whitespace-nowrap">
-                    {emp.code} · {emp.companyCode}
+                    <span className="font-mono">{emp.code}</span> · {emp.companyCode}
                   </span>
                 </label>
               )
@@ -693,16 +832,19 @@ export function AssignShiftButton({
             <Label htmlFor={`assign-effective-${shift.id}`}>Effective from *</Label>
             <Input
               id={`assign-effective-${shift.id}`}
+              name="effectiveFrom"
               type="date"
               value={effectiveFrom}
               onChange={(e) => setEffectiveFrom(e.target.value)}
+              className="min-h-11"
             />
           </div>
 
           <div className="space-y-1">
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-2 min-h-11">
               <Checkbox
                 id={`assign-replace-${shift.id}`}
+                name="replaceOpenAssignment"
                 checked={replaceOpenAssignment}
                 onCheckedChange={(checked) => setReplaceOpenAssignment(checked === true)}
               />
@@ -730,14 +872,19 @@ export function AssignShiftButton({
             </details>
           )}
 
-          <Button
-            onClick={submit}
-            disabled={selectedIds.length === 0 || loading}
-            className="w-full bg-teal-700 hover:bg-teal-800 text-white"
-          >
-            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Assign Shift
-          </Button>
-        </div>
+          <div className="flex gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={selectedIds.length === 0 || loading}
+              className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11"
+            >
+              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Assign Shift
+            </Button>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   )
