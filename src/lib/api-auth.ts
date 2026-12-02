@@ -2,7 +2,8 @@ import { cache } from 'react'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { ROLES } from '@/lib/constants'
+import { logAudit } from '@/lib/audit'
+import { ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { verifyPassword } from '@/lib/password'
 import {
   buildRateLimitKey,
@@ -11,7 +12,7 @@ import {
   resetLoginRateLimit,
   getClientIp,
 } from '@/lib/rate-limit'
-import type { User } from '@prisma/client'
+import { Prisma, type User } from '@prisma/client'
 
 export interface AuthContext {
   userId: string
@@ -68,9 +69,11 @@ export async function requireAuth(roles?: string[]): Promise<AuthContext> {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  details?: Record<string, unknown>
+  constructor(status: number, message: string, details?: Record<string, unknown>) {
     super(message)
     this.status = status
+    this.details = details
   }
 }
 
@@ -80,6 +83,12 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     return await fn()
   } catch (err) {
     if (err instanceof ApiError) {
+      if (err.details) {
+        return Response.json(
+          { error: err.message, ...err.details },
+          { status: err.status }
+        )
+      }
       return Response.json({ error: err.message }, { status: err.status })
     }
     if (err && typeof err === 'object' && 'name' in err && err.name === 'ZodError') {
@@ -87,6 +96,21 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
       const issue = zErr.issues?.[0]
       const path = issue?.path?.length ? `${issue.path.join('.')}: ` : ''
       return Response.json({ error: `${path}${issue?.message || 'Invalid input'}` }, { status: 400 })
+    }
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError ||
+      (err && typeof err === 'object' && 'code' in err && typeof (err as { code: unknown }).code === 'string')
+    ) {
+      const code = (err as { code: string }).code
+      if (code === 'P2002') {
+        return Response.json({ error: 'Conflict: resource already exists' }, { status: 409 })
+      }
+      if (code === 'P2025') {
+        return Response.json({ error: 'Record not found' }, { status: 404 })
+      }
+      if (code === 'P2003') {
+        return Response.json({ error: 'Invalid reference: related record does not exist' }, { status: 400 })
+      }
     }
     console.error('[API Error]', err)
     return Response.json({ error: 'Internal server error' }, { status: 500 })
@@ -196,20 +220,33 @@ export async function verifySuperadminStepUp(
   password: string,
   req?: Request
 ): Promise<User> {
+  const ip = getClientIp(req)
+  const cleanEmail = (email || '').toLowerCase().trim()
+  const rateLimitKey = buildRateLimitKey(cleanEmail || 'unknown', ip)
+
   if (auth.role !== ROLES.SUPER_ADMIN) {
+    await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
+      reason: 'Role is not SUPER_ADMIN',
+      ip,
+    }).catch(() => {})
     throw new ApiError(403, 'Forbidden: superadmin credential authorization required')
   }
 
-  const cleanEmail = (email || '').toLowerCase().trim()
-  const ip = getClientIp(req)
-  const rateLimitKey = buildRateLimitKey(cleanEmail || 'unknown', ip)
-
   if (isLoginRateLimited(rateLimitKey)) {
+    await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
+      reason: 'Rate limited',
+      email: cleanEmail,
+      ip,
+    }).catch(() => {})
     throw new ApiError(429, 'Too many attempts, try again later')
   }
 
   if (!cleanEmail || !password) {
     recordFailedLogin(rateLimitKey)
+    await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
+      reason: 'Missing credentials',
+      ip,
+    }).catch(() => {})
     throw new ApiError(401, 'Invalid credentials')
   }
 
@@ -219,15 +256,29 @@ export async function verifySuperadminStepUp(
 
   if (!user || !user.isActive || user.role !== ROLES.SUPER_ADMIN || user.id !== auth.userId) {
     recordFailedLogin(rateLimitKey)
+    await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
+      reason: 'User mismatch or inactive',
+      email: cleanEmail,
+      ip,
+    }).catch(() => {})
     throw new ApiError(401, 'Invalid credentials')
   }
 
   const valid = verifyPassword(password, user.passwordHash)
   if (!valid) {
     recordFailedLogin(rateLimitKey)
+    await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
+      reason: 'Invalid password',
+      email: cleanEmail,
+      ip,
+    }).catch(() => {})
     throw new ApiError(401, 'Invalid credentials')
   }
 
   resetLoginRateLimit(rateLimitKey)
+  await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_SUCCESS, 'Security', auth.userId, {
+    email: cleanEmail,
+    ip,
+  }).catch(() => {})
   return user
 }

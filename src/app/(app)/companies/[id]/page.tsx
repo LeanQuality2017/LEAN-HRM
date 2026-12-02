@@ -9,7 +9,10 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { fmtDate } from '@/lib/constants'
+import { startOfZonedDay } from '@/lib/attendance'
+import { formatWeeklyOffDays } from '@/lib/calendar/week-off'
 import { CompanyActionButtons, AssignmentRowActions } from './drilldown-client'
+import { CalendarOverridesSection } from './calendar-overrides-section'
 import {
   Building2,
   Users,
@@ -51,7 +54,11 @@ export default async function CompanyDrillDownPage({
       assignments: {
         include: {
           employee: {
-            include: {
+            select: {
+              id: true,
+              employeeCode: true,
+              designation: true,
+              status: true,
               user: {
                 select: {
                   id: true,
@@ -75,8 +82,8 @@ export default async function CompanyDrillDownPage({
   const headcount = company.assignments.length
 
   const now = new Date()
-  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-  today.setHours(0, 0, 0, 0)
+  const tz = company.timezone || 'Asia/Kolkata'
+  const today = startOfZonedDay(now, tz)
   const tomorrow = new Date(today.getTime() + 86400000)
 
   const attendanceGroups = await db.attendance.groupBy({
@@ -111,6 +118,7 @@ export default async function CompanyDrillDownPage({
   const isInstitute = company.type === 'INSTITUTE'
   const students = isInstitute
     ? await db.student.findMany({
+        where: { companyId: id },
         orderBy: { code: 'asc' },
         include: {
           enrollments: {
@@ -125,6 +133,12 @@ export default async function CompanyDrillDownPage({
         },
       })
     : []
+
+  // Calendar overrides for company
+  const calendarOverrides = await db.calendarOverride.findMany({
+    where: { companyId: id },
+    orderBy: { date: 'asc' },
+  })
 
   // Available employees for assignment modal (POOL_POLICY = b1)
   let candidateEmployees: { id: string; employeeCode: string; designation: string; user: { name: string } }[] = []
@@ -202,7 +216,7 @@ export default async function CompanyDrillDownPage({
               )}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Code: {company.code} · Joined {fmtDate(company.createdAt)}
+              Code: {company.code} · Joined {fmtDate(company.createdAt)} · Weekly off: {formatWeeklyOffDays(company.weeklyOffDays)}
             </p>
           </div>
         </div>
@@ -303,6 +317,9 @@ export default async function CompanyDrillDownPage({
               Students ({students.length})
             </TabsTrigger>
           )}
+          <TabsTrigger value="calendar-overrides" className="text-xs">
+            Calendar Overrides ({calendarOverrides.length})
+          </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Employees Table */}
@@ -492,6 +509,21 @@ export default async function CompanyDrillDownPage({
             </Card>
           </TabsContent>
         )}
+
+        <TabsContent value="calendar-overrides" className="mt-3">
+          <CalendarOverridesSection
+            companyId={company.id}
+            initialOverrides={calendarOverrides.map((o) => ({
+              id: o.id,
+              companyId: o.companyId,
+              date: o.date.toISOString(),
+              type: o.type,
+              description: o.description,
+              createdAt: o.createdAt.toISOString(),
+            }))}
+            isSuperAdmin={isSuperAdmin}
+          />
+        </TabsContent>
       </Tabs>
     </div>
   )

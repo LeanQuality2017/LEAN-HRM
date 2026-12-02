@@ -1,6 +1,6 @@
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth'
+import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
+import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -8,6 +8,9 @@ import { Button } from '@/components/ui/button'
 import { AddStudentButton, EditStudentButton } from './actions'
 import { fmtMoney, HR_ROLES } from '@/lib/constants'
 import { Download, GraduationCap, Search } from 'lucide-react'
+import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
+import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
+import { serializeMoney } from '@/lib/payroll/money'
 
 function statusBadge(s: string) {
   const map: Record<string, string> = {
@@ -19,25 +22,45 @@ function statusBadge(s: string) {
 }
 
 export default async function StudentsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const session = await getServerSession(authOptions)
-  const role = session?.user?.role
-  const canExport = role && HR_ROLES.includes(role)
+  const auth = await getAuth()
+  if (!auth) redirect('/login')
+  const role = auth.role
+  const canExport = HR_ROLES.includes(role)
+  const scopeIds = await getOptionalInstituteScope(auth)
+  const scopeFilter = buildInstituteCompanyFilter(scopeIds)
+
   const sp = await searchParams
   const q = sp.q?.toLowerCase() ?? ''
 
   const [students, batches] = await Promise.all([
     db.student.findMany({
-      where: q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }] } : {},
-      orderBy: { createdAt: 'desc' }, take: 200,
+      where: q
+        ? {
+            ...scopeFilter,
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { code: { contains: q, mode: 'insensitive' } },
+              { email: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : scopeFilter,
+      orderBy: { createdAt: 'desc' },
+      take: 200,
       include: {
         enrollments: { include: { batch: { include: { course: { select: { name: true } } } } } },
-        payments: { select: { amount: true } },
+        payments: { select: { amount: true, kind: true, status: true } },
         placements: { select: { companyName: true, role: true } },
         user: { select: { email: true } },
       },
     }),
-    db.batch.findMany({ include: { course: { select: { name: true } } }, orderBy: { startDate: 'desc' } }),
+    db.batch.findMany({
+      where: scopeFilter,
+      include: { course: { select: { name: true } } },
+      orderBy: { startDate: 'desc' },
+    }),
   ])
+
+  const batchOptions = batches.map((b) => ({ id: b.id, name: `${b.name} (${b.course.name})` }))
 
   return (
     <div className="space-y-4">
@@ -58,7 +81,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
               </a>
             </Button>
           )}
-          <AddStudentButton batches={batches.map((b) => ({ id: b.id, name: `${b.name} (${b.course.name})` }))} />
+          <AddStudentButton batches={batchOptions} />
         </div>
       </div>
 
@@ -80,22 +103,22 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
               </thead>
               <tbody>
                 {students.map((s) => {
-                  const paid = s.payments.reduce((sum, p) => sum + Number(p.amount), 0)
+                  const totalPaid = serializeMoney(netConfirmedFromRows(s.payments))
+                  const enr = s.enrollments[0]
+                  const plc = s.placements[0]
                   return (
                     <tr key={s.id} className="border-t hover:bg-muted/40">
-                      <td className="p-3"><div className="font-medium">{s.name}</div><div className="text-xs text-muted-foreground">{s.code} · {s.phone ?? s.email ?? '—'}</div></td>
-                      <td className="p-3 text-xs">{s.enrollments.map((en) => <div key={en.id}>{en.batch.name} <span className="text-muted-foreground">({en.batch.course.name})</span></div>)}{!s.enrollments.length && '—'}</td>
-                      <td className="p-3">{s.qualification ?? '—'}</td>
-                      <td className="p-3 text-right font-medium">{fmtMoney(paid)}</td>
-                      <td className="p-3">{statusBadge(s.status)}</td>
-                      <td className="p-3 text-xs">{s.placements[0] ? `${s.placements[0].companyName}` : '—'}</td>
-                      <td className="p-3">{s.user ? <Badge variant="outline" className="text-[10px]">Active</Badge> : <span className="text-xs text-muted-foreground">—</span>}</td>
                       <td className="p-3">
-                        <EditStudentButton batches={batches.map((b) => ({ id: b.id, name: `${b.name} (${b.course.name})` }))} student={{
-                          id: s.id, name: s.name, phone: s.phone ?? '', qualification: s.qualification ?? '',
-                          status: s.status, batchId: s.enrollments[0]?.batchId ?? null,
-                        }} />
+                        <div className="font-medium">{s.name}</div>
+                        <div className="text-xs text-muted-foreground">{s.code} {s.phone ? `· ${s.phone}` : ''}</div>
                       </td>
+                      <td className="p-3 text-xs">{enr ? <><span className="font-medium">{enr.batch.name}</span><br /><span className="text-muted-foreground">{enr.batch.course.name}</span></> : <span className="text-muted-foreground">Not enrolled</span>}</td>
+                      <td className="p-3 text-xs">{s.qualification ?? '—'}</td>
+                      <td className="p-3 text-right font-medium tabular-nums">{fmtMoney(totalPaid)}</td>
+                      <td className="p-3">{statusBadge(s.status)}</td>
+                      <td className="p-3 text-xs">{plc ? `${plc.companyName} (${plc.role})` : '—'}</td>
+                      <td className="p-3 text-xs">{s.user ? <span className="text-emerald-700">{s.user.email}</span> : <span className="text-muted-foreground">—</span>}</td>
+                      <td className="p-3"><EditStudentButton student={{ id: s.id, name: s.name, status: s.status, phone: s.phone ?? '', qualification: s.qualification ?? '', batchId: enr?.batchId ?? null }} batches={batchOptions} /></td>
                     </tr>
                   )
                 })}

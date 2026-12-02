@@ -1,7 +1,14 @@
+import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, getScopedCompanyIds } from '@/lib/api-auth'
 import { HR_ROLES, ROLES } from '@/lib/constants'
 import { parsePaginationParams } from '@/lib/pagination'
+import {
+  canReadEmployeeSalary,
+  HIDDEN_SALARY_AUDIT_ENTITIES,
+  isHiddenSalaryAuditAction,
+} from '@/lib/payroll/salary-visibility'
+import { redactAuditMetaForReader } from '@/lib/audit'
 
 // GET /api/audit - list latest audit log events (HR_ROLES only: SUPER_ADMIN, COMPANY_ADMIN, HR)
 export async function GET(req: Request) {
@@ -11,10 +18,10 @@ export async function GET(req: Request) {
     const userId = url.searchParams.get('userId')
     const action = url.searchParams.get('action')
 
-    const where: Record<string, unknown> = {}
+    const where: Prisma.AuditLogWhereInput = {}
 
+    const scopedIds = await getScopedCompanyIds(auth)
     if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
-      const scopedIds = await getScopedCompanyIds(auth)
       if (scopedIds && scopedIds.length) {
         where.OR = [
           { userId: auth.userId },
@@ -29,7 +36,20 @@ export async function GET(req: Request) {
     if (userId) {
       where.userId = userId
     }
-    if (action) {
+
+    const canSeeSalaryAudit = canReadEmployeeSalary(auth.role, scopedIds)
+    if (!canSeeSalaryAudit) {
+      if (action) {
+        where.action = isHiddenSalaryAuditAction(action) ? '__BLOCKED__' : action
+      } else {
+        where.action = { not: { startsWith: 'PAYROLL_' } }
+        where.AND = [
+          { action: { not: { startsWith: 'SALARY_' } } },
+          { action: { not: { startsWith: 'EMPLOYEE_SALARY_' } } },
+        ]
+      }
+      where.entity = { notIn: [...HIDDEN_SALARY_AUDIT_ENTITIES] }
+    } else if (action) {
       where.action = action
     }
 
@@ -55,7 +75,16 @@ export async function GET(req: Request) {
       }),
     ])
 
-    return Response.json({ ok: true, data, page, pageSize, total })
+    const sanitizedData = data.map((item) => ({
+      ...item,
+      meta: redactAuditMetaForReader(item.meta, {
+        action: item.action,
+        entity: item.entity,
+        canSeeSalary: canSeeSalaryAudit,
+      }) as string | null,
+    }))
+
+    return Response.json({ ok: true, data: sanitizedData, page, pageSize, total })
   })
 }
 

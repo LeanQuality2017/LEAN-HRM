@@ -9,8 +9,9 @@ import { ROLE_LABELS } from '@/lib/constants'
 import {
   LayoutDashboard, Building2, Users, CalendarCheck, CalendarX, FileText, Wallet,
   Briefcase, Target, GraduationCap, BookOpen, ReceiptIndianRupee, ClipboardCheck,
-  Handshake, Megaphone, UserCircle, LogOut, Menu, Bell, X, ShieldCheck,
+  Handshake, Megaphone, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, type LucideIcon,
 } from 'lucide-react'
+import { getVisibleNavItems } from '@/lib/nav'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { PwaRegister } from '@/components/pwa-register'
@@ -24,27 +25,27 @@ export interface ShellUser {
 }
 export interface ShellCompany { id: string; name: string; code: string; type: string }
 
-const NAV = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE', 'STUDENT'] },
-  { href: '/companies', label: 'Companies', icon: Building2, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { href: '/employees', label: 'Employees', icon: Users, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { href: '/attendance', label: 'Attendance', icon: CalendarCheck, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
-  { href: '/leaves', label: 'Leaves', icon: CalendarX, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
-  { href: '/work-reports', label: 'Work Reports', icon: FileText, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
-  { href: '/payroll', label: 'Payroll', icon: Wallet, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'] },
-  { href: '/recruitment', label: 'Recruitment', icon: Briefcase, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { href: '/performance', label: 'Performance', icon: Target, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
-  { label: 'Institute', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { href: '/institute/students', label: 'Students', icon: GraduationCap, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { href: '/institute/courses', label: 'Courses & Batches', icon: BookOpen, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'] },
-  { href: '/institute/fees', label: 'Fees', icon: ReceiptIndianRupee, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { href: '/institute/assessments', label: 'Assessments', icon: ClipboardCheck, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { href: '/institute/placements', label: 'Placements', icon: Handshake, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { label: 'General', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE', 'STUDENT'] },
-  { href: '/announcements', label: 'Announcements', icon: Megaphone, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE', 'STUDENT'] },
-  { href: '/audit', label: 'Audit Log', icon: ShieldCheck, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { href: '/profile', label: 'My Profile', icon: UserCircle, roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE', 'STUDENT'] },
-]
+const NAV_ICONS: Record<string, LucideIcon> = {
+  '/dashboard': LayoutDashboard,
+  '/companies': Building2,
+  '/employees': Users,
+  '/settings/shifts': Clock,
+  '/settings/week-off': CalendarOff,
+  '/attendance': CalendarCheck,
+  '/leaves': CalendarX,
+  '/work-reports': FileText,
+  '/payroll': Wallet,
+  '/recruitment': Briefcase,
+  '/performance': Target,
+  '/institute/students': GraduationCap,
+  '/institute/courses': BookOpen,
+  '/institute/fees': ReceiptIndianRupee,
+  '/institute/assessments': ClipboardCheck,
+  '/institute/placements': Handshake,
+  '/announcements': Megaphone,
+  '/audit': ShieldCheck,
+  '/profile': UserCircle,
+}
 
 export function AppShell({
   user, companies, unreadCount, enabledModules, children,
@@ -59,25 +60,20 @@ export function AppShell({
   const router = useRouter()
   const [open, setOpen] = useState(false)
 
-  const isPayrollActive = enabledModules?.payroll ?? false
-  const isInstituteActive = enabledModules?.institute ?? false
-
-  const items = NAV.filter((n) => {
-    if (!n.roles.includes(user.role)) return false
-    if (n.href === '/payroll' && !isPayrollActive) return false
-    if (n.href?.startsWith('/institute') && !isInstituteActive) return false
-    if (!n.href && n.label === 'Institute' && !isInstituteActive) return false
-    return true
-  })
+  const items = getVisibleNavItems(user.role, enabledModules)
 
   const nav = (
     <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
-      {items.map((item, i) =>
-        !item.href ? (
-          <div key={`sep-${i}-${item.label}`} className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            {item.label}
-          </div>
-        ) : (
+      {items.map((item, i) => {
+        if (!item.href) {
+          return (
+            <div key={`sep-${i}-${item.label}`} className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              {item.label}
+            </div>
+          )
+        }
+        const Icon = NAV_ICONS[item.href]
+        return (
           <Link
             key={item.href}
             href={item.href}
@@ -89,11 +85,11 @@ export function AppShell({
                 : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             )}
           >
-            {item.icon && <item.icon className="h-4 w-4 shrink-0" />}
+            {Icon && <Icon className="h-4 w-4 shrink-0" />}
             {item.label}
           </Link>
         )
-      )}
+      })}
     </nav>
   )
 

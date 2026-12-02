@@ -43,7 +43,7 @@ export function NewCourseButton() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Duration (weeks)</Label><Input type="number" value={form.durationWeeks} onChange={(e) => setForm({ ...form, durationWeeks: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>Course Fee (₹)</Label><Input type="number" value={form.fee} onChange={(e) => setForm({ ...form, fee: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label>Course Fee (₹)</Label><Input inputMode="decimal" value={form.fee} onChange={(e) => setForm({ ...form, fee: e.target.value })} /></div>
           </div>
           <div className="space-y-1.5"><Label>Description</Label><Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} /></div>
           <Button onClick={submit} disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800">

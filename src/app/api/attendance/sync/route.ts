@@ -1,9 +1,20 @@
 import crypto from 'node:crypto'
+import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { ADMIN_ROLES, ATTENDANCE_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { biometricSyncSchema } from '@/lib/validation'
+import {
+  resolveAttendanceCompanyId,
+  resolveShiftForDate,
+  classifyDay,
+  ShiftResolutionError,
+  type ResolvedShift,
+} from '@/lib/attendance'
+import { getCompanyDayStatus } from '@/lib/calendar'
+import { startOfZonedDay } from '@/lib/attendance/timezone'
+import { isAttendanceLocked } from '@/lib/attendance/lock'
 
 // NOTE: POST /api/attendance/sync is a machine-to-machine biometric device endpoint
 // exempt from NextAuth session authentication BY DESIGN; authenticated exclusively via x-api-key header.
@@ -21,16 +32,6 @@ function verifyApiKey(req: Request): boolean {
   return crypto.timingSafeEqual(bufA, bufB)
 }
 
-function isCheckInLate(checkInStr: string): boolean {
-  const match = checkInStr.match(/T(\d{2}):(\d{2})/)
-  if (match) {
-    const hours = parseInt(match[1], 10)
-    const mins = parseInt(match[2], 10)
-    return hours * 60 + mins >= 9 * 60 + 30
-  }
-  const d = new Date(checkInStr)
-  return d.getHours() * 60 + d.getMinutes() >= 9 * 60 + 30
-}
 
 // POST /api/attendance/sync - device biometric attendance push
 export async function POST(req: Request) {
@@ -47,8 +48,8 @@ export async function POST(req: Request) {
   }
 
   // Pre-check for batch size cap > 500
-  if (body && typeof body === 'object' && 'punches' in body && Array.isArray((body as any).punches)) {
-    if ((body as any).punches.length > 500) {
+  if (body && typeof body === 'object' && 'punches' in body && Array.isArray((body as { punches: unknown }).punches)) {
+    if ((body as { punches: unknown[] }).punches.length > 500) {
       return Response.json({ error: 'Batch size exceeds maximum limit of 500 punches' }, { status: 400 })
     }
   }
@@ -82,58 +83,149 @@ export async function POST(req: Request) {
         continue
       }
 
-      const primaryAssignment = emp.assignments.find((a) => a.isPrimary) || emp.assignments[0]
-      if (!primaryAssignment) {
+      // Resolve target company ID via resolveAttendanceCompanyId (prioritizes active assignment to punch.companyId, else primary/earliest)
+      let targetCompanyId: string
+      try {
+        targetCompanyId = await resolveAttendanceCompanyId(emp.id, punch.companyId)
+      } catch {
         errors.push({ employeeCode: punch.employeeCode, index: i, reason: 'No company assignment found for employee' })
         skipped++
         continue
       }
 
-      let targetCompanyId = punch.companyId
-      if (!targetCompanyId) {
-        targetCompanyId = primaryAssignment.companyId
-      } else {
-        const isAssigned = emp.assignments.some((a) => a.companyId === targetCompanyId)
-        if (!isAssigned) {
+      // If a specific company was requested in the punch, verify the resolved assignment matches
+      if (punch.companyId && targetCompanyId !== punch.companyId) {
+        errors.push({
+          employeeCode: punch.employeeCode,
+          index: i,
+          reason: `Company ${punch.companyId} not in employee assignments`,
+        })
+        skipped++
+        continue
+      }
+
+      // Resolve company timezone
+      const payRule = await db.companyPayRule.findUnique({ where: { companyId: targetCompanyId } })
+      const timeZone = payRule?.timezone || 'Asia/Kolkata'
+
+      const punchInstant = punch.checkIn
+        ? new Date(punch.checkIn)
+        : punch.checkOut
+          ? new Date(punch.checkOut)
+          : new Date(`${punch.date}T00:00:00.000Z`)
+
+      const targetDate = startOfZonedDay(punchInstant, timeZone)
+
+      // Resolve applicable shift for employee on targetDate
+      let shift: ResolvedShift
+      try {
+        const resolved = await resolveShiftForDate(emp.id, targetCompanyId, targetDate, db)
+        shift = resolved.shift
+      } catch (err) {
+        if (err instanceof ShiftResolutionError) {
           errors.push({
             employeeCode: punch.employeeCode,
             index: i,
-            reason: `Company ${targetCompanyId} not in employee assignments`,
+            reason: 'No shift configured for company',
           })
           skipped++
           continue
         }
+        throw err
       }
 
-      const targetDate = new Date(`${punch.date}T00:00:00.000Z`)
+      // Query day status for target company and date via calendar resolver
+      const dayStatus = await getCompanyDayStatus(targetCompanyId, targetDate, db)
+      const isHoliday = dayStatus === 'HOLIDAY'
+      const isWeekoff = dayStatus === 'WEEK_OFF'
 
-      // Per-item transaction for atomic merge upsert
-      await db.$transaction(async (tx) => {
+      const dateKey = punch.date
+
+      // Per-item transaction for atomic merge upsert (retry outside tx on P2002 so aborted tx is never reused)
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await db.$transaction(async (tx) => {
+            const lockInfo = await isAttendanceLocked(targetCompanyId, targetDate, tx, timeZone)
+            if (lockInfo.locked) {
+              const punchInstant = punch.checkIn
+                ? new Date(punch.checkIn)
+                : punch.checkOut
+                  ? new Date(punch.checkOut)
+                  : targetDate
+
+              const normalizedPunchDate = startOfZonedDay(punchInstant, timeZone)
+
+              await tx.latePunchQueue.upsert({
+                where: {
+                  employeeId_punchDate: {
+                    employeeId: emp.id,
+                    punchDate: normalizedPunchDate,
+                  },
+                },
+                create: {
+                  companyId: targetCompanyId,
+                  employeeId: emp.id,
+                  punchDate: normalizedPunchDate,
+                  punchTime: punchInstant,
+                  deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
+                  status: 'PENDING',
+                  targetMonth: lockInfo.month ?? normalizedPunchDate.getUTCMonth() + 1,
+                  targetYear: lockInfo.year ?? normalizedPunchDate.getUTCFullYear(),
+                },
+                update: {
+                  punchTime: punchInstant,
+                  deviceId: (body as { deviceId?: string } | null)?.deviceId ?? null,
+                },
+              })
+              return
+            }
+
         const existing = await tx.attendance.findUnique({
           where: {
-            employeeId_date: {
+            employeeId_companyId_date: {
               employeeId: emp.id,
+              companyId: targetCompanyId,
               date: targetDate,
             },
           },
         })
 
         if (!existing) {
-          const status = punch.checkIn
-            ? isCheckInLate(punch.checkIn)
-              ? ATTENDANCE_STATUS.LATE
-              : ATTENDANCE_STATUS.PRESENT
-            : ATTENDANCE_STATUS.PRESENT
+          const checkInUtc = punch.checkIn ?? null
+          const checkOutUtc = punch.checkOut ?? null
+
+          const classification = classifyDay({
+            dateKey,
+            isHoliday,
+            isWeekoff,
+            punches: (checkInUtc || checkOutUtc) ? {
+              checkInUtc,
+              checkOutUtc,
+              source: 'BIOMETRIC',
+            } : null,
+            shift,
+            timeZone,
+          })
+
+          const classificationData = {
+            status: classification.status,
+            lateMinutes: classification.lateMinutes.toNumber(),
+            earlyExitMinutes: classification.earlyExitMinutes.toNumber(),
+            otMinutes: Math.round(classification.otHours.mul(60).toNumber()),
+            isLop: classification.isLop,
+            shiftId: shift.id,
+            classifiedAt: new Date(),
+          }
 
           await tx.attendance.create({
             data: {
               employeeId: emp.id,
-              companyId: targetCompanyId!,
+              companyId: targetCompanyId,
               date: targetDate,
               checkIn: punch.checkIn ? new Date(punch.checkIn) : null,
               checkOut: punch.checkOut ? new Date(punch.checkOut) : null,
-              status,
               source: 'BIOMETRIC',
+              ...classificationData,
             },
           })
           created++
@@ -142,10 +234,8 @@ export async function POST(req: Request) {
           const updateData: Record<string, unknown> = {}
           let fieldsChanged = false
 
-          let newCheckIn: Date | null = null
           if (!existing.checkIn && punch.checkIn) {
-            newCheckIn = new Date(punch.checkIn)
-            updateData.checkIn = newCheckIn
+            updateData.checkIn = new Date(punch.checkIn)
             fieldsChanged = true
           }
 
@@ -154,18 +244,42 @@ export async function POST(req: Request) {
             fieldsChanged = true
           }
 
-          // Keep existing status unless both punches now exist and status was default-derived
-          if (newCheckIn && punch.checkIn) {
-            const isLate = isCheckInLate(punch.checkIn)
-            if (isLate && existing.status === ATTENDANCE_STATUS.PRESENT) {
-              updateData.status = ATTENDANCE_STATUS.LATE
-              fieldsChanged = true
-            }
-          }
-
           if (fieldsChanged) {
+            const mergedCheckIn = (updateData.checkIn as Date | undefined) ?? existing.checkIn
+            const mergedCheckOut = (updateData.checkOut as Date | undefined) ?? existing.checkOut
+
+            const checkInUtc = mergedCheckIn ? mergedCheckIn.toISOString() : null
+            const checkOutUtc = mergedCheckOut ? mergedCheckOut.toISOString() : null
+
+            const classification = classifyDay({
+              dateKey,
+              isHoliday,
+              isWeekoff,
+              punches: (checkInUtc || checkOutUtc) ? {
+                checkInUtc,
+                checkOutUtc,
+                source: existing.source ?? 'BIOMETRIC',
+              } : null,
+              shift,
+              timeZone,
+            })
+
+            updateData.status = classification.status
+            updateData.lateMinutes = classification.lateMinutes.toNumber()
+            updateData.earlyExitMinutes = classification.earlyExitMinutes.toNumber()
+            updateData.otMinutes = Math.round(classification.otHours.mul(60).toNumber())
+            updateData.isLop = classification.isLop
+            updateData.shiftId = shift.id
+            updateData.classifiedAt = new Date()
+
             await tx.attendance.update({
-              where: { id: existing.id },
+              where: {
+                employeeId_companyId_date: {
+                  employeeId: emp.id,
+                  companyId: targetCompanyId,
+                  date: targetDate,
+                },
+              },
               data: updateData,
             })
             updated++
@@ -174,12 +288,25 @@ export async function POST(req: Request) {
             skipped++
           }
         }
-      })
-    } catch (err: any) {
+          })
+          break
+        } catch (txErr: unknown) {
+          if (
+            txErr instanceof Prisma.PrismaClientKnownRequestError &&
+            txErr.code === 'P2002' &&
+            attempt < 2
+          ) {
+            continue
+          }
+          throw txErr
+        }
+      }
+    } catch (err: unknown) {
+      const errorMsg = err instanceof Error ? err.message : 'Transaction error'
       errors.push({
         employeeCode: punch.employeeCode,
         index: i,
-        reason: err?.message || 'Transaction error',
+        reason: errorMsg,
       })
       skipped++
     }

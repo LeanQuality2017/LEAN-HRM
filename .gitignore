@@ -34,6 +34,7 @@ yarn-error.log*
 .env*
 .env
 !.env.example
+!.env.test.example
 
 # database
 db/*.db
@@ -62,7 +63,7 @@ server.log
 .git_old_leaky_backup/
 .zscripts/
 examples/
-tests/
+!tests/
 !scripts/tests/
 !scripts/tests/probe-test-db.mjs
 tool-results/
@@ -71,3 +72,18 @@ bun.lock
 Caddyfile
 scripts/hrms_plan_*
 scripts/postprocess_hrms_plan.py
+
+.aider-desk/
+
+/scratch/
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+/.playwright/
+
+# preflight transcript (regenerate with `npm run preflight`)
+preflight.log

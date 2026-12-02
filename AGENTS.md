@@ -2,17 +2,41 @@
 
 Always read and comply with antislop.md — mandatory for all development.
 
-Unified multi-company HRMS for a group of 3 companies: 2 normal (Alpha Technologies, Beta Solutions) + 1 training & placement institute (SkillEdge Academy). All employees get login credentials; the system monitors attendance, work (daily EOD reports reviewed by managers), leave, payroll, recruitment, performance, and the full institute pipeline (students, courses, batches, fees, assessments, placements).
+Unified multi-company HRMS for a group of 3 companies: 2 normal (LeanQuality Solutions India Pvt. Ltd. `LQS`, Lean K (KEI) Services (I) Pvt. Ltd. `LKE`) + 1 training & placement institute (Ybroworlld Placement Institute `YBW`). All employees get login credentials; the system monitors attendance, work (daily EOD reports reviewed by managers), leave, payroll, recruitment, performance, and the full institute pipeline (students, courses, batches, fees, assessments, placements).
+
+## Instruction Hierarchy & Source of Truth
+
+Follow this precedence order without exception:
+1. **Owner-Approved Decisions & Client Requirements**: Highest authority for system requirements, business policies, and project priorities.
+2. **`AGENTS.md`** (this file): Canonical project instructions, core non-negotiable constraints, and safety guardrails.
+3. **`.agents/rules/ENGINEERING_PLAYBOOK.md`**: Authoritative engineering methods, Stage 0–9 workflow, verification discipline, and safety practices. Must not contradict owner decisions, client requirements, or `AGENTS.md`.
+4. **Current Verified Repository Evidence**: Source code, Prisma schemas, and live test results determine actual implementation status over historical documentation.
+
+**Detailed Roadmap**: `docs/ROADMAP.md` is the single authoritative detailed project roadmap.
+
+## Efficiency & Behavioral Principles
+
+### Efficiency Guidelines
+- **Token-Efficient Execution**: Be concise and targeted. Focus on what directly serves the task.
+- **Appropriate Reading Scope**: Read files necessary and appropriate to the task scope. Do not enforce arbitrary read caps that compromise context or safety.
+- **Verification is Mandatory**: Never skip necessary builds, tests, or verification steps to save turns.
+
+### Four Core Behavioral Disciplines
+1. **Think Before Coding**: State assumptions explicitly regarding tenant scope and roles before modifying code. Zero hallucination — base logic strictly on verified source code. Surface tradeoffs when multiple approaches exist. Stop on ambiguity or conflict.
+2. **Simplicity First**: Write minimum necessary code that solves the task. No speculative architecture, unused abstractions, or unrequested configurability. Follow lean route handler patterns (`requireAuth` → role check → `validateBody` → scoped Prisma op → JSON response).
+3. **Surgical Changes**: Touch only what is required for the active task. Match existing codebase style and patterns. Clean up own orphaned imports/variables. Do not refactor unrelated working systems.
+4. **Goal-Driven Execution**: Define verifiable success criteria. Loop through implementation and verification gates (`tsc`, `eslint`, route checks). Denied actions must leave DB state unchanged.
 
 ## Non-negotiable constraints
-1. **UI stays simple.** Functional tables + forms. No redesigns, no fancy animations. Upgrade later.
-2. **Workflow performance is king.** Server-side auth checks on every route, DB unique constraints, transactions for multi-step writes, indexes on FK columns, pagination on lists.
-3. All status values come from `src/lib/constants.ts`. Always use the shared status constants where defined; never hardcode a status string.
-4. Passwords: scrypt via `src/lib/password.ts` (node:crypto). No new deps for hashing.
-5. Do not remove or bypass role checks in `src/lib/api-auth.ts` or `src/proxy.ts`.
+1. **Administrative Scope vs. Employment Assignment**: Never substitute employment (`EmployeeCompanyAssignment`) for administrative authority (`UserCompanyScope`). `getAdministeredCompanyIds` and `getEmployedCompanyIds` represent distinct concerns.
+2. **UI stays simple.** Functional tables + forms. No redesigns, no fancy animations. Upgrade later. UI craft must comply with `docs/ui/UI-GUIDELINES.md` and `antislop.md`.
+3. **Workflow performance is king.** Server-side auth checks on every route, DB unique constraints, transactions for multi-step writes, indexes on FK columns, pagination on lists.
+4. All status values come from `src/lib/constants.ts`. Always use the shared status constants where defined; never hardcode a status string.
+5. Passwords: scrypt via `src/lib/password.ts` (node:crypto). No new deps for hashing.
+6. Do not remove or bypass role checks in `src/lib/api-auth.ts` or `src/proxy.ts`.
 
 ## Stack & requirements
-- Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 · shadcn/ui (in `src/components/ui/`)
+- Next.js 16 (App Router) · React 19 · TypeScript (strict) · Tailwind 4 · shadcn/ui (in `src/components/ui/`)
 - PostgreSQL 16 · Prisma 6 · NextAuth v4 (JWT credentials, role in token)
 - Requires Node 20+. Run with `npm run dev` (port 3001).
 
@@ -32,20 +56,15 @@ npm run dev                   # http://localhost:3001
 - Test fixtures go through `scripts/tests/fixtures.mjs` with `TEST_DATABASE_URL` strictly separate from the operational `DATABASE_URL`, targeting `unihr_test` only (container `unihr-test-db`, host port 5433, user `unihr_tester`). If `scripts/tests/gate-test-db.mjs` rejects an existing test database, stop and report; do not clear it or bypass the gate.
 
 ## Architecture map
-- `prisma/schema.prisma` — Models include: Company, Department, User, UserCompanyScope (delegated company administration), Employee, EmployeeCompanyAssignment (employment relationship; distinct from administrative authority), Attendance, LeaveType, LeaveRequest, Payroll, DailyWorkReport, WorkReportComment, JobOpening, JobApplication, PerformanceReview, KPI, Student, Course, Batch, StudentEnrollment, FeePayment, Assessment, AssessmentResult, Placement, Announcement, Notification, AuditLog (event logging)
+- `prisma/schema.prisma` — Models include: Company, Department, User, UserCompanyScope (delegated company administration), Employee, EmployeeCompanyAssignment (employment relationship; distinct from administrative authority), Attendance, LeaveType, LeaveRequest, Payroll, DailyWorkReport, WorkReportComment, JobOpening, JobApplication, PerformanceReview, KPI, Student, Course, Batch, StudentEnrollment, FeePayment, DocumentSequence, Assessment, AssessmentResult, Placement, Announcement, Notification, AuditLog (event logging)
 - `src/lib/` — db.ts (Prisma singleton), auth.ts (NextAuth config), api-auth.ts (route guards), constants.ts (roles/statuses), password.ts, utils.ts
-- `src/app/api/` — ~25 route handlers. Every handler: verify session via api-auth → role check → zod-validate → db op.
+- `src/app/api/` — ~45 route handlers. Every handler: verify session via api-auth → role check → zod-validate → db op.
 - `src/app/(app)/` — role-aware pages: dashboard, employees, companies, leaves (+approvals), attendance, payroll, work-reports, recruitment, performance, profile, announcements, institute/{students,courses,assessments,fees,placements}
 - `src/app/login/` — login page. `src/proxy.ts` — route protection middleware.
 - `prisma/seed.ts` — full demo dataset (3 companies, users, 7 days attendance, EODs, payroll, ATS, institute pipeline)
 
-## Roadmap (v1.1+) — P1–P5 done; P6 Phase 1 done — execute one phase per task, in order
-- **P1 Hardening**: rate-limit login, audit-log model (who did what), change-password for non-admin users, zod validation on every mutation.
-- **P2 Biometric sync**: `POST /api/attendance/sync` secured by API key header; device pushes punches; idempotent via `@@unique([employeeId, date])`; source=BIOMETRIC.
-- **P3 Exports**: CSV export for attendance/payroll/students/fees; printable payslip.
-- **P4 PWA polish**: install prompt, offline shell, app icons already in `public/icons/`.
-- **P5 Performance**: add indexes on all FK columns, pagination everywhere, React Query for list caching.
-- **P6 Production**: PostgreSQL provider is already present in source; env-based secrets, HTTPS deploy.
+## Project Roadmap Reference
+See **[`docs/ROADMAP.md`](docs/ROADMAP.md)** for the complete living implementation plan, active work orders, completed milestones (P1–P6), and backlog priorities. Always consult `docs/ROADMAP.md` before starting new feature or phase work.
 
 ## Agent rules
 - Never commit, push, or install without explicit Owner instruction; one phase at a time.
@@ -53,6 +72,53 @@ npm run dev                   # http://localhost:3001
 - `prisma migrate dev` is only for explicitly owner-approved migration work against a verified isolated development database. It is not a startup or production command. `prisma db push` is forbidden in this repository. Production migrations require separate release approval.
 - Verify changes by actually hitting the routes/pages as the relevant roles before reporting done.
 - Report format always: WHAT CHANGED / FILES TOUCHED / HOW VERIFIED / ISSUES.
+
+## Project Guardrails (MANDATORY — read before every task)
+
+### Reference
+- `docs/ROADMAP.md` is the authoritative active roadmap and task list.
+- `docs/archive/` and `hrms-audit-validation/*.md` contain historical audit evidence — never modify or delete historical evidence files.
+
+### Non-negotiable rules
+1. NEVER run `npm run db:push` or `prisma db push` or `--accept-data-loss`. Schema changes only via a new file in `prisma/migrations/` (use `prisma migrate dev --name <change>` in dev).
+2. NEVER run `prisma/seed.ts` against any database other than a disposable local dev DB.
+3. NEVER weaken type safety: no `any`, no `@ts-ignore`, no `@ts-expect-error`, no `eslint-disable`. Do not change `tsconfig.json` strictness.
+4. NEVER bypass or delete the tenant scoping helpers (`getScopedCompanyIds`, `getAdministeredCompanyIds`, `getEmployedCompanyIds`, `assertCompanyInScope`). Every new Prisma query on tenant data MUST be scoped by them.
+5. NEVER remove `requireAuth()` from an API route or `checkPageAccess()` from a page. New routes must call `requireAuth(roles)` and wrap in `handle()`.
+6. NEVER use `Number`/`parseFloat` for money. All monetary fields use Prisma `Decimal` and `Prisma.Decimal` arithmetic. No floating point for payroll.
+7. NEVER hardcode credentials, API keys, demo passwords, or person names in `src/`.
+8. NEVER change `src/lib/feature-gates.ts` to force payroll/institute ON in production. The gate opens only after the real payroll engine + tests exist (Phase 1 complete).
+9. Do not rewrite whole files when an edit will do. Preserve existing code style, naming, comments and the `handle()` / `ApiError` / `validateBody()` patterns.
+10. After EVERY change run, and report the output:
+    ```
+    npx tsc --noEmit
+    npx eslint .
+    npx next build
+    npx prisma validate
+    ```
+    The task is NOT done until all four pass with zero errors.
+11. One concern per commit. Commit message format: `fix(p1): <what> — <why>`.
+12. If a task would require a destructive DB migration (dropping/renaming a column, new NOT NULL without default) on existing data — STOP and ask first. Propose a safe 2-step migration instead.
+13. If a task is ambiguous, ask ONE clarifying question instead of guessing. Do not invent business rules (working days, leave accrual, OT multiplier) — ask.
+14. Keep the existing API response shape (`{ ok, data, page, pageSize, total }`) and error shape (`{ error }`). Do not break the frontend contracts.
+15. Stay in scope. Only touch files required for the current task. Don't refactor unrelated working code.
+16. Money never leaves the API as a Number. Use serializeMoney() from src/lib/payroll/money.ts.
+17. Never fabricate derived money (e.g. basic = gross * 0.5). Use the componentBreakdown snapshot or return null.
+18. Leave days are Decimal(6,2). Never use float arithmetic on days or balances.
+19. Any new balance/accrual logic must be a pure function in src/lib/leave/ with unit tests and no DB import. DB orchestration lives in a separate *-runner.ts.
+20. Leave balance checks must run inside the same transaction as the write they guard.
+21. Do not delete, rename or re-type an existing column in a migration without an explicit 3-step plan (add -> backfill -> drop) approved by me.
+
+## Verification discipline
+
+22. "Tests pass" is not evidence. Evidence is: (a) the unit is reachable from a real request path,
+    (b) a grep shows the caller, (c) an integration test goes through the public entry point.
+23. Never claim a feature complete based on unit tests of an unimported module.
+24. Every summary must state the commit hash AND confirm it was pushed. Unpushed work does not exist.
+25. Grep proofs must be case-correct and exclude the new names they are meant to distinguish from.
+26. Delete one-off patch scripts before committing (patch-*.js, fix-*.js appeared in three rounds).
+27. Report assumptions explicitly. Any business rule (OT multiplier, working days, accrual start)
+    must be listed and marked PENDING until the client's CA confirms it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

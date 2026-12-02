@@ -1,46 +1,118 @@
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError, getScopedCompanyIds, assertInstituteInScope } from '@/lib/api-auth'
+import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
+import { ROLES } from '@/lib/constants'
 import { validateBody, courseCreateSchema, courseUpdateSchema } from '@/lib/validation'
+import { serializeMoney } from '@/lib/payroll/money'
+import {
+  getInstituteScope,
+  buildInstituteCompanyFilter,
+  assertRecordInInstituteScope,
+  resolveCreateCompanyId,
+} from '@/lib/institute/scope'
+
+// GET /api/courses - list courses or fetch single course (?id=)
+export async function GET(req: Request) {
+  return handle(async () => {
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
+    if (!isInstituteEnabled()) {
+      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+    }
+    const scopeIds = await getInstituteScope(auth)
+    const id = new URL(req.url).searchParams.get('id')
+
+    if (id) {
+      const course = await db.course.findUnique({ where: { id } })
+      assertRecordInInstituteScope(course, scopeIds, 'Course')
+      return Response.json({ ok: true, data: { ...course, fee: serializeMoney(course.fee) } })
+    }
+
+    const courses = await db.course.findMany({
+      where: buildInstituteCompanyFilter(scopeIds),
+      orderBy: { name: 'asc' },
+    })
+    return Response.json({
+      ok: true,
+      data: courses.map((c) => ({ ...c, fee: serializeMoney(c.fee) })),
+    })
+  })
+}
 
 // POST /api/courses - create course
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN'])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
-    const scopedIds = await getScopedCompanyIds(auth)
-    await assertInstituteInScope(scopedIds)
-
+    const scopeIds = await getInstituteScope(auth)
     const body = validateBody(courseCreateSchema, await req.json())
+    const companyId = await resolveCreateCompanyId(scopeIds, {
+      requestedCompanyId: body.companyId,
+    })
+
     const exists = await db.course.findUnique({ where: { code: body.code.toUpperCase() } })
     if (exists) throw new ApiError(409, 'Course code already exists')
+
     const course = await db.course.create({
-      data: { name: body.name, code: body.code.toUpperCase(), description: body.description ?? null, durationWeeks: Number(body.durationWeeks) || 8, fee: Number(body.fee) || 0 },
+      data: {
+        companyId,
+        name: body.name,
+        code: body.code.toUpperCase(),
+        description: body.description ?? null,
+        durationWeeks: Number(body.durationWeeks) || 8,
+        fee: body.fee,
+      },
     })
-    return Response.json({ ok: true, data: { ...course, fee: Number(course.fee) } })
+    return Response.json({ ok: true, data: { ...course, fee: serializeMoney(course.fee) } })
   })
 }
 
 // PATCH /api/courses?id= - update course
 export async function PATCH(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN'])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
-    const scopedIds = await getScopedCompanyIds(auth)
-    await assertInstituteInScope(scopedIds)
+    const scopeIds = await getInstituteScope(auth)
 
-    const url = new URL(req.url)
-    const id = url.searchParams.get('id')
+    const id = new URL(req.url).searchParams.get('id')
     if (!id) throw new ApiError(400, 'id required')
+
+    const existing = await db.course.findUnique({ where: { id } })
+    assertRecordInInstituteScope(existing, scopeIds, 'Course')
+
     const body = validateBody(courseUpdateSchema, await req.json())
     const course = await db.course.update({
       where: { id },
-      data: { name: body.name ?? undefined, description: body.description ?? undefined, durationWeeks: body.durationWeeks != null ? Number(body.durationWeeks) : undefined, fee: body.fee != null ? Number(body.fee) : undefined },
+      data: {
+        name: body.name ?? undefined,
+        description: body.description ?? undefined,
+        durationWeeks: body.durationWeeks != null ? Number(body.durationWeeks) : undefined,
+        fee: body.fee,
+      },
     })
-    return Response.json({ ok: true, data: { ...course, fee: Number(course.fee) } })
+    return Response.json({ ok: true, data: { ...course, fee: serializeMoney(course.fee) } })
+  })
+}
+
+// DELETE /api/courses?id= - delete course
+export async function DELETE(req: Request) {
+  return handle(async () => {
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
+    if (!isInstituteEnabled()) {
+      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+    }
+    const scopeIds = await getInstituteScope(auth)
+
+    const id = new URL(req.url).searchParams.get('id')
+    if (!id) throw new ApiError(400, 'id required')
+
+    const existing = await db.course.findUnique({ where: { id } })
+    assertRecordInInstituteScope(existing, scopeIds, 'Course')
+
+    await db.course.delete({ where: { id } })
+    return Response.json({ ok: true })
   })
 }

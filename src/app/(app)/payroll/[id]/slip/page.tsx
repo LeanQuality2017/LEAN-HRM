@@ -1,25 +1,36 @@
 export const dynamic = 'force-dynamic'
 
-import { redirect } from 'next/navigation'
+import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
-import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { isPayrollEnabled } from '@/lib/feature-gates'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { fmtDate, fmtMoney, HR_ROLES } from '@/lib/constants'
-import { ArrowLeft } from 'lucide-react'
+import { fmtDate, fmtMoney, PAYROLL_STATUS } from '@/lib/constants'
+import { ArrowLeft, Download } from 'lucide-react'
 import { PrintButton } from './print-button'
+import { loadPayslipRecord } from '@/lib/payroll/payslip-doc'
 
 const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ]
 
 function statusBadge(s: string) {
   const map: Record<string, string> = {
     DRAFT: 'bg-gray-100 text-gray-700',
+    LOCKED: 'bg-blue-100 text-blue-800',
     PROCESSED: 'bg-amber-100 text-amber-800',
     PAID: 'bg-emerald-100 text-emerald-800',
   }
@@ -35,23 +46,11 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
 
   const { id } = await params
 
-  const payslip = await db.payroll.findUnique({
-    where: { id },
-    include: {
-      employee: {
-        include: {
-          user: { select: { id: true, name: true, email: true } },
-          assignments: {
-            include: { company: true },
-          },
-        },
-      },
-      generatedBy: { select: { name: true, email: true } },
-    },
-  })
+  // Reuse existing payslip data path without query duplication
+  const payslip = await loadPayslipRecord(id)
 
   if (!payslip) {
-    redirect('/payroll')
+    notFound()
   }
 
   const isOwner = payslip.employee.userId === userId
@@ -59,25 +58,36 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
 
   if (role === 'SUPER_ADMIN') {
     isAuthorized = true
-  } else if (HR_ROLES.includes(role)) {
+  } else if (role === 'COMPANY_ADMIN') {
     const empCompanyIds = payslip.employee.assignments.map((a) => a.companyId)
-    if (administeredCompanyIds && empCompanyIds.some((cid) => administeredCompanyIds.includes(cid))) {
+    if (administeredCompanyIds && empCompanyIds.some((cid: string) => administeredCompanyIds.includes(cid))) {
       isAuthorized = true
     }
-  } else if (isOwner && role !== 'MANAGER') {
+  } else if (isOwner) {
     isAuthorized = true
   }
 
   if (!isAuthorized) {
-    redirect('/payroll')
+    notFound()
   }
 
-  const basic = Number(payslip.basic)
-  const allowances = Number(payslip.allowances)
+  // For non-Admin users (including HR/Manager viewing their own payslip), only PAID payslips are visible (404 otherwise)
+  if (role !== 'SUPER_ADMIN' && role !== 'COMPANY_ADMIN') {
+    if (payslip.status !== PAYROLL_STATUS.PAID) {
+      notFound()
+    }
+  }
+
+  const basic = payslip.basic != null ? Number(payslip.basic) : null
+  const allowances = payslip.allowances != null ? Number(payslip.allowances) : null
+  const grossEarnings = 'gross' in payslip ? Number(payslip.gross) : (basic ?? 0) + (allowances ?? 0)
   const deductions = Number(payslip.deductions)
   const netPay = Number(payslip.netPay)
+  const daysPaid = 'daysPaid' in payslip ? Number(payslip.daysPaid ?? 30) : 30
+  const lopDays = 'lopDays' in payslip ? Number(payslip.lopDays ?? 0) : 0
 
-  const primaryAssignment = payslip.employee.assignments.find((a) => a.isPrimary) || payslip.employee.assignments[0]
+  const primaryAssignment =
+    payslip.employee.assignments.find((a) => a.isPrimary) || payslip.employee.assignments[0]
   const company = primaryAssignment?.company
 
   return (
@@ -107,7 +117,15 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
             Back to Payroll
           </Link>
         </Button>
-        <PrintButton />
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline" size="sm" className="gap-1.5">
+            <a href={`/api/payroll/${id}/pdf`} target="_blank" rel="noopener noreferrer">
+              <Download className="h-4 w-4" />
+              Download PDF
+            </a>
+          </Button>
+          <PrintButton />
+        </div>
       </div>
 
       <Card className="print-card border bg-card">
@@ -116,7 +134,11 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
           <div className="flex justify-between items-start border-b pb-4">
             <div>
               <h2 className="text-xl font-bold text-foreground">{company?.name || 'UniHR'}</h2>
-              {company?.code && <p className="text-xs text-muted-foreground uppercase tracking-wider">Current Primary Assignment: {company.code} (Historical Issuer Unrecorded)</p>}
+              {company?.code && (
+                <p className="text-xs text-muted-foreground uppercase tracking-wider">
+                  Current Primary Assignment: {company.code}
+                </p>
+              )}
               {company?.address && <p className="text-xs text-muted-foreground mt-0.5">{company.address}</p>}
               <div className="text-xs text-muted-foreground flex gap-3 mt-1">
                 {company?.phone && <span>Tel: {company.phone}</span>}
@@ -124,7 +146,9 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
               </div>
             </div>
             <div className="text-right">
-              <span className="text-xs font-semibold uppercase tracking-wider px-2.5 py-1 bg-muted rounded">Payslip</span>
+              <span className="text-xs font-semibold uppercase tracking-wider px-2.5 py-1 bg-muted rounded">
+                Payslip
+              </span>
               <p className="text-base font-bold text-foreground mt-2">
                 {MONTH_NAMES[payslip.month - 1]} {payslip.year}
               </p>
@@ -133,7 +157,7 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
           </div>
 
           {/* Employee & Period Details */}
-          <div className="grid grid-cols-2 gap-4 text-sm bg-muted/30 p-4 rounded-lg">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-sm bg-muted/30 p-4 rounded-lg">
             <div>
               <p className="text-xs text-muted-foreground">Employee Name</p>
               <p className="font-semibold text-foreground">{payslip.employee.user.name}</p>
@@ -150,6 +174,14 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
               <p className="text-xs text-muted-foreground">Company</p>
               <p className="font-medium text-foreground">{company?.name || '—'}</p>
             </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Days Paid</p>
+              <p className="font-medium text-foreground">{daysPaid} Days</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Loss of Pay (LOP)</p>
+              <p className="font-medium text-foreground">{lopDays} Days</p>
+            </div>
           </div>
 
           {/* Financial Breakdown Table */}
@@ -164,23 +196,23 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
               <tbody className="divide-y">
                 <tr>
                   <td className="p-3 font-medium">Basic Salary</td>
-                  <td className="p-3 text-right font-medium">{fmtMoney(basic)}</td>
+                  <td className="p-3 text-right font-medium tabular-nums">{fmtMoney(basic)}</td>
                 </tr>
                 <tr>
                   <td className="p-3 text-emerald-700">Allowances</td>
-                  <td className="p-3 text-right text-emerald-700">+{fmtMoney(allowances)}</td>
+                  <td className="p-3 text-right text-emerald-700 tabular-nums">{allowances != null ? `+${fmtMoney(allowances)}` : '—'}</td>
                 </tr>
                 <tr className="bg-muted/10 font-medium">
                   <td className="p-3">Gross Earnings</td>
-                  <td className="p-3 text-right">{fmtMoney(basic + allowances)}</td>
+                  <td className="p-3 text-right tabular-nums">{fmtMoney(grossEarnings)}</td>
                 </tr>
                 <tr>
                   <td className="p-3 text-red-600">Deductions</td>
-                  <td className="p-3 text-right text-red-600">−{fmtMoney(deductions)}</td>
+                  <td className="p-3 text-right text-red-600 tabular-nums">−{fmtMoney(deductions)}</td>
                 </tr>
                 <tr className="bg-muted/40 font-bold text-base border-t-2">
                   <td className="p-3">Net Pay</td>
-                  <td className="p-3 text-right text-primary">{fmtMoney(netPay)}</td>
+                  <td className="p-3 text-right text-primary tabular-nums">{fmtMoney(netPay)}</td>
                 </tr>
               </tbody>
             </table>
@@ -194,7 +226,7 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
                   Paid on: {fmtDate(payslip.paidAt || payslip.createdAt)}
                 </p>
               )}
-              <p>Generated by: {payslip.generatedBy?.name || 'System'}</p>
+              <p>Generated by: {'generatedBy' in payslip ? payslip.generatedBy?.name || 'System' : 'System'}</p>
             </div>
             <div className="sm:text-right">
               <p>Record ID: {payslip.id}</p>
@@ -206,4 +238,3 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
     </div>
   )
 }
-

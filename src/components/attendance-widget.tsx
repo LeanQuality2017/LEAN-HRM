@@ -8,7 +8,7 @@ import { LogIn, LogOut, Loader2, CalendarCheck } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import { fmtTime } from '@/lib/constants'
 
-export function AttendanceWidget({ checkIn, checkOut }: { checkIn: string | null; checkOut: string | null }) {
+export function AttendanceWidget({ checkIn, checkOut, canPunch = true }: { checkIn: string | null; checkOut: string | null; canPunch?: boolean }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
 
@@ -41,10 +41,12 @@ export function AttendanceWidget({ checkIn, checkOut }: { checkIn: string | null
             <div className="font-semibold">{fmtTime(checkOut)}</div>
           </div>
         </div>
-        <Button onClick={toggle} disabled={loading || (checkIn !== null && checkOut !== null)} className="bg-teal-700 hover:bg-teal-800">
-          {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : checkIn ? <LogOut className="h-4 w-4 mr-2" /> : <LogIn className="h-4 w-4 mr-2" />}
-          {!checkIn ? 'Check In' : !checkOut ? 'Check Out' : 'Done for today'}
-        </Button>
+        {canPunch && (
+          <Button onClick={toggle} disabled={loading || (checkIn !== null && checkOut !== null)} className="bg-teal-700 hover:bg-teal-800">
+            {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : checkIn ? <LogOut className="h-4 w-4 mr-2" /> : <LogIn className="h-4 w-4 mr-2" />}
+            {!checkIn ? 'Check In' : !checkOut ? 'Check Out' : 'Done for today'}
+          </Button>
+        )}
       </CardContent>
     </Card>
   )

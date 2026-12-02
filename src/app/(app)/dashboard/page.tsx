@@ -10,6 +10,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
+import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
+import { serializeMoney } from '@/lib/payroll/money'
+import { resolveAttendanceCompanyId } from '@/lib/attendance'
+import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips'
 import {
   Users, CalendarCheck, CalendarX, FileText, Wallet, Briefcase,
   GraduationCap, Megaphone, ClipboardList, IndianRupee, Handshake, ArrowRight,
@@ -72,15 +76,16 @@ export default async function DashboardPage() {
         placements: true,
       },
     })
-    const totalPaid = student?.payments.reduce((s, p) => s + Number(p.amount), 0) ?? 0
-    const courseFee = student?.enrollments[0]?.batch.course.fee ? Number(student.enrollments[0].batch.course.fee) : 0
+    const totalPaid = student ? serializeMoney(netConfirmedFromRows(student.payments)) : serializeMoney(0)
+    const courseFeeRaw = student?.enrollments[0]?.batch.course.fee
+    const courseFee = courseFeeRaw ? serializeMoney(courseFeeRaw) : '0.00'
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-bold">Welcome, {name} 👋</h1>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard title="My Status" value={student?.status ?? '—'} icon={GraduationCap} />
           <StatCard title="Enrolled Batches" value={student?.enrollments.length ?? 0} icon={ClipboardList} />
-          <StatCard title="Fees Paid" value={fmtMoney(totalPaid)} sub={courseFee ? `of ${fmtMoney(courseFee)}` : undefined} icon={IndianRupee} tone="good" />
+          <StatCard title="Fees Paid" value={fmtMoney(totalPaid)} sub={courseFee !== '0.00' ? `of ${fmtMoney(courseFee)}` : undefined} icon={IndianRupee} tone="good" />
           <StatCard title="Placements" value={student?.placements.length ?? 0} icon={Handshake} tone={student?.placements.length ? 'good' : 'default'} />
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -107,7 +112,7 @@ export default async function DashboardPage() {
             {(student?.payments ?? []).map((p) => (
               <div key={p.id} className="flex items-center justify-between border rounded-md p-2.5 text-sm">
                 <div><span className="font-medium">{p.invoiceNo}</span> · {p.method} · {fmtDate(p.paidAt)}</div>
-                <div className="font-semibold">{fmtMoney(Number(p.amount))}</div>
+                <div className="font-semibold tabular-nums">{fmtMoney(serializeMoney(p.amount))}</div>
               </div>
             ))}
             {!student?.payments.length && <p className="text-sm text-muted-foreground text-center py-4">No payments recorded.</p>}
@@ -171,8 +176,8 @@ export default async function DashboardPage() {
           db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, companyId: { in: administeredCids } } }),
           db.jobOpening.count({ where: { status: 'OPEN', companyId: { in: administeredCids } } }),
           db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] }, jobOpening: { companyId: { in: administeredCids } } } }),
-          hasInstituteScope ? db.student.count() : 0,
-          hasInstituteScope ? db.student.count({ where: { status: 'PLACED' } }) : 0,
+          hasInstituteScope ? db.student.count({ where: { companyId: { in: administeredCids } } }) : 0,
+          hasInstituteScope ? db.student.count({ where: { companyId: { in: administeredCids }, status: 'PLACED' } }) : 0,
         ])
         empCount = eCount
         todayPresent = tPresent
@@ -259,11 +264,23 @@ export default async function DashboardPage() {
   }
 
   // ============ EMPLOYEE DASHBOARD ============
-  const todayAtt = employeeId ? await db.attendance.findUnique({ where: { employeeId_date: { employeeId, date: today } } }) : null
+  const todayAtt = employeeId
+    ? await (async () => {
+        try {
+          const companyId = await resolveAttendanceCompanyId(employeeId)
+          return await db.attendance.findUnique({
+            where: { employeeId_companyId_date: { employeeId, companyId, date: today } },
+          })
+        } catch (err) {
+          console.error('[attendance-scope]', err)
+          return null
+        }
+      })()
+    : null
   const [myLeaves, myReports, latestPayslip, myKpis] = await Promise.all([
     employeeId ? db.leaveRequest.count({ where: { employeeId, status: 'PENDING' } }) : Promise.resolve(0),
     employeeId ? db.dailyWorkReport.count({ where: { employeeId, status: 'SUBMITTED' } }) : Promise.resolve(0),
-    employeeId && payrollAllowed ? db.payroll.findFirst({ where: { employeeId }, orderBy: [{ year: 'desc' }, { month: 'desc' }] }) : null,
+    employeeId && payrollAllowed ? getLatestPaidPayslipForEmployee(employeeId) : Promise.resolve(null),
     employeeId ? db.kPI.findMany({ where: { employeeId }, take: 4 }) : Promise.resolve([]),
   ])
   const recentReports = employeeId ? await db.dailyWorkReport.findMany({ where: { employeeId }, orderBy: { date: 'desc' }, take: 3, include: { comments: { include: { user: { select: { name: true } } } } } }) : []
@@ -271,11 +288,11 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold">Welcome, {name.split(' ')[0] ?? 'User'} 👋</h1>
-      {employeeId && <AttendanceWidget checkIn={todayAtt?.checkIn?.toISOString() ?? null} checkOut={todayAtt?.checkOut?.toISOString() ?? null} />}
+      {employeeId && <AttendanceWidget checkIn={todayAtt?.checkIn?.toISOString() ?? null} checkOut={todayAtt?.checkOut?.toISOString() ?? null} canPunch={role !== 'EMPLOYEE'} />}
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         <StatCard title="Pending Leaves" value={myLeaves} icon={CalendarX} tone={myLeaves ? 'warn' : 'default'} />
         <StatCard title="Reports Awaiting Review" value={myReports} icon={FileText} tone={myReports ? 'warn' : 'default'} />
-        {payrollAllowed && <StatCard title="Last Payslip" value={latestPayslip ? fmtMoney(Number(latestPayslip.netPay)) : '—'} sub={latestPayslip ? `${latestPayslip.month}/${latestPayslip.year} · ${latestPayslip.status}` : undefined} icon={Wallet} />}
+        {payrollAllowed && <StatCard title="Last Payslip" value={latestPayslip ? fmtMoney(latestPayslip.netPay) : '—'} sub={latestPayslip ? `${latestPayslip.month}/${latestPayslip.year} · ${latestPayslip.status}` : undefined} icon={Wallet} />}
         <StatCard title="My KPIs" value={myKpis.length} icon={ClipboardList} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

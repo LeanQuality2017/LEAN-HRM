@@ -4,6 +4,11 @@ import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { AUDIT_ACTIONS } from '@/lib/constants'
 import { AuditView } from './audit-view'
+import {
+  canReadEmployeeSalary,
+  HIDDEN_SALARY_AUDIT_ENTITIES,
+} from '@/lib/payroll/salary-visibility'
+import { redactAuditMetaForReader } from '@/lib/audit'
 
 export default async function AuditPage() {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
@@ -22,6 +27,16 @@ export default async function AuditPage() {
     } else {
       where.userId = userId
     }
+  }
+
+  const canSeeSalaryAudit = canReadEmployeeSalary(role, administeredCompanyIds)
+  if (!canSeeSalaryAudit) {
+    where.action = { not: { startsWith: 'PAYROLL_' } }
+    where.AND = [
+      { action: { not: { startsWith: 'SALARY_' } } },
+      { action: { not: { startsWith: 'EMPLOYEE_SALARY_' } } },
+    ]
+    where.entity = { notIn: [...HIDDEN_SALARY_AUDIT_ENTITIES] }
   }
 
   const usersWhere: Record<string, unknown> = isSuperAdmin
@@ -62,6 +77,11 @@ export default async function AuditPage() {
 
   const serializedLogs = initialLogs.map((log) => ({
     ...log,
+    meta: redactAuditMetaForReader(log.meta, {
+      action: log.action,
+      entity: log.entity,
+      canSeeSalary: canSeeSalaryAudit,
+    }) as string | null,
     createdAt: log.createdAt.toISOString(),
   }))
 

@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from '@/hooks/use-toast'
-import { Loader2, Wallet } from 'lucide-react'
+import { Loader2, Wallet, AlertTriangle } from 'lucide-react'
+import Link from 'next/link'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -18,93 +19,297 @@ export function GeneratePayrollButton() {
   const now = new Date()
   const [month, setMonth] = useState(now.getMonth() === 0 ? 12 : now.getMonth())
   const [year, setYear] = useState(now.getFullYear())
+  const [error, setError] = useState<string | null>(null)
 
-  async function generate() {
+  const [skippedList, setSkippedList] = useState<
+    Array<{ employeeId: string; employeeCode: string; employeeName: string; reason: string }>
+  >([])
+
+  async function generate(e?: React.FormEvent) {
+    e?.preventDefault()
     setLoading(true)
-    const res = await fetch('/api/payroll', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month, year }),
-    })
-    const json = await res.json()
-    setLoading(false)
-    if (!res.ok) return toast({ title: 'Error', description: json.error, variant: 'destructive' })
-    toast({ title: '✅ Payroll generated', description: `${json.data.created} payslips created, ${json.data.skipped} already existed.` })
-    setOpen(false)
-    router.refresh()
+    setError(null)
+    setSkippedList([])
+    try {
+      const res = await fetch('/api/payroll', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month, year }),
+      })
+      const json = await res.json()
+      setLoading(false)
+      if (!res.ok) {
+        const msg = json.error || 'Failed to generate payroll'
+        setError(msg)
+        return toast({ title: 'Error', description: msg, variant: 'destructive' })
+      }
+
+      const skipped = Array.isArray(json.data?.skipped) ? json.data.skipped : []
+      if (skipped.length > 0) {
+        setSkippedList(skipped)
+        toast({
+          title: 'Payroll generated with warnings',
+          description: `${json.data.created} payslips created, ${skipped.length} employees skipped.`,
+          variant: 'destructive',
+        })
+      } else {
+        toast({
+          title: 'Payroll generated',
+          description: `${json.data.created} payslips created.`,
+        })
+        setOpen(false)
+      }
+      router.refresh()
+    } catch {
+      setLoading(false)
+      setError('Network error generating payroll')
+      toast({ title: 'Error', description: 'Network error generating payroll', variant: 'destructive' })
+    }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        setError(null)
+        if (!nextOpen) setSkippedList([])
+      }}
+    >
       <DialogTrigger asChild>
-        <Button className="bg-teal-700 hover:bg-teal-800"><Wallet className="h-4 w-4 mr-1.5" /> Generate Payroll</Button>
+        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white"><Wallet className="h-4 w-4 mr-1.5" /> Generate Payroll</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-xs">
+      <DialogContent className="sm:max-w-sm">
         <DialogHeader><DialogTitle>Generate Payroll Batch</DialogTitle></DialogHeader>
-        <p className="text-xs text-muted-foreground">Creates DRAFT payslips for all active employees (basic + 12% allowances − 5% deductions). Existing payslips are skipped.</p>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <Label>Month</Label>
-            <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
-              {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-            </select>
+        <p className="text-xs text-muted-foreground">
+          Creates a draft from attendance, leave and the company pay rule. Nothing is paid until a Super Admin marks the run PAID.
+        </p>
+        <form onSubmit={generate} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="gen-payroll-month">Month</Label>
+              <select
+                id="gen-payroll-month"
+                name="month"
+                value={month}
+                onChange={(e) => {
+                  setMonth(Number(e.target.value))
+                  if (error) setError(null)
+                }}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'generate-payroll-error' : undefined}
+                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              >
+                {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="gen-payroll-year">Year</Label>
+              <Input
+                id="gen-payroll-year"
+                name="year"
+                type="number"
+                value={year}
+                onChange={(e) => {
+                  setYear(Number(e.target.value))
+                  if (error) setError(null)
+                }}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'generate-payroll-error' : undefined}
+              />
+            </div>
           </div>
-          <div className="space-y-1.5">
-            <Label>Year</Label>
-            <Input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
+          {error && (
+            <p id="generate-payroll-error" role="alert" aria-live="polite" className="text-xs font-medium text-destructive">
+              {error}
+            </p>
+          )}
+          <Button type="submit" disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800 text-white">
+            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Generate
+          </Button>
+        </form>
+
+        {skippedList.length > 0 && (
+          <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-md text-amber-900 text-xs space-y-2">
+            <div className="font-semibold flex items-center gap-1.5 text-amber-800">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {skippedList.length} employee(s) skipped due to calculation errors:
+            </div>
+            <ul className="divide-y divide-amber-200/60 max-h-40 overflow-y-auto">
+              {skippedList.map((s) => (
+                <li key={s.employeeId} className="py-1.5 flex items-center justify-between gap-2">
+                  <div className="truncate">
+                    <span className="font-medium">{s.employeeCode}</span> ({s.employeeName}): {s.reason}
+                  </div>
+                  <Link
+                    href={`/employees/${s.employeeId}`}
+                    className="text-teal-700 underline font-medium hover:text-teal-800 shrink-0"
+                  >
+                    Fix Profile
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="text-[11px] text-amber-700">Fix their statutory profile, then re-run payroll generation.</p>
           </div>
-        </div>
-        <Button onClick={generate} disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800">
-          {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Generate
-        </Button>
+        )}
       </DialogContent>
     </Dialog>
   )
 }
 
-export function PayrollRowActions({ id, status, basic, allowances, deductions }: { id: string; status: string; basic: number; allowances: number; deductions: number }) {
+export function PayrollRowActions({
+  id,
+  status,
+  basic,
+  allowances,
+  deductions,
+  canFinalize = true,
+  userEmail = '',
+}: {
+  id: string
+  status: string
+  basic: number
+  allowances: number
+  deductions: number
+  canFinalize?: boolean
+  userEmail?: string
+}) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
+  const [confirmPaid, setConfirmPaid] = useState(false)
+  const [paidPassword, setPaidPassword] = useState('')
+  const [paidError, setPaidError] = useState<string | null>(null)
   const [form, setForm] = useState({ basic: String(basic), allowances: String(allowances), deductions: String(deductions) })
 
-  async function save(nextStatus?: string) {
+  function resetDialogState() {
+    setConfirmPaid(false)
+    setPaidPassword('')
+    setPaidError(null)
+  }
+
+  async function save(nextStatus?: string, password?: string) {
     setLoading(true)
+    if (nextStatus === 'PAID') setPaidError(null)
     const res = await fetch(`/api/payroll?id=${id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        basic: Number(form.basic), allowances: Number(form.allowances), deductions: Number(form.deductions),
+        basic: Number(form.basic),
+        allowances: Number(form.allowances),
+        deductions: Number(form.deductions),
         ...(nextStatus ? { status: nextStatus } : {}),
+        ...(nextStatus === 'PAID' ? { email: userEmail, password: password || '' } : {}),
       }),
     })
     const json = await res.json()
     setLoading(false)
-    if (!res.ok) return toast({ title: 'Error', description: json.error, variant: 'destructive' })
-    toast({ title: nextStatus === 'PAID' ? '✅ Marked as paid' : 'Payslip updated' })
+    setPaidPassword('')
+    if (!res.ok) {
+      if (nextStatus === 'PAID') {
+        setPaidError(json.error || 'Finalization failed')
+      }
+      return toast({ title: 'Error', description: json.error, variant: 'destructive' })
+    }
+    toast({ title: nextStatus === 'PAID' ? 'Marked as paid' : 'Payslip updated' })
+    resetDialogState()
     setOpen(false)
     router.refresh()
   }
 
-  if (status === 'PAID') return <span className="text-xs text-muted-foreground">—</span>
+  if (status === 'PAID') return <span className="text-xs text-muted-foreground">-</span>
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (nextOpen) {
+          setForm({ basic: String(basic), allowances: String(allowances), deductions: String(deductions) })
+        } else {
+          resetDialogState()
+        }
+      }}
+    >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" className="h-7">Edit / Pay</Button>
+        <Button type="button" size="sm" variant="outline" className="h-7">Edit / Pay</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-xs">
-        <DialogHeader><DialogTitle>Update Payslip</DialogTitle></DialogHeader>
-        <div className="space-y-3">
-          {(['basic', 'allowances', 'deductions'] as const).map((f) => (
-            <div key={f} className="space-y-1.5">
-              <Label className="capitalize">{f}</Label>
-              <Input type="number" value={form[f]} onChange={(e) => setForm({ ...form, [f]: e.target.value })} disabled={status === 'PAID'} />
+        <DialogHeader><DialogTitle>{confirmPaid ? 'Confirm with password' : 'Update Payslip'}</DialogTitle></DialogHeader>
+        {confirmPaid ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              save('PAID', paidPassword)
+            }}
+            className="space-y-3"
+          >
+            {userEmail && <p className="text-xs text-muted-foreground">Signing as {userEmail}</p>}
+            <div className="space-y-1.5">
+              <Label htmlFor={`row-paid-pw-${id}`}>Password</Label>
+              <Input
+                id={`row-paid-pw-${id}`}
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                autoFocus
+                required
+                value={paidPassword}
+                onChange={(e) => {
+                  setPaidPassword(e.target.value)
+                  if (paidError) setPaidError(null)
+                }}
+                aria-invalid={Boolean(paidError)}
+                aria-describedby={paidError ? `row-paid-err-${id}` : undefined}
+              />
             </div>
-          ))}
-          <div className="flex gap-2">
-            <Button onClick={() => save()} disabled={loading} variant="outline" className="flex-1">Save Draft</Button>
-            {status === 'DRAFT' && <Button onClick={() => save('PROCESSED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800">Process</Button>}
-            {status !== 'DRAFT' && <Button onClick={() => save('PAID')} disabled={loading} className="flex-1 bg-emerald-600 hover:bg-emerald-700">Mark Paid</Button>}
+            {paidError && (
+              <p id={`row-paid-err-${id}`} role="alert" aria-live="polite" className="text-xs font-medium text-destructive">
+                {paidError}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" className="flex-1" disabled={loading} onClick={resetDialogState}>
+                Back
+              </Button>
+              <Button type="submit" disabled={loading || !paidPassword} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white">
+                {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
+                Confirm Paid
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-3">
+            {(['basic', 'allowances', 'deductions'] as const).map((f) => (
+              <div key={f} className="space-y-1.5">
+                <Label htmlFor={`row-${f}-${id}`} className="capitalize">{f}</Label>
+                <Input id={`row-${f}-${id}`} type="number" value={form[f]} onChange={(e) => setForm({ ...form, [f]: e.target.value })} />
+              </div>
+            ))}
+            <div className="flex gap-2">
+              <Button type="button" onClick={() => save()} disabled={loading} variant="outline" className="flex-1">Save</Button>
+              {status === 'DRAFT' && (
+                <Button type="button" onClick={() => save('LOCKED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white">Lock</Button>
+              )}
+              {status === 'LOCKED' && (
+                <Button type="button" onClick={() => save('PROCESSED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white">Process</Button>
+              )}
+              {status === 'PROCESSED' && canFinalize && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setPaidPassword('')
+                    setPaidError(null)
+                    setConfirmPaid(true)
+                  }}
+                  disabled={loading}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  Mark Paid
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </DialogContent>
     </Dialog>
   )

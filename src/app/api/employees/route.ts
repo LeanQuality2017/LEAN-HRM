@@ -1,9 +1,12 @@
+import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getAdministeredCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
-import { HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
+import { HR_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { hashPassword } from '@/lib/password'
 import { logAudit } from '@/lib/audit'
 import { validateBody, employeeCreateSchema, employeeUpdateSchema } from '@/lib/validation'
+import { canReadEmployeeSalary, stripSalaryFields } from '@/lib/payroll/salary-visibility'
+import { serializeMoney } from '@/lib/payroll/money'
 
 // GET /api/employees - list scoped employees (?companyId=)
 export async function GET(req: Request) {
@@ -18,7 +21,7 @@ export async function GET(req: Request) {
       assertCompanyInScope(companyId, administeredIds)
     }
 
-    const where: Record<string, unknown> = {}
+    const where: Prisma.EmployeeWhereInput = {}
     if (companyId) {
       where.assignments = { some: { companyId } }
     } else if (administeredIds) {
@@ -43,13 +46,15 @@ export async function GET(req: Request) {
       },
     })
 
-    const canSeeSalaries = HR_ROLES.includes(auth.role)
     const sanitized = data.map((emp) => {
-      if (canSeeSalaries) {
+      const empCompanyIds = emp.assignments
+        .map((a) => ('companyId' in a && typeof a.companyId === 'string' ? a.companyId : a.company?.id))
+        .filter((cid): cid is string => Boolean(cid))
+
+      if (canReadEmployeeSalary(auth.role, administeredIds, empCompanyIds)) {
         return { ...emp, baseSalary: Number(emp.baseSalary) }
       }
-      const { baseSalary: _sal, ...rest } = emp
-      return rest
+      return stripSalaryFields(emp as unknown as Record<string, unknown>)
     })
 
     return Response.json({ ok: true, data: sanitized })
@@ -81,6 +86,10 @@ export async function POST(req: Request) {
 
     if (!body.name || !body.email || !body.password || !body.companyId || !body.employeeCode) {
       throw new ApiError(400, 'name, email, password, companyId, employeeCode required')
+    }
+
+    if (auth.role === ROLES.HR && body.baseSalary !== undefined) {
+      throw new ApiError(403, 'Forbidden: HR cannot set employee salary')
     }
 
     const administeredIds = await getAdministeredCompanyIds(auth)
@@ -146,7 +155,7 @@ export async function POST(req: Request) {
           userId: user.id,
           employeeCode: body.employeeCode,
           designation: body.designation ?? 'Employee',
-          baseSalary: Number(body.baseSalary) || 0,
+          baseSalary: auth.role === ROLES.HR ? 0 : (Number(body.baseSalary) || 0),
           joinedAt: body.joinedAt ? new Date(body.joinedAt) : new Date(),
           managerId: body.managerId || null,
         },
@@ -197,6 +206,10 @@ export async function PATCH(req: Request) {
       }
     }
 
+    if (auth.role === ROLES.HR && body.baseSalary !== undefined) {
+      throw new ApiError(403, 'Forbidden: HR cannot modify employee salary')
+    }
+
     // Correction C: Complete NEW-01 Self-Edit Restrictions (HR + COMPANY_ADMIN)
     // HR and COMPANY_ADMIN users must not edit their own sensitive employee fields through administrative management endpoints
     const isSelf = auth.userId === employee.userId || (auth.employeeId && auth.employeeId === employee.id)
@@ -210,9 +223,9 @@ export async function PATCH(req: Request) {
         'administeredCompanyIds',
         'managerId',
         'isActive',
-      ]
+      ] as const
       for (const field of forbiddenSelfFields) {
-        if ((body as any)[field] !== undefined) {
+        if (body[field] !== undefined) {
           throw new ApiError(403, `Forbidden: ${auth.role} cannot self-modify sensitive field '${field}'`)
         }
       }
@@ -232,7 +245,7 @@ export async function PATCH(req: Request) {
       'administeredCompanyIds',
     ] as const
 
-    const hasGlobalMutation = globalFields.some((f) => (body as any)[f] !== undefined)
+    const hasGlobalMutation = globalFields.some((f) => body[f] !== undefined)
     const isPartialScopeAdmin =
       administeredIds !== null &&
       !currentAssignmentCompanyIds.every((cid) => administeredIds.includes(cid))
@@ -329,7 +342,7 @@ export async function PATCH(req: Request) {
         where: { id },
         data: {
           designation: body.designation ?? undefined,
-          baseSalary: body.baseSalary != null ? Number(body.baseSalary) : undefined,
+          baseSalary: body.baseSalary != null && auth.role !== ROLES.HR ? Number(body.baseSalary) : undefined,
           status: body.status ?? undefined,
           managerId: body.managerId !== undefined ? (body.managerId || null) : undefined,
         },
@@ -396,6 +409,17 @@ export async function PATCH(req: Request) {
         }
       }
 
+      if (body.baseSalary != null && auth.role !== ROLES.HR) {
+        const prevBase = new Prisma.Decimal(employee.baseSalary.toString())
+        const nextBase = new Prisma.Decimal(String(body.baseSalary))
+        if (!prevBase.equals(nextBase)) {
+          await logAudit(tx, auth.userId, AUDIT_ACTIONS.EMPLOYEE_SALARY_UPDATE, 'Employee', id, {
+            employeeId: id,
+            previousBase: serializeMoney(prevBase),
+            newBase: serializeMoney(nextBase),
+          })
+        }
+      }
       if (body.role !== undefined) {
         await logAudit(tx, auth.userId, AUDIT_ACTIONS.USER_ROLE_CHANGE, 'User', employee.userId, {
           employeeId: id,

@@ -1,9 +1,12 @@
+import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
 import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
 import { HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { EXPORT_TYPES, exportQuerySchema, formatCsvCell } from '@/lib/validation'
+import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
+import { serializeMoney } from '@/lib/payroll/money'
 
 // NOTE: Auth: HR_ROLES only (SUPER_ADMIN, COMPANY_ADMIN, HR).
 // EMPLOYEE, MANAGER, and STUDENT roles are rejected with HTTP 403 Forbidden.
@@ -14,7 +17,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
     const auth = await requireAuth(HR_ROLES)
     const { type } = await params
 
-    if (!EXPORT_TYPES.includes(type as any)) {
+    if (!EXPORT_TYPES.includes(type as (typeof EXPORT_TYPES)[number])) {
       throw new ApiError(404, `Unknown export type: ${type}`)
     }
 
@@ -60,7 +63,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
 
     if (type === 'attendance') {
       header = ['date', 'employeeCode', 'name', 'company', 'checkIn', 'checkOut', 'status', 'source']
-      const where: Record<string, unknown> = {}
+      const where: Prisma.AttendanceWhereInput = {}
       if (scopedIds) {
         where.companyId = { in: scopedIds }
       }
@@ -90,10 +93,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         formatCsvCell(r.company.name),
         formatCsvCell(r.checkIn ? r.checkIn.toISOString() : ''),
         formatCsvCell(r.checkOut ? r.checkOut.toISOString() : ''),
-        formatCsvCell(r.status),
+        formatCsvCell(r.isLop ? 'LOP' : r.status),
         formatCsvCell(r.source),
       ].join(','))
     } else if (type === 'payroll') {
+      if (auth.role !== 'SUPER_ADMIN' && auth.role !== 'COMPANY_ADMIN') {
+        throw new ApiError(403, 'Forbidden: Only Super Admin and Company Admin can export payroll')
+      }
       if (!isPayrollEnabled()) {
         throw new ApiError(
           403,
@@ -101,7 +107,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         )
       }
       header = ['month', 'year', 'employeeCode', 'name', 'basic', 'allowances', 'deductions', 'netPay', 'status', 'paidAt']
-      const where: Record<string, unknown> = {}
+      const where: Prisma.PayrollWhereInput = {}
       if (scopedIds) {
         where.employee = { assignments: { some: { companyId: { in: scopedIds } } } }
       }
@@ -128,10 +134,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         formatCsvCell(r.year),
         formatCsvCell(r.employee.employeeCode),
         formatCsvCell(r.employee.user.name),
-        formatCsvCell(Number(r.basic)),
-        formatCsvCell(Number(r.allowances)),
-        formatCsvCell(Number(r.deductions)),
-        formatCsvCell(Number(r.netPay)),
+        formatCsvCell(serializeMoney(r.basic)),
+        formatCsvCell(serializeMoney(r.allowances)),
+        formatCsvCell(serializeMoney(r.deductions)),
+        formatCsvCell(serializeMoney(r.netPay)),
         formatCsvCell(r.status),
         formatCsvCell(r.paidAt ? r.paidAt.toISOString() : ''),
       ].join(','))
@@ -141,13 +147,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
       }
       header = ['code', 'name', 'email', 'phone', 'qualification', 'status', 'course', 'batch', 'enrolledAt']
 
-      const institute = await db.company.findFirst({ where: { type: 'INSTITUTE' }, select: { id: true } })
-      if (!institute || (scopedIds && !scopedIds.includes(institute.id))) {
-        // Staff without institute scope see 0 rows
+      const instituteScope = await getOptionalInstituteScope(auth)
+      if (instituteScope !== null && instituteScope.length === 0) {
         rowCount = 0
         dataLines = []
       } else {
-        const where: Record<string, unknown> = {}
+        const where: Prisma.StudentWhereInput = {
+          ...buildInstituteCompanyFilter(instituteScope),
+        }
         if (fromDate && toDate) {
           where.createdAt = { gte: fromDate, lte: toDate }
         }
@@ -198,15 +205,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
       if (!isInstituteEnabled()) {
         throw new ApiError(403, 'Forbidden: institute fee export is disabled outside approved demo environments')
       }
-      header = ['invoiceNo', 'paidAt', 'studentCode', 'studentName', 'amount', 'method', 'receivedBy', 'note']
+      header = ['receiptNo', 'kind', 'status', 'paidAt', 'studentCode', 'studentName', 'amount', 'method', 'reference', 'receivedBy', 'note']
 
-      const institute = await db.company.findFirst({ where: { type: 'INSTITUTE' }, select: { id: true } })
-      if (!institute || (scopedIds && !scopedIds.includes(institute.id))) {
-        // Staff without institute scope see 0 rows
+      const instituteScope = await getOptionalInstituteScope(auth)
+      if (instituteScope !== null && instituteScope.length === 0) {
         rowCount = 0
         dataLines = []
       } else {
-        const where: Record<string, unknown> = {
+        const where: Prisma.FeePaymentWhereInput = {
+          ...buildInstituteCompanyFilter(instituteScope),
           paidAt: { gte: fromDate!, lte: toDate! },
         }
 
@@ -227,11 +234,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         rowCount = rows.length
         dataLines = rows.map((r) => [
           formatCsvCell(r.invoiceNo),
+          formatCsvCell(r.kind),
+          formatCsvCell(r.status),
           formatCsvCell(r.paidAt.toISOString()),
           formatCsvCell(r.student.code),
           formatCsvCell(r.student.name),
-          formatCsvCell(Number(r.amount)),
+          formatCsvCell(serializeMoney(r.amount)),
           formatCsvCell(r.method),
+          formatCsvCell(r.referenceDisplay || r.reference || ''),
           formatCsvCell(r.receivedBy?.name || ''),
           formatCsvCell(r.note || ''),
         ].join(','))
@@ -259,4 +269,3 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
     })
   })
 }
-

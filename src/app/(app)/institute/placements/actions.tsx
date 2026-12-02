@@ -47,7 +47,7 @@ export function RecordPlacementButton({ students }: { students: { id: string; na
           <div className="space-y-1.5"><Label>Company</Label><Input value={form.companyName} onChange={(e) => setForm({ ...form, companyName: e.target.value })} /></div>
           <div className="space-y-1.5"><Label>Role</Label><Input value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label>Annual CTC (₹)</Label><Input type="number" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label>Annual CTC (₹)</Label><Input inputMode="decimal" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} /></div>
             <div className="space-y-1.5"><Label>Placed On</Label><Input type="date" value={form.placedAt} onChange={(e) => setForm({ ...form, placedAt: e.target.value })} /></div>
           </div>
           <Button onClick={submit} disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800">

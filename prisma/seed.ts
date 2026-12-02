@@ -65,10 +65,10 @@ async function main() {
   ])
 
   console.log('🌱 Creating companies...')
-  const [alpha, beta, skill] = await Promise.all([
-    db.company.create({ data: { name: 'Alpha Technologies', code: 'ALPHA', type: 'NORMAL', email: 'hr@alpha.com', phone: '+91 98400 11001', address: 'Tidel Park, Chennai' } }),
-    db.company.create({ data: { name: 'Beta Solutions', code: 'BETA', type: 'NORMAL', email: 'hr@beta.com', phone: '+91 98400 11002', address: 'HITEC City, Hyderabad' } }),
-    db.company.create({ data: { name: 'SkillEdge Academy — Training & Placement', code: 'SKILL', type: 'INSTITUTE', email: 'admin@skilledge.com', phone: '+91 98400 11003', address: 'Anna Nagar, Chennai' } }),
+  const [lqs, lke, ybw] = await Promise.all([
+    db.company.create({ data: { name: 'LeanQuality Solutions India Pvt. Ltd.', code: 'LQS', type: 'NORMAL', email: 'hr@lqs.com', phone: '+91 98400 11001', address: 'Tidel Park, Chennai' } }),
+    db.company.create({ data: { name: 'Lean K (KEI) Services (I) Pvt. Ltd.', code: 'LKE', type: 'NORMAL', email: 'hr@lke.com', phone: '+91 98400 11002', address: 'HITEC City, Hyderabad' } }),
+    db.company.create({ data: { name: 'Ybroworlld Placement Institute', code: 'YBW', type: 'INSTITUTE', email: 'admin@ybw.com', phone: '+91 98400 11003', address: 'Anna Nagar, Chennai' } }),
   ])
 
   console.log('🌱 Creating users & employees...')
@@ -85,53 +85,53 @@ async function main() {
   const hrB = await mkUser('hr2@unihr.com', 'HR 2', 'HR')
   const mgrB = await mkUser('manager2@unihr.com', 'Manager 2', 'MANAGER')
   const empB1 = await mkUser('employee3@unihr.com', 'Employee 3', 'EMPLOYEE')
-  // Shared employee: works for BOTH Alpha & Beta, single login
+  // Shared employee: works for BOTH LQS & LKE, single login
   const sharedU = await mkUser('employee4@unihr.com', 'Employee 4', 'EMPLOYEE')
   const studU1 = await mkUser('student1@unihr.com', 'Student 1', 'STUDENT')
   const studU2 = await mkUser('student2@unihr.com', 'Student 2', 'STUDENT')
 
   await db.userCompanyScope.createMany({
     data: [
-      { userId: adminA.id, companyId: alpha.id },
-      { userId: hrA.id, companyId: alpha.id },
-      { userId: adminB.id, companyId: beta.id },
-      { userId: hrB.id, companyId: beta.id },
+      { userId: adminA.id, companyId: lqs.id },
+      { userId: hrA.id, companyId: lqs.id },
+      { userId: adminB.id, companyId: lke.id },
+      { userId: hrB.id, companyId: lke.id },
     ],
   })
 
   const mkEmp = async (userId: string, code: string, designation: string, salary: number, managerId?: string, days: number = 400) =>
     db.employee.create({ data: { userId, employeeCode: code, designation, baseSalary: salary, managerId, joinedAt: daysAgo(days) } })
 
-  const eMgrA = await mkEmp(mgrA.id, 'ALPHA-M001', 'Engineering Manager', 140000)
-  const eA1 = await mkEmp(empA1.id, 'ALPHA-E001', 'Software Engineer', 70000, eMgrA.id)
-  const eA2 = await mkEmp(empA2.id, 'ALPHA-E002', 'QA Engineer', 55000, eMgrA.id)
-  const eMgrB = await mkEmp(mgrB.id, 'BETA-M001', 'Operations Manager', 130000)
-  const eB1 = await mkEmp(empB1.id, 'BETA-E001', 'Support Specialist', 45000, eMgrB.id)
+  const eMgrA = await mkEmp(mgrA.id, 'LQS-M001', 'Engineering Manager', 140000)
+  const eA1 = await mkEmp(empA1.id, 'LQS-E001', 'Software Engineer', 70000, eMgrA.id)
+  const eA2 = await mkEmp(empA2.id, 'LQS-E002', 'QA Engineer', 55000, eMgrA.id)
+  const eMgrB = await mkEmp(mgrB.id, 'LKE-M001', 'Operations Manager', 130000)
+  const eB1 = await mkEmp(empB1.id, 'LKE-E001', 'Support Specialist', 45000, eMgrB.id)
   const eShared = await mkEmp(sharedU.id, 'GRP-E001', 'Full-stack Developer (Shared)', 90000, eMgrA.id, 600)
 
   await db.employeeCompanyAssignment.createMany({ data: [
-    { employeeId: eMgrA.id, companyId: alpha.id, isPrimary: true },
-    { employeeId: eA1.id, companyId: alpha.id, isPrimary: true },
-    { employeeId: eA2.id, companyId: alpha.id, isPrimary: true },
-    { employeeId: eMgrB.id, companyId: beta.id, isPrimary: true },
-    { employeeId: eB1.id, companyId: beta.id, isPrimary: true },
-    { employeeId: eShared.id, companyId: alpha.id, isPrimary: true, designation: 'Sr. Developer' },
-    { employeeId: eShared.id, companyId: beta.id, isPrimary: false, designation: 'Consultant (2 days/week)' },
+    { employeeId: eMgrA.id, companyId: lqs.id, isPrimary: true },
+    { employeeId: eA1.id, companyId: lqs.id, isPrimary: true },
+    { employeeId: eA2.id, companyId: lqs.id, isPrimary: true },
+    { employeeId: eMgrB.id, companyId: lke.id, isPrimary: true },
+    { employeeId: eB1.id, companyId: lke.id, isPrimary: true },
+    { employeeId: eShared.id, companyId: lqs.id, isPrimary: true, designation: 'Sr. Developer' },
+    { employeeId: eShared.id, companyId: lke.id, isPrimary: false, designation: 'Consultant (2 days/week)' },
   ]})
 
   await db.department.createMany({ data: [
-    { companyId: alpha.id, name: 'Engineering' }, { companyId: alpha.id, name: 'HR' }, { companyId: alpha.id, name: 'QA' },
-    { companyId: beta.id, name: 'Operations' }, { companyId: beta.id, name: 'Support' },
-    { companyId: skill.id, name: 'Training' }, { companyId: skill.id, name: 'Placement Cell' },
+    { companyId: lqs.id, name: 'Engineering' }, { companyId: lqs.id, name: 'HR' }, { companyId: lqs.id, name: 'QA' },
+    { companyId: lke.id, name: 'Operations' }, { companyId: lke.id, name: 'Support' },
+    { companyId: ybw.id, name: 'Training' }, { companyId: ybw.id, name: 'Placement Cell' },
   ]})
 
   const [casualA, sickA] = await Promise.all([
-    db.leaveType.create({ data: { companyId: alpha.id, name: 'Casual Leave', daysPerYear: 12 } }),
-    db.leaveType.create({ data: { companyId: alpha.id, name: 'Sick Leave', daysPerYear: 8 } }),
+    db.leaveType.create({ data: { companyId: lqs.id, name: 'Casual Leave', daysPerYear: 12 } }),
+    db.leaveType.create({ data: { companyId: lqs.id, name: 'Sick Leave', daysPerYear: 8 } }),
   ])
   await db.leaveType.createMany({ data: [
-    { companyId: beta.id, name: 'Casual Leave', daysPerYear: 12 },
-    { companyId: beta.id, name: 'Sick Leave', daysPerYear: 8 },
+    { companyId: lke.id, name: 'Casual Leave', daysPerYear: 12 },
+    { companyId: lke.id, name: 'Sick Leave', daysPerYear: 8 },
   ]})
 
   console.log('🌱 Attendance, leaves, work reports...')
@@ -146,11 +146,25 @@ async function main() {
       const assignments = await db.employeeCompanyAssignment.findMany({ where: { employeeId: e.id } })
       for (const a of assignments) {
         if (Math.random() < 0.5) continue // one record per company per ~2 days
-        await db.attendance.create({ data: {
-          employeeId: e.id, companyId: a.companyId, date,
-          checkIn: at(date, inH, inM), checkOut: at(date, outH, 15),
-          status: late ? 'LATE' : 'PRESENT', source: Math.random() < 0.3 ? 'BIOMETRIC' : 'WEB',
-        }})
+        await db.attendance.upsert({
+          where: {
+            employeeId_companyId_date: {
+              employeeId: e.id,
+              companyId: a.companyId,
+              date,
+            },
+          },
+          update: {},
+          create: {
+            employeeId: e.id,
+            companyId: a.companyId,
+            date,
+            checkIn: at(date, inH, inM),
+            checkOut: at(date, outH, 15),
+            status: late ? 'LATE' : 'PRESENT',
+            source: Math.random() < 0.3 ? 'BIOMETRIC' : 'WEB',
+          },
+        })
         break
       }
     }
@@ -159,16 +173,22 @@ async function main() {
   const today = daysAgo(0)
   for (const e of [eA1, eShared]) {
     await db.attendance.upsert({
-      where: { employeeId_date: { employeeId: e.id, date: today } },
+      where: {
+        employeeId_companyId_date: {
+          employeeId: e.id,
+          companyId: lqs.id,
+          date: today,
+        },
+      },
       update: {},
-      create: { employeeId: e.id, companyId: alpha.id, date: today, checkIn: at(today, 9, 5), status: 'PRESENT', source: 'WEB' },
+      create: { employeeId: e.id, companyId: lqs.id, date: today, checkIn: at(today, 9, 5), status: 'PRESENT', source: 'WEB' },
     })
   }
 
   await db.leaveRequest.createMany({ data: [
     { employeeId: eA1.id, leaveTypeId: casualA.id, startDate: daysAgo(-3), endDate: daysAgo(-4), days: 2, reason: 'Family function at native place', status: 'PENDING' },
     { employeeId: eA2.id, leaveTypeId: sickA.id, startDate: daysAgo(2), endDate: daysAgo(2), days: 1, reason: 'Fever and cold', status: 'APPROVED', reviewedById: mgrA.id, reviewComment: 'Get well soon', reviewedAt: daysAgo(2) },
-    { employeeId: eB1.id, leaveTypeId: (await db.leaveType.findFirst({ where: { companyId: beta.id, name: 'Casual Leave' } }))!.id, startDate: daysAgo(-1), endDate: daysAgo(-1), days: 1, reason: 'Personal work', status: 'PENDING' },
+    { employeeId: eB1.id, leaveTypeId: (await db.leaveType.findFirst({ where: { companyId: lke.id, name: 'Casual Leave' } }))!.id, startDate: daysAgo(-1), endDate: daysAgo(-1), days: 1, reason: 'Personal work', status: 'PENDING' },
   ]})
 
   for (const e of [eA1, eA2, eB1, eShared]) {
@@ -176,7 +196,7 @@ async function main() {
       const date = daysAgo(d)
       if (date.getDay() === 0) continue
       const rep = await db.dailyWorkReport.create({ data: {
-        employeeId: e.id, companyId: alpha.id, date,
+        employeeId: e.id, companyId: lqs.id, date,
         tasks: d % 2 === 0
           ? 'Completed sprint tickets: API integration for payroll module, fixed 3 bugs, code review for team.'
           : 'Worked on client requirement doc, attended standup, unit tests for attendance service (92% coverage).',
@@ -213,9 +233,9 @@ async function main() {
     status: 'DRAFT', generatedById: hrA.id,
   }})
 
-  const job1 = await db.jobOpening.create({ data: { companyId: alpha.id, title: 'Senior React Developer', department: 'Engineering', description: '5+ yrs React/Next.js, TypeScript, REST APIs.', openings: 2 } })
-  const job2 = await db.jobOpening.create({ data: { companyId: alpha.id, title: 'HR Executive', department: 'HR', description: '2+ yrs recruitment & onboarding experience.', openings: 1 } })
-  const job3 = await db.jobOpening.create({ data: { companyId: beta.id, title: 'Customer Success Lead', department: 'Support', description: 'Handle enterprise clients, 4+ yrs.', openings: 1 } })
+  const job1 = await db.jobOpening.create({ data: { companyId: lqs.id, title: 'Senior React Developer', department: 'Engineering', description: '5+ yrs React/Next.js, TypeScript, REST APIs.', openings: 2 } })
+  const job2 = await db.jobOpening.create({ data: { companyId: lqs.id, title: 'HR Executive', department: 'HR', description: '2+ yrs recruitment & onboarding experience.', openings: 1 } })
+  const job3 = await db.jobOpening.create({ data: { companyId: lke.id, title: 'Customer Success Lead', department: 'Support', description: 'Handle enterprise clients, 4+ yrs.', openings: 1 } })
   await db.jobApplication.createMany({ data: [
     { jobOpeningId: job1.id, name: 'Suresh Babu', email: 'suresh@mail.com', phone: '+91 98111 22334', experience: 6, status: 'INTERVIEW', resumeNote: 'Ex-Zoho, React + Node expert' },
     { jobOpeningId: job1.id, name: 'Lakshmi P', email: 'lakshmi@mail.com', phone: '+91 98222 33445', experience: 3, status: 'SCREENING', resumeNote: 'React dev, 3 yrs fintech' },
@@ -237,15 +257,15 @@ async function main() {
 
   console.log('🌱 Institute: courses, batches, students, fees, assessments, placements...')
   const [pyCourse, dmCourse] = await Promise.all([
-    db.course.create({ data: { name: 'Python Full-stack Development', code: 'PYFS', description: 'Python, Django, React, MySQL, deployment.', durationWeeks: 16, fee: 45000 } }),
-    db.course.create({ data: { name: 'Digital Marketing Pro', code: 'DMKT', description: 'SEO, SEM, social media, analytics.', durationWeeks: 10, fee: 25000 } }),
+    db.course.create({ data: { companyId: ybw.id, name: 'Python Full-stack Development', code: 'PYFS', description: 'Python, Django, React, MySQL, deployment.', durationWeeks: 16, fee: 45000 } }),
+    db.course.create({ data: { companyId: ybw.id, name: 'Digital Marketing Pro', code: 'DMKT', description: 'SEO, SEM, social media, analytics.', durationWeeks: 10, fee: 25000 } }),
   ])
-  const b1 = await db.batch.create({ data: { courseId: pyCourse.id, name: 'PYFS-2026-Morning', startDate: daysAgo(40), endDate: daysAgo(-70), capacity: 30, status: 'ONGOING' } })
-  const b2 = await db.batch.create({ data: { courseId: dmCourse.id, name: 'DMKT-2026-Evening', startDate: daysAgo(20), endDate: daysAgo(-50), capacity: 25, status: 'ONGOING' } })
-  const b3 = await db.batch.create({ data: { courseId: pyCourse.id, name: 'PYFS-2026-Dec', startDate: daysAgo(-30), endDate: daysAgo(-170), capacity: 30, status: 'UPCOMING' } })
+  const b1 = await db.batch.create({ data: { companyId: ybw.id, courseId: pyCourse.id, name: 'PYFS-2026-Morning', startDate: daysAgo(40), endDate: daysAgo(-70), capacity: 30, status: 'ONGOING' } })
+  const b2 = await db.batch.create({ data: { companyId: ybw.id, courseId: dmCourse.id, name: 'DMKT-2026-Evening', startDate: daysAgo(20), endDate: daysAgo(-50), capacity: 25, status: 'ONGOING' } })
+  const b3 = await db.batch.create({ data: { companyId: ybw.id, courseId: pyCourse.id, name: 'PYFS-2026-Dec', startDate: daysAgo(-30), endDate: daysAgo(-170), capacity: 30, status: 'UPCOMING' } })
 
   const mkStudent = async (userId: string | null, code: string, name: string, email: string, phone: string, qual: string, status: string) =>
-    db.student.create({ data: { userId, code, name, email, phone, qualification: qual, status } })
+    db.student.create({ data: { companyId: ybw.id, userId, code, name, email, phone, qualification: qual, status } })
   const s1 = await mkStudent(studU1.id, 'STU-0001', 'Student 1', 'student1@mail.com', '+91 99111 20001', 'B.E. CSE', 'IN_TRAINING')
   const s2 = await mkStudent(studU2.id, 'STU-0002', 'Student 2', 'student2@mail.com', '+91 99111 20002', 'B.Sc IT', 'IN_TRAINING')
   const s3 = await mkStudent(null, 'STU-0003', 'Student 3', 'student3@mail.com', '+91 99111 20003', 'B.Com', 'PLACED')
@@ -253,38 +273,38 @@ async function main() {
   const s5 = await mkStudent(null, 'STU-0005', 'Student 5', 'student5@mail.com', '+91 99111 20005', 'Diploma CSE', 'ENQUIRY')
 
   await db.studentEnrollment.createMany({ data: [
-    { studentId: s1.id, batchId: b1.id }, { studentId: s2.id, batchId: b1.id },
-    { studentId: s3.id, batchId: b1.id, status: 'COMPLETED' }, { studentId: s4.id, batchId: b2.id },
+    { companyId: ybw.id, studentId: s1.id, batchId: b1.id }, { companyId: ybw.id, studentId: s2.id, batchId: b1.id },
+    { companyId: ybw.id, studentId: s3.id, batchId: b1.id, status: 'COMPLETED' }, { companyId: ybw.id, studentId: s4.id, batchId: b2.id },
   ]})
 
   await db.feePayment.createMany({ data: [
-    { studentId: s1.id, amount: 25000, method: 'UPI', invoiceNo: 'INV-2026-0001', paidAt: daysAgo(38), note: 'Installment 1', receivedById: adminA.id },
-    { studentId: s1.id, amount: 20000, method: 'BANK', invoiceNo: 'INV-2026-0002', paidAt: daysAgo(10), note: 'Installment 2', receivedById: adminA.id },
-    { studentId: s2.id, amount: 45000, method: 'CARD', invoiceNo: 'INV-2026-0003', paidAt: daysAgo(39), note: 'Full payment', receivedById: adminA.id },
-    { studentId: s3.id, amount: 45000, method: 'CASH', invoiceNo: 'INV-2026-0004', paidAt: daysAgo(150), receivedById: adminA.id },
-    { studentId: s4.id, amount: 12500, method: 'UPI', invoiceNo: 'INV-2026-0005', paidAt: daysAgo(19), note: 'Installment 1', receivedById: adminA.id },
+    { companyId: ybw.id, studentId: s1.id, amount: 25000, method: 'UPI', invoiceNo: 'INV-2026-0001', paidAt: daysAgo(38), note: 'Installment 1', receivedById: adminA.id },
+    { companyId: ybw.id, studentId: s1.id, amount: 20000, method: 'BANK_TRANSFER', invoiceNo: 'INV-2026-0002', paidAt: daysAgo(10), note: 'Installment 2', receivedById: adminA.id },
+    { companyId: ybw.id, studentId: s2.id, amount: 45000, method: 'CARD', invoiceNo: 'INV-2026-0003', paidAt: daysAgo(39), note: 'Full payment', receivedById: adminA.id },
+    { companyId: ybw.id, studentId: s3.id, amount: 45000, method: 'CASH', invoiceNo: 'INV-2026-0004', paidAt: daysAgo(150), receivedById: adminA.id },
+    { companyId: ybw.id, studentId: s4.id, amount: 12500, method: 'UPI', invoiceNo: 'INV-2026-0005', paidAt: daysAgo(19), note: 'Installment 1', receivedById: adminA.id },
   ]})
 
-  const a1 = await db.assessment.create({ data: { batchId: b1.id, title: 'Module 3 — Django REST Framework', date: daysAgo(12), maxScore: 100 } })
-  const a2 = await db.assessment.create({ data: { batchId: b1.id, title: 'Module 4 — React Fundamentals', date: daysAgo(3), maxScore: 50 } })
+  const a1 = await db.assessment.create({ data: { companyId: ybw.id, batchId: b1.id, title: 'Module 3 — Django REST Framework', date: daysAgo(12), maxScore: 100 } })
+  const a2 = await db.assessment.create({ data: { companyId: ybw.id, batchId: b1.id, title: 'Module 4 — React Fundamentals', date: daysAgo(3), maxScore: 50 } })
   await db.assessmentResult.createMany({ data: [
-    { assessmentId: a1.id, studentId: s1.id, score: 82, remarks: 'Good API design' },
-    { assessmentId: a1.id, studentId: s2.id, score: 74 },
-    { assessmentId: a1.id, studentId: s3.id, score: 91, remarks: 'Topper' },
-    { assessmentId: a2.id, studentId: s1.id, score: 41 },
-    { assessmentId: a2.id, studentId: s2.id, score: 38 },
+    { companyId: ybw.id, assessmentId: a1.id, studentId: s1.id, score: 82, remarks: 'Good API design' },
+    { companyId: ybw.id, assessmentId: a1.id, studentId: s2.id, score: 74 },
+    { companyId: ybw.id, assessmentId: a1.id, studentId: s3.id, score: 91, remarks: 'Topper' },
+    { companyId: ybw.id, assessmentId: a2.id, studentId: s1.id, score: 41 },
+    { companyId: ybw.id, assessmentId: a2.id, studentId: s2.id, score: 38 },
   ]})
 
   await db.placement.createMany({ data: [
-    { studentId: s3.id, companyName: 'Zoho Corporation', role: 'Python Developer', salary: 550000, placedAt: daysAgo(15), status: 'JOINED' },
-    { studentId: s2.id, companyName: 'TCS', role: 'Trainee Developer', salary: 350000, placedAt: daysAgo(2), status: 'PLACED' },
+    { companyId: ybw.id, studentId: s3.id, companyName: 'Zoho Corporation', role: 'Python Developer', salary: 550000, placedAt: daysAgo(15), status: 'JOINED' },
+    { companyId: ybw.id, studentId: s2.id, companyName: 'TCS', role: 'Trainee Developer', salary: 350000, placedAt: daysAgo(2), status: 'PLACED' },
   ]})
 
   console.log('🌱 Announcements & notifications...')
   await db.announcement.createMany({ data: [
-    { title: 'Welcome to UniHR', content: 'Unified HRMS for Alpha Technologies, Beta Solutions and SkillEdge Academy is now live. Please complete your profile.', createdById: superAdmin.id },
-    { companyId: alpha.id, title: 'Quarterly Town Hall — Friday 4 PM', content: 'All Alpha employees to attend the Q3 town hall in Auditorium A.', createdById: adminA.id },
-    { companyId: skill.id, title: 'New Batch: Python Full-stack (Dec)', content: 'Admissions open for the December batch. Refer candidates to the front office.', createdById: adminB.id },
+    { title: 'Welcome to UniHR', content: 'Unified HRMS for LeanQuality Solutions India Pvt. Ltd., Lean K (KEI) Services (I) Pvt. Ltd. and Ybroworlld Placement Institute is now live. Please complete your profile.', createdById: superAdmin.id },
+    { companyId: lqs.id, title: 'Quarterly Town Hall — Friday 4 PM', content: 'All LQS employees to attend the Q3 town hall in Auditorium A.', createdById: adminA.id },
+    { companyId: ybw.id, title: 'New Batch: Python Full-stack (Dec)', content: 'Admissions open for the December batch. Refer candidates to the front office.', createdById: adminB.id },
   ]})
   await db.notification.createMany({ data: [
     { userId: mgrA.id, title: 'Leave request pending', message: 'Employee 1 requested 2 days casual leave.', link: '/leaves/approvals' },

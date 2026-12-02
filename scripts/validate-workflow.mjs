@@ -91,9 +91,9 @@ const dbCounts = {
 };
 console.log('Live DB Counts:', JSON.stringify(dbCounts));
 
-const alphaCompany = await prisma.company.findFirst({ where: { code: 'ALPHA' } });
-const betaCompany = await prisma.company.findFirst({ where: { code: 'BETA' } });
-const skillCompany = await prisma.company.findFirst({ where: { code: 'SKILL' } });
+const alphaCompany = await prisma.company.findFirst({ where: { code: 'LQS' } });
+const betaCompany = await prisma.company.findFirst({ where: { code: 'LKE' } });
+const ybwCompany = await prisma.company.findFirst({ where: { code: 'YBW' } });
 const employee1 = await prisma.employee.findFirst({
   where: { user: { email: 'employee1@unihr.com' } },
   include: { user: true }
@@ -111,21 +111,21 @@ const leaveType = await prisma.leaveType.findFirst();
 // -------------------------------------------------------------
 // A. RBAC & SCOPING
 // -------------------------------------------------------------
-// A1: superadmin1 login 200; companies list shows Alpha Technologies, Beta Solutions, SkillEdge Academy
+// A1: superadmin1 login 200; companies list shows LeanQuality Solutions, Lean K (KEI) Services, Ybroworlld Placement Institute
 try {
   const res = await api('/api/companies', {}, 'superadmin1@unihr.com');
   const json = await res.json();
   const names = (json.data || []).map(c => c.name);
-  const hasAlpha = names.some(n => n.includes('Alpha'));
-  const hasBeta = names.some(n => n.includes('Beta'));
-  const hasSkill = names.some(n => n.includes('SkillEdge'));
-  const pass = res.status === 200 && hasAlpha && hasBeta && hasSkill;
+  const hasAlpha = names.some(n => n.includes('LeanQuality'));
+  const hasBeta = names.some(n => n.includes('Lean K'));
+  const hasYbw = names.some(n => n.includes('Ybroworlld'));
+  const pass = res.status === 200 && hasAlpha && hasBeta && hasYbw;
   recordResult('A1', pass, `superadmin1 /api/companies HTTP ${res.status}, returned ${names.length} companies: [${names.join(', ')}]`);
 } catch (e) {
   recordResult('A1', false, `Error: ${e.message}`);
 }
 
-// A2: Superadmin drills into Alpha: stats + only Alpha employees. Into SkillEdge: institute data (students/courses) visible.
+// A2: Superadmin drills into LQS: stats + only LQS employees. Into Ybroworlld: institute data (students/courses) visible.
 try {
   const alphaRes = await api(`/api/employees?companyId=${alphaCompany.id}`, {}, 'superadmin1@unihr.com');
   const alphaJson = await alphaRes.json();
@@ -137,7 +137,7 @@ try {
 
   const pass = alphaRes.status === 200 && studentsRes.status === 200 && coursesPageRes.status === 200 &&
                alphaJson.data?.length > 0 && Array.isArray(studentsJson.data) && studentsJson.data.length > 0 && hasCourses;
-  recordResult('A2', pass, `Alpha employees: ${alphaJson.data?.length}, SkillEdge students: ${studentsJson.data?.length || 0}, courses page HTTP ${coursesPageRes.status}`);
+  recordResult('A2', pass, `LQS employees: ${alphaJson.data?.length}, Ybroworlld students: ${studentsJson.data?.length || 0}, courses page HTTP ${coursesPageRes.status}`);
 } catch (e) {
   recordResult('A2', false, `Error: ${e.message}`);
 }
@@ -151,10 +151,10 @@ try {
   const companiesRes = await api('/api/companies', {}, 'admin1@unihr.com');
   const compJson = await companiesRes.json();
 
-  const allAlpha = (empJson.data || []).every(e => e.assignments?.some(a => a.company?.code === 'ALPHA' || a.companyId === alphaCompany.id));
+  const allAlpha = (empJson.data || []).every(e => e.assignments?.some(a => a.company?.code === 'LQS' || a.companyId === alphaCompany.id));
   const companiesScoped = (compJson.data || []).every(c => c.id === alphaCompany.id);
   const pass = empRes.status === 200 && payrollRes.status === 200 && allAlpha && companiesScoped;
-  recordResult('A3', pass, `admin1 employees scoped to Alpha (${empJson.total} emps), payroll HTTP 200, companies scoped to Alpha only (${compJson.data?.length} company)`);
+  recordResult('A3', pass, `admin1 employees scoped to LQS (${empJson.total} emps), payroll HTTP 200, companies scoped to LQS only (${compJson.data?.length} company)`);
 } catch (e) {
   recordResult('A3', false, `Error: ${e.message}`);
 }
@@ -224,7 +224,7 @@ try {
     include: { assignments: { include: { company: true } } }
   });
   const codes = emp4.assignments.map(a => a.company.code);
-  const pass = codes.includes('ALPHA') && codes.includes('BETA');
+  const pass = codes.includes('LQS') && codes.includes('LKE');
   recordResult('A8', pass, `employee4 assignments cover dual companies: [${codes.join(', ')}]`);
 } catch (e) {
   recordResult('A8', false, `Error: ${e.message}`);
@@ -662,9 +662,9 @@ try {
 }
 
 // -------------------------------------------------------------
-// F. INSTITUTE (SkillEdge)
+// F. INSTITUTE (Ybroworlld)
 // -------------------------------------------------------------
-// F1: Money round-trip: create/patch a course fee 4999.99 -> API returns number -> DB column numeric(12,2). Same for a FeePayment.amount and Placement.salary.
+// F1: Money round-trip: create/patch 4999.99 -> API returns fixed-2 strings -> DB column numeric(12,2).
 try {
   const course = await prisma.course.findFirst();
   const patchCourseRes = await api(`/api/courses?id=${course.id}`, {
@@ -696,10 +696,10 @@ try {
   if (placementJson.data?.id) createdEntities.push({ type: 'Placement', id: placementJson.data.id });
 
   const dbFee = await prisma.feePayment.findUnique({ where: { id: feeJson.data?.id } });
-  const isDecimal = Number(dbFee.amount) === 4999.99;
-  const pass = patchCourseRes.status === 200 && typeof courseJson.data?.fee === 'number' &&
-               (feeRes.status === 200 || feeRes.status === 201) && typeof feeJson.data?.amount === 'number' &&
-               (placementRes.status === 200 || placementRes.status === 201) && typeof placementJson.data?.salary === 'number' &&
+  const isDecimal = dbFee?.amount?.toFixed(2) === '4999.99';
+  const pass = patchCourseRes.status === 200 && courseJson.data?.fee === '4999.99' && typeof courseJson.data?.fee === 'string' &&
+               (feeRes.status === 200 || feeRes.status === 201) && feeJson.data?.amount === '4999.99' && typeof feeJson.data?.amount === 'string' &&
+               (placementRes.status === 200 || placementRes.status === 201) && placementJson.data?.salary === '4999.99' && typeof placementJson.data?.salary === 'string' &&
                isDecimal;
   recordResult('F1', pass, `Money round-trips: Course fee=${courseJson.data?.fee}, Fee amount=${feeJson.data?.amount}, Placement salary=${placementJson.data?.salary} (DB numeric=${isDecimal})`);
 } catch (e) {
@@ -1021,11 +1021,11 @@ try {
   recordResult('I2', false, `Error: ${e.message}`);
 }
 
-// I3: Employees q search case-insensitive: "alpha-e001" ≡ "ALPHA-E001" result sets.
+// I3: Employees q search case-insensitive: "lqs-e001" ≡ "LQS-E001" result sets.
 try {
-  const lowerRes = await api('/api/employees?q=alpha-e001', {}, 'superadmin1@unihr.com');
+  const lowerRes = await api('/api/employees?q=lqs-e001', {}, 'superadmin1@unihr.com');
   const lowerJson = await lowerRes.json();
-  const upperRes = await api('/api/employees?q=ALPHA-E001', {}, 'superadmin1@unihr.com');
+  const upperRes = await api('/api/employees?q=LQS-E001', {}, 'superadmin1@unihr.com');
   const upperJson = await upperRes.json();
 
   const lowerCodes = (lowerJson.data || []).map(e => e.employeeCode);

@@ -5,6 +5,7 @@ import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { getLiveUser, getScopedCompanyIds } from '@/lib/api-auth'
 import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
+import { isInstituteModuleVisible } from '@/lib/nav'
 import { assertPageAccess } from '@/lib/page-guard'
 import { AppShell } from '@/components/app-shell'
 
@@ -55,7 +56,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       unreadCount={unread}
       enabledModules={{
         payroll: isPayrollEnabled(),
-        institute: isInstituteEnabled() && (live.role === 'SUPER_ADMIN' || companies.some((c) => c.type === 'INSTITUTE')),
+        institute: isInstituteModuleVisible(live.role, companies, isInstituteEnabled()),
       }}
     >
       {children}
