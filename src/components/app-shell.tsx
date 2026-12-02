@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { signOut } from 'next-auth/react'
@@ -59,6 +59,34 @@ export function AppShell({
   const pathname = usePathname()
   const router = useRouter()
   const [open, setOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null)
+  const drawerRef = useRef<HTMLDivElement | null>(null)
+  const lastTriggerRef = useRef<HTMLElement | null>(null)
+
+  // Close the mobile drawer on Escape and return focus to the menu trigger.
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setOpen(false)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open])
+
+  // Remember the trigger that opened the drawer so focus returns on close.
+  useEffect(() => {
+    if (open) {
+      lastTriggerRef.current =
+        (menuButtonRef.current as HTMLElement | null) ??
+        (document.activeElement as HTMLElement | null)
+    } else if (lastTriggerRef.current) {
+      lastTriggerRef.current.focus()
+      lastTriggerRef.current = null
+    }
+  }, [open])
 
   const items = getVisibleNavItems(user.role, enabledModules)
 
@@ -73,14 +101,17 @@ export function AppShell({
           )
         }
         const Icon = NAV_ICONS[item.href]
+        const isActive = pathname === item.href || pathname?.startsWith(item.href + '/')
         return (
           <Link
             key={item.href}
             href={item.href}
             onClick={() => setOpen(false)}
+            aria-current={isActive ? 'page' : undefined}
             className={cn(
               'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-              pathname === item.href || pathname?.startsWith(item.href + '/')
+              'min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+              isActive
                 ? 'bg-teal-700 text-white'
                 : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             )}
@@ -93,27 +124,66 @@ export function AppShell({
     </nav>
   )
 
+  const ledgerSummary =
+    companies.length === 1
+      ? `${companies[0].code} · ${companies[0].type === 'INSTITUTE' ? 'T&P' : 'Normal'}`
+      : `${companies.length} companies`
+
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top bar */}
-      <header className="sticky top-0 z-40 border-b bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b bg-background">
         <div className="flex h-14 items-center gap-3 px-3 sm:px-4">
-          <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu">
+          <Button
+            ref={menuButtonRef}
+            variant="ghost"
+            size="icon"
+            className="lg:hidden min-h-11 min-w-11"
+            onClick={() => setOpen(true)}
+            aria-label="Open navigation menu"
+            aria-expanded={open}
+            aria-controls="app-shell-drawer"
+          >
             <Menu className="h-5 w-5" />
           </Button>
           <Link href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'} className="flex items-center gap-2 font-bold text-teal-800">
             <span className="w-7 h-7 rounded-lg bg-teal-700 text-white flex items-center justify-center text-sm">U</span>
             UniHR
           </Link>
-          <div className="hidden md:flex items-center gap-1.5 ml-2 flex-wrap">
-            {companies.map((c) => (
-              <Badge key={c.id} variant="outline" className="text-[11px] font-medium">
-                {c.code}{c.type === 'INSTITUTE' ? ' · T&P' : ''}
-              </Badge>
+          {/* Ledger-style company context: code + type on a single tabular line. */}
+          <div
+            className="hidden md:flex items-center gap-1.5 ml-2 text-xs text-muted-foreground tabular-nums"
+            aria-label="Accessible companies"
+          >
+            <span className="text-foreground font-semibold tracking-wide uppercase">Ctx:</span>
+            {companies.map((c, i) => (
+              <span key={c.id} className="flex items-center gap-1.5">
+                {i > 0 && <span aria-hidden="true">·</span>}
+                <span>{c.code}</span>
+                <span className="text-muted-foreground">{c.type === 'INSTITUTE' ? 'T&P' : 'Normal'}</span>
+              </span>
             ))}
           </div>
+          {/* Compact single-line ledger summary on mobile (< md): code + type. */}
+          <div
+            className="md:hidden ml-1 text-xs text-muted-foreground tabular-nums"
+            aria-label="Accessible companies"
+          >
+            <span className="text-foreground font-semibold uppercase">Ctx:</span>{' '}
+            <span>{ledgerSummary}</span>
+          </div>
           <div className="ml-auto flex items-center gap-1">
-            <Button variant="ghost" size="icon" className="relative" onClick={() => router.push('/dashboard#notifications')} aria-label="Notifications">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="relative min-h-11 min-w-11"
+              onClick={() => router.push('/dashboard#notifications')}
+              aria-label={
+                unreadCount > 0
+                  ? `Notifications, ${unreadCount} unread`
+                  : 'Notifications'
+              }
+            >
               <Bell className="h-5 w-5" />
               {unreadCount > 0 && (
                 <span className="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center px-1">
@@ -123,7 +193,7 @@ export function AppShell({
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="gap-2 px-2">
+                <Button variant="ghost" className="gap-2 px-2 min-h-11">
                   <span className="w-7 h-7 rounded-full bg-teal-100 text-teal-800 text-xs font-bold flex items-center justify-center">
                     {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
                   </span>
@@ -152,7 +222,7 @@ export function AppShell({
 
       <div className="flex flex-1">
         {/* Desktop sidebar */}
-        <aside className="hidden lg:flex lg:flex-col w-56 shrink-0 border-r bg-white sticky top-14 h-[calc(100vh-3.5rem)]">
+        <aside className="hidden lg:flex lg:flex-col w-56 shrink-0 border-r bg-card sticky top-14 h-[calc(100vh-3.5rem)]">
           {nav}
           <div className="px-2 pb-2 mt-auto">
             <PwaRegister />
@@ -163,10 +233,25 @@ export function AppShell({
         {open && (
           <div className="fixed inset-0 z-50 lg:hidden">
             <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
-            <aside className="absolute left-0 top-0 bottom-0 w-64 bg-white flex flex-col shadow-xl">
+            <aside
+              ref={drawerRef}
+              id="app-shell-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation menu"
+              className="absolute left-0 top-0 bottom-0 w-64 bg-card flex flex-col border-r"
+            >
               <div className="flex h-14 items-center justify-between px-4 border-b">
                 <span className="font-bold text-teal-800">UniHR</span>
-                <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="Close menu"><X className="h-5 w-5" /></Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="min-h-11 min-w-11"
+                  onClick={() => setOpen(false)}
+                  aria-label="Close navigation menu"
+                >
+                  <X className="h-5 w-5" />
+                </Button>
               </div>
               {nav}
               <div className="px-2 pb-2 mt-auto">
@@ -177,7 +262,7 @@ export function AppShell({
         )}
 
         {/* Main */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6">{children}</main>
+        <main className="flex-1 min-w-0 p-4 sm:p-6 bg-background">{children}</main>
       </div>
     </div>
   )

@@ -40,22 +40,22 @@ function ForgotPasswordForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-teal-50/60 px-4">
+    <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
-          <div className="mx-auto w-12 h-12 rounded-xl bg-teal-700 text-white flex items-center justify-center text-lg font-bold mb-2">
+          <div className="mx-auto w-12 h-12 rounded-lg bg-teal-700 text-white flex items-center justify-center text-lg font-bold mb-2">
             U
           </div>
-          <CardTitle className="text-xl">Forgot Password</CardTitle>
+          <CardTitle className="text-xl">Forgot password</CardTitle>
           <CardDescription>
-            Enter your email address and we will send you a link to reset your password.
+            Enter the email on your UniHR account. We will send a reset link if it matches.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {submitted ? (
             <div className="space-y-4">
-              <div className="flex items-start gap-2.5 p-3 rounded bg-teal-50 border border-teal-200 text-teal-800 text-sm">
-                <CheckCircle2 className="h-5 w-5 text-teal-600 shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2.5 p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
                 <span>
                   If an account exists for <strong>{email}</strong>, instructions to reset your password have been sent.
                 </span>
@@ -66,7 +66,7 @@ function ForgotPasswordForm() {
               <div className="pt-2 text-center">
                 <Link
                   href="/login"
-                  className="inline-flex items-center text-sm font-medium text-teal-700 hover:text-teal-800"
+                  className="inline-flex items-center text-sm font-medium text-muted-foreground hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                 >
                   <ArrowLeft className="h-4 w-4 mr-1.5" />
                   Return to sign in
@@ -77,7 +77,7 @@ function ForgotPasswordForm() {
             <form onSubmit={onSubmit} className="space-y-4">
               {errorMessage && (
                 <div
-                  className="flex items-center gap-2 p-2.5 rounded bg-red-50 border border-red-200 text-red-700 text-sm"
+                  className="flex items-center gap-2 p-2.5 rounded-lg border border-destructive bg-destructive/10 text-destructive text-sm"
                   role="alert"
                 >
                   <AlertCircle className="h-4 w-4 shrink-0" />
@@ -85,9 +85,10 @@ function ForgotPasswordForm() {
                 </div>
               )}
               <div className="space-y-1.5">
-                <Label htmlFor="email">Email Address</Label>
+                <Label htmlFor="email" className="text-sm">Email address</Label>
                 <Input
                   id="email"
+                  name="email"
                   type="email"
                   placeholder="you@unihr.com"
                   value={email}
@@ -95,9 +96,15 @@ function ForgotPasswordForm() {
                   required
                   autoComplete="email"
                   disabled={loading}
+                  aria-invalid={errorMessage ? true : undefined}
+                  className="min-h-11 border-input focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2"
                 />
               </div>
-              <Button type="submit" className="w-full bg-teal-700 hover:bg-teal-800" disabled={loading}>
+              <Button
+                type="submit"
+                className="w-full rounded-lg min-h-11 bg-teal-700 text-white hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                disabled={loading}
+              >
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
                 ) : (
@@ -108,7 +115,7 @@ function ForgotPasswordForm() {
               <div className="text-center pt-1">
                 <Link
                   href="/login"
-                  className="inline-flex items-center text-xs text-muted-foreground hover:text-teal-700"
+                  className="inline-flex items-center text-xs text-muted-foreground hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                 >
                   <ArrowLeft className="h-3.5 w-3.5 mr-1" />
                   Back to sign in
@@ -124,7 +131,7 @@ function ForgotPasswordForm() {
 
 export default function ForgotPasswordPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-teal-50/60" />}>
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-background" />}>
       <ForgotPasswordForm />
     </Suspense>
   )

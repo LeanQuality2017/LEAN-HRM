@@ -60,13 +60,13 @@ function ResetPasswordForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-teal-50/60 px-4">
+    <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
-          <div className="mx-auto w-12 h-12 rounded-xl bg-teal-700 text-white flex items-center justify-center text-lg font-bold mb-2">
+          <div className="mx-auto w-12 h-12 rounded-lg bg-teal-700 text-white flex items-center justify-center text-lg font-bold mb-2">
             U
           </div>
-          <CardTitle className="text-xl">Set New Password</CardTitle>
+          <CardTitle className="text-xl">Set new password</CardTitle>
           <CardDescription>
             Choose a strong password with at least 8 characters, including letters and numbers.
           </CardDescription>
@@ -74,23 +74,23 @@ function ResetPasswordForm() {
         <CardContent>
           {success ? (
             <div className="space-y-4">
-              <div className="flex items-start gap-2.5 p-3 rounded bg-teal-50 border border-teal-200 text-teal-800 text-sm">
-                <CheckCircle2 className="h-5 w-5 text-teal-600 shrink-0 mt-0.5" />
-                <span>Your password has been successfully reset. You can now log in with your new password.</span>
+              <div className="flex items-start gap-2.5 p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                <span>Your password has been successfully reset. You can now sign in with your new password.</span>
               </div>
               <div className="pt-2">
-                <Button asChild className="w-full bg-teal-700 hover:bg-teal-800">
+                <Button asChild className="w-full rounded-lg min-h-11 bg-teal-700 text-white hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                   <Link href="/login">Sign in now</Link>
                 </Button>
               </div>
             </div>
           ) : !token ? (
             <div className="space-y-4">
-              <div className="flex items-start gap-2.5 p-3 rounded bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+              <div className="flex items-start gap-2.5 p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-sm">
                 <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
                 <span>This password reset link is invalid or incomplete. Please request a new link.</span>
               </div>
-              <Button asChild variant="outline" className="w-full">
+              <Button asChild variant="outline" className="w-full rounded-lg min-h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                 <Link href="/forgot-password">Request new link</Link>
               </Button>
             </div>
@@ -98,7 +98,7 @@ function ResetPasswordForm() {
             <form onSubmit={onSubmit} className="space-y-4">
               {errorMessage && (
                 <div
-                  className="flex items-center gap-2 p-2.5 rounded bg-red-50 border border-red-200 text-red-700 text-sm"
+                  className="flex items-center gap-2 p-2.5 rounded-lg border border-destructive bg-destructive/10 text-destructive text-sm"
                   role="alert"
                 >
                   <AlertCircle className="h-4 w-4 shrink-0" />
@@ -106,43 +106,53 @@ function ResetPasswordForm() {
                 </div>
               )}
               <div className="space-y-1.5">
-                <Label htmlFor="newPassword">New Password</Label>
+                <Label htmlFor="newPassword" className="text-sm">New password</Label>
                 <Input
                   id="newPassword"
+                  name="newPassword"
                   type="password"
-                  placeholder="••••••••"
+                  placeholder="Enter new password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   required
                   autoComplete="new-password"
                   disabled={loading}
+                  aria-invalid={errorMessage ? true : undefined}
+                  className="min-h-11 border-input focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="confirmPassword">Confirm New Password</Label>
+                <Label htmlFor="confirmPassword" className="text-sm">Confirm new password</Label>
                 <Input
                   id="confirmPassword"
+                  name="confirmPassword"
                   type="password"
-                  placeholder="••••••••"
+                  placeholder="Re-enter new password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
                   autoComplete="new-password"
                   disabled={loading}
+                  aria-invalid={errorMessage ? true : undefined}
+                  className="min-h-11 border-input focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2"
                 />
               </div>
-              <Button type="submit" className="w-full bg-teal-700 hover:bg-teal-800" disabled={loading}>
+              <Button
+                type="submit"
+                className="w-full rounded-lg min-h-11 bg-teal-700 text-white hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                disabled={loading}
+              >
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
                 ) : (
                   <KeyRound className="h-4 w-4 mr-2" />
                 )}
-                Reset Password
+                Reset password
               </Button>
               <div className="text-center pt-1">
                 <Link
                   href="/login"
-                  className="inline-flex items-center text-xs text-muted-foreground hover:text-teal-700"
+                  className="inline-flex items-center text-xs text-muted-foreground hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                 >
                   <ArrowLeft className="h-3.5 w-3.5 mr-1" />
                   Back to sign in
@@ -158,7 +168,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-teal-50/60" />}>
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-background" />}>
       <ResetPasswordForm />
     </Suspense>
   )
