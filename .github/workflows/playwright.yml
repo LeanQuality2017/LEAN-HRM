@@ -34,6 +34,7 @@ jobs:
       NEXTAUTH_URL: http://localhost:3001
       BIOMETRIC_API_KEY: ci-only-biometric-api-key-48-chars-0123456789abcdef
       EMAIL_ENABLED: 'false'
+      ENABLE_DEMO_MODULES: "true"
 
     steps:
       - name: Checkout code
