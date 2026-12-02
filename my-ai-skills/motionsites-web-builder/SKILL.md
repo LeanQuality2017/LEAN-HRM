@@ -5,6 +5,9 @@ description: Build award-level, cinematic websites, landing pages and hero secti
 
 # MotionSites Web Builder
 
+> [!NOTE]
+> **UniHR Project Boundary Notice:** In the UniHR repository, [`docs/ui/UI-GUIDELINES.md`](../../docs/ui/UI-GUIDELINES.md) is the primary UI authority. MotionSites serves as optional UI inspiration for future development before production. It cannot override UniHR UI standards, architecture, or security requirements. Enterprise administrative screens must remain simple, accessible, and functional.
+
 Average AI websites happen for three reasons: a vague plan, no real media, and nobody looking at the result. This skill fixes all three. Follow the workflow every time; the steps are what make the output great.
 
 ## Workflow

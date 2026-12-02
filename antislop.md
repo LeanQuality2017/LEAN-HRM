@@ -1,5 +1,8 @@
 # antislop
 
+> [!NOTE]
+> **UniHR Project Boundary Notice:** In the UniHR repository, [`docs/ui/UI-GUIDELINES.md`](docs/ui/UI-GUIDELINES.md) is the primary and authoritative UI standard. `antislop.md` serves as optional UI-quality guidance. Any antislop automated installer, script, or automatic entry file modification requires explicit owner approval. Never execute automatic installers or network packages.
+
 > Anti Slop: Rules for AI Coding Agents
 
 > Follow these rules whenever generating or building UI for a website, web app, or any interface.

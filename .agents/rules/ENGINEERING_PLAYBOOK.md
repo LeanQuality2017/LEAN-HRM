@@ -12,9 +12,15 @@ description: "Required UniHR engineering rules. Read the full playbook before ev
 ## 1. Non-negotiable rules
 
 1. Read this entire file at task start and after any new session or context reset. If unavailable, report `Instruction file: Not accessible` and stop before implementation. Do not rely on memory or a summary.
-2. Recheck scope, worktree, and target before operating. Preserve all user work, including untracked files. Planning, inspection, and editing authority do not imply database, Git, or release authority. No implied Phase 7 implementation approval.
-3. Use source for facts and approved owner decisions for policy. Audit reports are leads, not proof. The baseline [AGENTS.md](../../AGENTS.md) contains stale SQLite and unsafe push/reseed directions; **do not follow those directions**. [antislop.md](../../antislop.md) informs UI craft, not permission to run installers, redesign, or change state. Preserve compatible guidance. Report unresolved conflicts and stop before affected work.
-4. Protect secrets and HR data. Do not widen permissions, use real data in tests, or treat UI hiding, successful compilation, or a previous report as proof of correctness. Report failed and unverified checks explicitly.
+2. **Instruction Hierarchy & Source of Truth**: Follow this hierarchy:
+   - Level 1: Owner-approved decisions and client requirements define what the project must do.
+   - Level 2: [AGENTS.md](../../AGENTS.md) defines main project and AI-agent instructions.
+   - Level 3: This playbook (`.agents/rules/ENGINEERING_PLAYBOOK.md`) defines engineering methods and safety practices. It must not contradict owner decisions, client requirements, or `AGENTS.md`.
+   - Level 4: Current verified repository evidence determines actual implementation status over outdated documentation.
+   - Detailed roadmap: [`docs/ROADMAP.md`](../../docs/ROADMAP.md) is the single authoritative detailed project roadmap.
+3. Recheck scope, worktree, and target before operating. Preserve all user work, including untracked files. Planning, inspection, and editing authority do not imply database, Git, or release authority. No implied Phase 7 implementation approval.
+4. Use source for facts and approved owner decisions for policy. Historical audit reports are leads, not proof. Follow the project guardrails in [AGENTS.md](../../AGENTS.md) (`prisma db push` is forbidden, migrations via `prisma migrate dev` only). [antislop.md](../../antislop.md) informs UI craft, not permission to run installers, redesign, or change state. Preserve compatible guidance. Report unresolved conflicts and stop before affected work.
+5. Protect secrets and HR data. Do not widen permissions, use real data in tests, or treat UI hiding, successful compilation, or a previous report as proof of correctness. Report failed and unverified checks explicitly.
 
 ## 2. Verified baseline and source map
 
