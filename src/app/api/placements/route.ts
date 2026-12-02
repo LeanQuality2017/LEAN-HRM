@@ -3,6 +3,7 @@ import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES } from '@/lib/constants'
 import { validateBody, placementCreateSchema, placementUpdateSchema } from '@/lib/validation'
+import { serializeMoney } from '@/lib/payroll/money'
 import {
   getInstituteScope,
   buildInstituteCompanyFilter,
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
       assertRecordInInstituteScope(placement, scopeIds, 'Placement')
       return Response.json({
         ok: true,
-        data: { ...placement, salary: placement.salary != null ? Number(placement.salary) : null },
+        data: { ...placement, salary: placement.salary != null ? serializeMoney(placement.salary) : null },
       })
     }
 
@@ -39,7 +40,7 @@ export async function GET(req: Request) {
     })
     return Response.json({
       ok: true,
-      data: placements.map((p) => ({ ...p, salary: p.salary != null ? Number(p.salary) : null })),
+      data: placements.map((p) => ({ ...p, salary: p.salary != null ? serializeMoney(p.salary) : null })),
     })
   })
 }
@@ -70,7 +71,7 @@ export async function POST(req: Request) {
           studentId: body.studentId,
           companyName: body.companyName,
           role: body.role,
-          salary: body.salary ? Number(body.salary) : null,
+          salary: body.salary ?? null,
           placedAt: body.placedAt ? new Date(body.placedAt) : new Date(),
           status: body.status ?? 'PLACED',
         },
@@ -91,7 +92,7 @@ export async function POST(req: Request) {
 
     return Response.json({
       ok: true,
-      data: { ...placement, salary: placement.salary != null ? Number(placement.salary) : null },
+      data: { ...placement, salary: placement.salary != null ? serializeMoney(placement.salary) : null },
     })
   })
 }
@@ -117,14 +118,14 @@ export async function PATCH(req: Request) {
       data: {
         companyName: body.companyName ?? undefined,
         role: body.role ?? undefined,
-        salary: body.salary !== undefined ? (body.salary != null ? Number(body.salary) : null) : undefined,
+        salary: body.salary,
         placedAt: body.placedAt ? new Date(body.placedAt) : undefined,
         status: body.status ?? undefined,
       },
     })
     return Response.json({
       ok: true,
-      data: { ...placement, salary: placement.salary != null ? Number(placement.salary) : null },
+      data: { ...placement, salary: placement.salary != null ? serializeMoney(placement.salary) : null },
     })
   })
 }

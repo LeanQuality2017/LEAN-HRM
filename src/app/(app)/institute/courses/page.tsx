@@ -9,6 +9,7 @@ import { NewCourseButton, NewBatchButton, BatchStatusSelect } from './actions'
 import { fmtDate, fmtMoney } from '@/lib/constants'
 import { BookOpen } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
+import { serializeMoney } from '@/lib/payroll/money'
 
 export default async function CoursesPage() {
   const auth = await getAuth()
@@ -43,7 +44,7 @@ export default async function CoursesPage() {
           <Card key={c.id}>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm">{c.name}</CardTitle>
-              <p className="text-xs text-muted-foreground">{c.code} · {c.durationWeeks} weeks · <span className="font-semibold text-foreground">{fmtMoney(Number(c.fee))}</span></p>
+              <p className="text-xs text-muted-foreground">{c.code} · {c.durationWeeks} weeks · <span className="font-semibold text-foreground">{fmtMoney(serializeMoney(c.fee))}</span></p>
             </CardHeader>
             <CardContent>
               <p className="text-xs text-muted-foreground line-clamp-2">{c.description ?? '—'}</p>

@@ -3,6 +3,7 @@ import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES } from '@/lib/constants'
 import { validateBody, courseCreateSchema, courseUpdateSchema } from '@/lib/validation'
+import { serializeMoney } from '@/lib/payroll/money'
 import {
   getInstituteScope,
   buildInstituteCompanyFilter,
@@ -23,7 +24,7 @@ export async function GET(req: Request) {
     if (id) {
       const course = await db.course.findUnique({ where: { id } })
       assertRecordInInstituteScope(course, scopeIds, 'Course')
-      return Response.json({ ok: true, data: { ...course, fee: Number(course.fee) } })
+      return Response.json({ ok: true, data: { ...course, fee: serializeMoney(course.fee) } })
     }
 
     const courses = await db.course.findMany({
@@ -32,7 +33,7 @@ export async function GET(req: Request) {
     })
     return Response.json({
       ok: true,
-      data: courses.map((c) => ({ ...c, fee: Number(c.fee) })),
+      data: courses.map((c) => ({ ...c, fee: serializeMoney(c.fee) })),
     })
   })
 }
@@ -60,10 +61,10 @@ export async function POST(req: Request) {
         code: body.code.toUpperCase(),
         description: body.description ?? null,
         durationWeeks: Number(body.durationWeeks) || 8,
-        fee: Number(body.fee) || 0,
+        fee: body.fee,
       },
     })
-    return Response.json({ ok: true, data: { ...course, fee: Number(course.fee) } })
+    return Response.json({ ok: true, data: { ...course, fee: serializeMoney(course.fee) } })
   })
 }
 
@@ -89,10 +90,10 @@ export async function PATCH(req: Request) {
         name: body.name ?? undefined,
         description: body.description ?? undefined,
         durationWeeks: body.durationWeeks != null ? Number(body.durationWeeks) : undefined,
-        fee: body.fee != null ? Number(body.fee) : undefined,
+        fee: body.fee,
       },
     })
-    return Response.json({ ok: true, data: { ...course, fee: Number(course.fee) } })
+    return Response.json({ ok: true, data: { ...course, fee: serializeMoney(course.fee) } })
   })
 }
 

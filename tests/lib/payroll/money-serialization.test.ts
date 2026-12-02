@@ -57,6 +57,18 @@ describe('Money Serialization at API Boundary & Component Breakdown Derivation',
       expect(fmtMoney('not-a-number')).toBe('—')
       expect(fmtMoney(NaN)).toBe('—')
     })
+
+    it('formats Decimal values with Indian grouping and no precision loss', () => {
+      expect(fmtMoney(new Prisma.Decimal('35000'))).toBe('₹35,000.00')
+      expect(fmtMoney('1250000.50')).toBe('₹12,50,000.50')
+      expect(fmtMoney('9999999999.99')).toBe('₹9,99,99,99,999.99')
+    })
+
+    it('rejects whitespace and non-finite values', () => {
+      expect(fmtMoney('   ')).toBe('—')
+      expect(fmtMoney(Infinity)).toBe('—')
+      expect(fmtMoney(-Infinity)).toBe('—')
+    })
   })
 
   describe('Derivation of basic/allowances from componentBreakdown (parseEarningsBreakdown)', () => {
@@ -114,4 +126,3 @@ describe('Money Serialization at API Boundary & Component Breakdown Derivation',
     })
   })
 })
-

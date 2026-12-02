@@ -1,3 +1,5 @@
+import { Prisma } from '@prisma/client'
+
 // UniHR shared constants (SQLite has no enums)
 export const ROLES = {
   SUPER_ADMIN: 'SUPER_ADMIN',
@@ -177,11 +179,27 @@ export function fmtTime(d: string | Date | null | undefined, timeZone: string = 
   return new Date(d).toLocaleTimeString('en-IN', { timeZone, hour: '2-digit', minute: '2-digit', hour12: true })
 }
 
-export function fmtMoney(n: number | string | null | undefined): string {
-  if (n == null || n === '') return '—'
-  const num = typeof n === 'number' ? n : Number(n)
-  if (isNaN(num)) return '—'
-  return '₹' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+export function fmtMoney(n: Prisma.Decimal | number | string | null | undefined): string {
+  if (n == null || (typeof n === 'string' && n.trim() === '')) return '—'
+  if (typeof n === 'number' && !Number.isFinite(n)) return '—'
+
+  try {
+    const amount = n instanceof Prisma.Decimal ? n : new Prisma.Decimal(n.toString())
+    if (amount.isNaN() || !amount.isFinite()) return '—'
+
+    const fixed = amount.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP).toFixed(2)
+    const isNegative = fixed.startsWith('-')
+    const unsigned = isNegative ? fixed.slice(1) : fixed
+    const [integerPart, decimalPart] = unsigned.split('.')
+    const lastThree = integerPart.slice(-3)
+    const leadingDigits = integerPart.slice(0, -3)
+    const groupedLeadingDigits = leadingDigits.replace(/\B(?=(\d{2})+(?!\d))/g, ',')
+    const groupedInteger = leadingDigits ? `${groupedLeadingDigits},${lastThree}` : lastThree
+
+    return `${isNegative ? '-' : ''}₹${groupedInteger}.${decimalPart}`
+  } catch {
+    return '—'
+  }
 }
 
 export function todayISO(timeZone: string = 'Asia/Kolkata'): string {

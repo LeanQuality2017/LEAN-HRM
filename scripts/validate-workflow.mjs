@@ -662,9 +662,9 @@ try {
 }
 
 // -------------------------------------------------------------
-// F. INSTITUTE (SkillEdge)
+// F. INSTITUTE (Ybroworlld)
 // -------------------------------------------------------------
-// F1: Money round-trip: create/patch a course fee 4999.99 -> API returns number -> DB column numeric(12,2). Same for a FeePayment.amount and Placement.salary.
+// F1: Money round-trip: create/patch 4999.99 -> API returns fixed-2 strings -> DB column numeric(12,2).
 try {
   const course = await prisma.course.findFirst();
   const patchCourseRes = await api(`/api/courses?id=${course.id}`, {
@@ -696,10 +696,10 @@ try {
   if (placementJson.data?.id) createdEntities.push({ type: 'Placement', id: placementJson.data.id });
 
   const dbFee = await prisma.feePayment.findUnique({ where: { id: feeJson.data?.id } });
-  const isDecimal = Number(dbFee.amount) === 4999.99;
-  const pass = patchCourseRes.status === 200 && typeof courseJson.data?.fee === 'number' &&
-               (feeRes.status === 200 || feeRes.status === 201) && typeof feeJson.data?.amount === 'number' &&
-               (placementRes.status === 200 || placementRes.status === 201) && typeof placementJson.data?.salary === 'number' &&
+  const isDecimal = dbFee?.amount?.toFixed(2) === '4999.99';
+  const pass = patchCourseRes.status === 200 && courseJson.data?.fee === '4999.99' && typeof courseJson.data?.fee === 'string' &&
+               (feeRes.status === 200 || feeRes.status === 201) && feeJson.data?.amount === '4999.99' && typeof feeJson.data?.amount === 'string' &&
+               (placementRes.status === 200 || placementRes.status === 201) && placementJson.data?.salary === '4999.99' && typeof placementJson.data?.salary === 'string' &&
                isDecimal;
   recordResult('F1', pass, `Money round-trips: Course fee=${courseJson.data?.fee}, Fee amount=${feeJson.data?.amount}, Placement salary=${placementJson.data?.salary} (DB numeric=${isDecimal})`);
 } catch (e) {

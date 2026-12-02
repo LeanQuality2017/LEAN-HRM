@@ -1,5 +1,11 @@
-import { z } from 'zod'
-import { ApiError } from '@/lib/api-auth'
+import { z } from 'zod'
+import { Prisma } from '@prisma/client'
+import { ApiError } from '@/lib/api-auth'
+import {
+  parseCourseCreateFee,
+  parseCourseUpdateFee,
+  parsePlacementSalary,
+} from '@/lib/institute/money'
 import {
   ROLES,
   ATTENDANCE_STATUSES,
@@ -43,8 +49,50 @@ export const textField = z.string().trim().max(2000, 'Text field cannot exceed 2
 export const longTextField = z.string().trim().max(5000, 'Notes/description cannot exceed 5000 characters')
 export const nonNegativeAmount = z.coerce.number().min(0, 'Amount cannot be negative')
 export const salarySchema = z.coerce.number().min(0, 'Salary cannot be negative').max(9999999999.99, 'Salary cannot exceed 9,999,999,999.99')
-export const positiveAmount = z.coerce.number().positive('Amount must be greater than 0')
-export const ratingSchema = z.coerce.number().min(0, 'Rating must be at least 0').max(5, 'Rating cannot exceed 5')
+export const positiveAmount = z.coerce.number().positive('Amount must be greater than 0')
+export const ratingSchema = z.coerce.number().min(0, 'Rating must be at least 0').max(5, 'Rating cannot exceed 5')
+
+const instituteMoneyInput = z.union([z.string(), z.number(), z.instanceof(Prisma.Decimal)])
+
+function addMoneyValidationIssue(error: unknown, ctx: z.RefinementCtx): void {
+  ctx.addIssue({
+    code: 'custom',
+    message: error instanceof Error ? error.message : 'Invalid monetary amount',
+  })
+}
+
+const courseCreateFeeSchema = instituteMoneyInput
+  .optional()
+  .superRefine((input, ctx) => {
+    try {
+      parseCourseCreateFee(input)
+    } catch (error) {
+      addMoneyValidationIssue(error, ctx)
+    }
+  })
+  .transform(parseCourseCreateFee)
+
+const courseUpdateFeeSchema = instituteMoneyInput
+  .optional()
+  .superRefine((input, ctx) => {
+    try {
+      parseCourseUpdateFee(input)
+    } catch (error) {
+      addMoneyValidationIssue(error, ctx)
+    }
+  })
+  .transform(parseCourseUpdateFee)
+
+const placementSalarySchema = instituteMoneyInput
+  .nullish()
+  .superRefine((input, ctx) => {
+    try {
+      parsePlacementSalary(input)
+    } catch (error) {
+      addMoneyValidationIssue(error, ctx)
+    }
+  })
+  .transform(parsePlacementSalary)
 
 // Enums
 export const roleEnum = z.enum([
@@ -178,7 +226,7 @@ export const courseCreateSchema = z.object({
   code: shortString.min(1, 'code required'),
   description: textField.nullish(),
   durationWeeks: z.coerce.number().int().positive('durationWeeks must be at least 1').default(8),
-  fee: nonNegativeAmount.default(0),
+  fee: courseCreateFeeSchema,
 })
 
 export const courseUpdateSchema = z.object({
@@ -186,7 +234,7 @@ export const courseUpdateSchema = z.object({
   code: shortString.optional(),
   description: textField.nullish(),
   durationWeeks: z.coerce.number().int().positive('durationWeeks must be at least 1').optional(),
-  fee: nonNegativeAmount.optional(),
+  fee: courseUpdateFeeSchema,
 })
 
 // 10. Employees
@@ -352,7 +400,7 @@ export const placementCreateSchema = z.object({
   studentId: shortString.min(1, 'studentId required'),
   companyName: nameSchema,
   role: shortString.min(1, 'role required'),
-  salary: nonNegativeAmount.nullish(),
+  salary: placementSalarySchema.transform((salary) => salary ?? null),
   placedAt: z.string().nullish(),
   status: placementStatusEnum.optional(),
 })
@@ -360,7 +408,7 @@ export const placementCreateSchema = z.object({
 export const placementUpdateSchema = z.object({
   companyName: shortString.optional(),
   role: shortString.optional(),
-  salary: nonNegativeAmount.nullish(),
+  salary: placementSalarySchema,
   placedAt: z.string().nullish(),
   status: placementStatusEnum.optional(),
 })

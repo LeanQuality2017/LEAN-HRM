@@ -5,12 +5,40 @@ import { isInstituteEnabled } from '@/lib/feature-gates'
 import { hashPassword } from '@/lib/password'
 import { ROLES, STUDENT_STATUS } from '@/lib/constants'
 import { validateBody, studentCreateSchema, studentUpdateSchema } from '@/lib/validation'
+import { serializeMoney } from '@/lib/payroll/money'
 import {
   getInstituteScope,
   buildInstituteCompanyFilter,
   assertRecordInInstituteScope,
   resolveCreateCompanyId,
 } from '@/lib/institute/scope'
+
+type StudentWithMoney = Prisma.StudentGetPayload<{
+  include: {
+    enrollments: { include: { batch: { include: { course: true } } } }
+    payments: true
+  }
+}>
+
+function serializeStudentWithMoney(student: StudentWithMoney) {
+  return {
+    ...student,
+    payments: student.payments.map((payment) => ({
+      ...payment,
+      amount: serializeMoney(payment.amount),
+    })),
+    enrollments: student.enrollments.map((enrollment) => ({
+      ...enrollment,
+      batch: {
+        ...enrollment.batch,
+        course: {
+          ...enrollment.batch.course,
+          fee: serializeMoney(enrollment.batch.course.fee),
+        },
+      },
+    })),
+  }
+}
 
 // GET /api/students - list institute students or fetch single student (?id=); STUDENT sees own record only
 export async function GET(req: Request) {
@@ -34,7 +62,7 @@ export async function GET(req: Request) {
         if (!student || student.userId !== auth.userId) {
           throw new ApiError(404, 'Student not found')
         }
-        return Response.json({ ok: true, data: student })
+        return Response.json({ ok: true, data: serializeStudentWithMoney(student) })
       }
       const data = await db.student.findMany({
         where: { userId: auth.userId },
@@ -44,7 +72,7 @@ export async function GET(req: Request) {
           payments: true,
         },
       })
-      return Response.json({ ok: true, data })
+      return Response.json({ ok: true, data: data.map(serializeStudentWithMoney) })
     }
 
     const scopeIds = await getInstituteScope(auth)
@@ -58,7 +86,7 @@ export async function GET(req: Request) {
         },
       })
       assertRecordInInstituteScope(student, scopeIds, 'Student')
-      return Response.json({ ok: true, data: student })
+      return Response.json({ ok: true, data: serializeStudentWithMoney(student) })
     }
 
     const where: Prisma.StudentWhereInput = buildInstituteCompanyFilter(scopeIds)
@@ -70,7 +98,7 @@ export async function GET(req: Request) {
         payments: true,
       },
     })
-    return Response.json({ ok: true, data })
+    return Response.json({ ok: true, data: data.map(serializeStudentWithMoney) })
   })
 }
 
