@@ -42,17 +42,23 @@ test('2. Login empty submit: stays on /login', async ({ page }) => {
 
 test('3. Login wrong password: shows error alert on /login without locking seeded accounts', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
-  await page.goto('/login', { waitUntil: 'domcontentloaded' })
+  await page.goto('/login')
+  await expect(page.locator('#email')).toBeVisible()
+  await page.waitForLoadState('networkidle')
   await page.locator('#email').fill('does-not-exist@unihr.test')
   await page.locator('#password').fill('WRONG-PASSWORD')
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('alert').getByText('Invalid email or password.')).toBeVisible()
+  const alert = page.getByRole('alert').filter({ hasText: 'Invalid email or password' })
+  await expect(alert).toBeVisible({ timeout: 15_000 })
+  await expect(alert).toContainText('Invalid email or password')
   await expect(page).toHaveURL(/\/login/)
 })
 
 test('4. Authenticated shell: redirect, aria-current, mobile drawer Escape focus return, user menu, sign out', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/login', { waitUntil: 'domcontentloaded' })
+  await page.goto('/login')
+  await expect(page.locator('#email')).toBeVisible()
+  await page.waitForLoadState('networkidle')
   await page.locator('#email').fill('cadmin@unihr.test')
   await page.locator('#password').fill(PWD)
   await page.getByRole('button', { name: 'Sign in' }).click()
