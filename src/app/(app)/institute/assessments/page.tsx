@@ -2,7 +2,6 @@ import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
 import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { NewAssessmentButton, EnterResultsButton } from './actions'
 import { fmtDate } from '@/lib/constants'
 import { ClipboardCheck } from 'lucide-react'
@@ -61,20 +60,22 @@ export default async function AssessmentsPage() {
                 <div className="flex items-start justify-between gap-2 flex-wrap">
                   <div>
                     <div className="font-semibold text-sm">{a.title}</div>
-                    <p className="text-xs text-muted-foreground mt-0.5">{a.batch.course.code} · {a.batch.name} · {fmtDate(a.date)}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
+                      <span className="font-mono">{a.batch.course.code}</span> · {a.batch.name} · {fmtDate(a.date)}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="text-[10px]">{a.results.length} graded</Badge>
-                    {avg !== null && <Badge className="bg-teal-100 text-teal-800 border-0 text-[10px]">avg {avg}/{a.maxScore}</Badge>}
+                  <div className="flex items-center gap-3 text-xs tabular-nums">
+                    <span className="text-muted-foreground">{a.results.length} graded</span>
+                    {avg !== null && <span className="font-medium text-emerald-700">avg {avg}/{a.maxScore}</span>}
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {a.results.slice(0, 8).map((r) => (
-                    <span key={r.id} className="text-[11px] rounded-full border px-2 py-0.5">
+                    <span key={r.id} className="text-[11px] rounded-md border border-border bg-muted/40 px-2 py-0.5 tabular-nums">
                       {r.student.name.split(' ')[0]}: <b>{r.score}</b>
                     </span>
                   ))}
-                  {a.results.length > 8 && <span className="text-[11px] text-muted-foreground self-center">+{a.results.length - 8} more</span>}
+                  {a.results.length > 8 && <span className="text-[11px] text-muted-foreground self-center tabular-nums">+{a.results.length - 8} more</span>}
                 </div>
                 <div className="mt-3">
                   <EnterResultsButton assessment={{ id: a.id, title: a.title, maxScore: a.maxScore }} students={studentsByBatch.get(a.batchId) ?? []} />

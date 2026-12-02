@@ -4,7 +4,6 @@ import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
 import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { NewCourseButton, NewBatchButton, BatchStatusSelect } from './actions'
 import { fmtDate, fmtMoney } from '@/lib/constants'
 import { BookOpen } from 'lucide-react'
@@ -33,7 +32,7 @@ export default async function CoursesPage() {
           <h1 className="text-xl font-bold">Courses & Batches</h1>
           <p className="text-sm text-muted-foreground">{courses.length} courses · {batches.length} batches</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <NewBatchButton courses={courses.map((c) => ({ id: c.id, name: `${c.code} · ${c.name}` }))} />
           <NewCourseButton />
         </div>
@@ -44,7 +43,9 @@ export default async function CoursesPage() {
           <Card key={c.id}>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm">{c.name}</CardTitle>
-              <p className="text-xs text-muted-foreground">{c.code} · {c.durationWeeks} weeks · <span className="font-semibold text-foreground">{fmtMoney(serializeMoney(c.fee))}</span></p>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                <span className="font-mono">{c.code}</span> · {c.durationWeeks} weeks · <span className="font-semibold text-foreground">{fmtMoney(serializeMoney(c.fee))}</span>
+              </p>
             </CardHeader>
             <CardContent>
               <p className="text-xs text-muted-foreground line-clamp-2">{c.description ?? '—'}</p>
@@ -58,22 +59,22 @@ export default async function CoursesPage() {
         <CardContent className="p-0">
           <div className="overflow-x-auto max-h-[50vh] overflow-y-auto">
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
+              <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
                 <tr>
-                  <th className="p-3 font-medium">Batch</th>
-                  <th className="p-3 font-medium">Course</th>
-                  <th className="p-3 font-medium">Dates</th>
-                  <th className="p-3 font-medium">Enrolled / Capacity</th>
-                  <th className="p-3 font-medium">Status</th>
+                  <th scope="col" className="p-3 font-medium">Batch</th>
+                  <th scope="col" className="p-3 font-medium">Course</th>
+                  <th scope="col" className="p-3 font-medium text-right">Dates</th>
+                  <th scope="col" className="p-3 font-medium text-right">Enrolled / Capacity</th>
+                  <th scope="col" className="p-3 font-medium">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {batches.map((b) => (
-                  <tr key={b.id} className="border-t hover:bg-muted/40">
+                  <tr key={b.id} className="border-t border-border hover:bg-muted/40">
                     <td className="p-3 font-medium">{b.name}</td>
-                    <td className="p-3"><Badge variant="outline" className="text-[10px]">{b.course.code}</Badge> {b.course.name}</td>
-                    <td className="p-3 whitespace-nowrap text-xs">{fmtDate(b.startDate)} → {b.endDate ? fmtDate(b.endDate) : '—'}</td>
-                    <td className="p-3">{b._count.enrollments} / {b.capacity}</td>
+                    <td className="p-3"><span className="font-mono text-xs text-muted-foreground mr-1.5">{b.course.code}</span>{b.course.name}</td>
+                    <td className="p-3 text-right whitespace-nowrap text-xs tabular-nums">{fmtDate(b.startDate)} → {b.endDate ? fmtDate(b.endDate) : '—'}</td>
+                    <td className="p-3 text-right tabular-nums">{b._count.enrollments} / {b.capacity}</td>
                     <td className="p-3"><BatchStatusSelect id={b.id} status={b.status} /></td>
                   </tr>
                 ))}
@@ -85,6 +86,9 @@ export default async function CoursesPage() {
           </div>
         </CardContent>
       </Card>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {batches.length > 0 ? `Showing 1 to ${batches.length} of ${batches.length} records` : 'Showing 0 of 0 records'}
+      </p>
     </div>
   )
 }

@@ -2,23 +2,25 @@ import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
 import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { AddStudentButton, EditStudentButton } from './actions'
-import { fmtMoney, HR_ROLES } from '@/lib/constants'
+import { fmtMoney, HR_ROLES, STUDENT_STATUS } from '@/lib/constants'
 import { Download, GraduationCap, Search } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
 import { serializeMoney } from '@/lib/payroll/money'
 
-function statusBadge(s: string) {
+function statusText(s: string) {
   const map: Record<string, string> = {
-    ENQUIRY: 'bg-amber-100 text-amber-800', ENROLLED: 'bg-teal-100 text-teal-800',
-    IN_TRAINING: 'bg-violet-100 text-violet-800', TRAINED: 'bg-sky-100 text-sky-800',
-    PLACED: 'bg-emerald-100 text-emerald-800', DROPPED: 'bg-gray-100 text-gray-600',
+    [STUDENT_STATUS.ENQUIRY]: 'text-amber-700 font-medium',
+    [STUDENT_STATUS.ENROLLED]: 'text-foreground font-medium',
+    [STUDENT_STATUS.IN_TRAINING]: 'text-foreground font-medium',
+    [STUDENT_STATUS.TRAINED]: 'text-foreground font-medium',
+    [STUDENT_STATUS.PLACED]: 'text-emerald-700 font-medium',
+    [STUDENT_STATUS.DROPPED]: 'text-muted-foreground',
   }
-  return <Badge className={`${map[s] ?? 'bg-gray-100'} text-[10px] border-0`}>{s.replaceAll('_', ' ')}</Badge>
+  return <span className={`text-xs ${map[s] ?? 'text-muted-foreground'}`}>{s.replaceAll('_', ' ')}</span>
 }
 
 export default async function StudentsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
@@ -69,13 +71,13 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
           <h1 className="text-xl font-bold">Students</h1>
           <p className="text-sm text-muted-foreground">{students.length} students · Training & Placement Institute</p>
         </div>
-        <div className="flex gap-2 items-center flex-wrap">
-          <form className="relative">
-            <Search className="h-4 w-4 absolute left-2.5 top-2.5 text-muted-foreground" />
-            <Input name="q" defaultValue={sp.q ?? ''} placeholder="Search name / code / email" className="pl-8 w-56" />
+        <div className="flex gap-2 items-center flex-wrap w-full sm:w-auto">
+          <form className="relative flex-1 sm:flex-initial">
+            <Search className="h-4 w-4 absolute left-2.5 top-3.5 text-muted-foreground" />
+            <Input name="q" defaultValue={sp.q ?? ''} placeholder="Search name / code / email" aria-label="Search students" className="pl-8 w-full sm:w-56 min-h-11" />
           </form>
           {canExport && (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className="min-h-11">
               <a href="/api/export/students" download>
                 <Download className="h-4 w-4 mr-1" /> Export CSV
               </a>
@@ -89,16 +91,16 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
         <CardContent className="p-0">
           <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
+              <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
                 <tr>
-                  <th className="p-3 font-medium">Student</th>
-                  <th className="p-3 font-medium">Batch / Course</th>
-                  <th className="p-3 font-medium">Qualification</th>
-                  <th className="p-3 font-medium text-right">Fees Paid</th>
-                  <th className="p-3 font-medium">Status</th>
-                  <th className="p-3 font-medium">Placement</th>
-                  <th className="p-3 font-medium">Portal</th>
-                  <th className="p-3 font-medium"></th>
+                  <th scope="col" className="p-3 font-medium">Student</th>
+                  <th scope="col" className="p-3 font-medium">Batch / Course</th>
+                  <th scope="col" className="p-3 font-medium">Qualification</th>
+                  <th scope="col" className="p-3 font-medium text-right">Fees Paid</th>
+                  <th scope="col" className="p-3 font-medium">Status</th>
+                  <th scope="col" className="p-3 font-medium">Placement</th>
+                  <th scope="col" className="p-3 font-medium">Portal</th>
+                  <th scope="col" className="p-3 font-medium text-right"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -107,18 +109,18 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                   const enr = s.enrollments[0]
                   const plc = s.placements[0]
                   return (
-                    <tr key={s.id} className="border-t hover:bg-muted/40">
+                    <tr key={s.id} className="border-t border-border hover:bg-muted/40">
                       <td className="p-3">
                         <div className="font-medium">{s.name}</div>
-                        <div className="text-xs text-muted-foreground">{s.code} {s.phone ? `· ${s.phone}` : ''}</div>
+                        <div className="text-xs text-muted-foreground"><span className="font-mono">{s.code}</span> {s.phone ? `· ${s.phone}` : ''}</div>
                       </td>
                       <td className="p-3 text-xs">{enr ? <><span className="font-medium">{enr.batch.name}</span><br /><span className="text-muted-foreground">{enr.batch.course.name}</span></> : <span className="text-muted-foreground">Not enrolled</span>}</td>
                       <td className="p-3 text-xs">{s.qualification ?? '—'}</td>
                       <td className="p-3 text-right font-medium tabular-nums">{fmtMoney(totalPaid)}</td>
-                      <td className="p-3">{statusBadge(s.status)}</td>
+                      <td className="p-3">{statusText(s.status)}</td>
                       <td className="p-3 text-xs">{plc ? `${plc.companyName} (${plc.role})` : '—'}</td>
                       <td className="p-3 text-xs">{s.user ? <span className="text-emerald-700">{s.user.email}</span> : <span className="text-muted-foreground">—</span>}</td>
-                      <td className="p-3"><EditStudentButton student={{ id: s.id, name: s.name, status: s.status, phone: s.phone ?? '', qualification: s.qualification ?? '', batchId: enr?.batchId ?? null }} batches={batchOptions} /></td>
+                      <td className="p-3 text-right"><EditStudentButton student={{ id: s.id, name: s.name, status: s.status, phone: s.phone ?? '', qualification: s.qualification ?? '', batchId: enr?.batchId ?? null }} batches={batchOptions} /></td>
                     </tr>
                   )
                 })}
@@ -130,6 +132,9 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
           </div>
         </CardContent>
       </Card>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {students.length > 0 ? `Showing 1 to ${students.length} of ${students.length} records` : 'Showing 0 of 0 records'}
+      </p>
     </div>
   )
 }
