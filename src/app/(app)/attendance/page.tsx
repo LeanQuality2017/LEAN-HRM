@@ -4,25 +4,38 @@ import Link from 'next/link'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { AttendanceWidget } from '@/components/attendance-widget'
 import { AttendanceEditButton } from './edit-button'
 import { LatePunchActions } from './late-punch-actions'
+import { RegularisationPanel } from './regularisation-panel'
 import { fmtDate, fmtTime, HR_ROLES } from '@/lib/constants'
 import { CalendarCheck, Download, Search } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
 
-function statusBadge(s: string) {
-  const map: Record<string, string> = {
-    PRESENT: 'bg-emerald-100 text-emerald-800', LATE: 'bg-amber-100 text-amber-800',
-    HALF_DAY: 'bg-orange-100 text-orange-800', ABSENT: 'bg-red-100 text-red-800',
-    LEAVE: 'bg-sky-100 text-sky-800', WFH: 'bg-violet-100 text-violet-800', HOLIDAY: 'bg-gray-100 text-gray-700',
-    LOP: 'bg-rose-100 text-rose-800',
-  }
-  return <Badge className={`${map[s] ?? 'bg-gray-100'} text-[10px] border-0`}>{s.replaceAll('_', ' ')}</Badge>
+function statusText(s: string) {
+  const cls =
+    s === 'PRESENT'
+      ? 'text-emerald-700'
+      : s === 'LATE' || s === 'HALF_DAY'
+        ? 'text-amber-700'
+        : s === 'ABSENT' || s === 'LOP'
+          ? 'text-destructive'
+          : 'text-muted-foreground'
+  return <span className={`font-medium text-xs ${cls}`}>{s.replaceAll('_', ' ')}</span>
+}
+
+function latePunchStatusText(s: string) {
+  const cls =
+    s === 'APPLIED'
+      ? 'text-emerald-700'
+      : s === 'PENDING'
+        ? 'text-amber-700'
+        : 'text-destructive'
+  return <span className={`font-medium text-xs ${cls}`}>{s}</span>
 }
 
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<{ date?: string; companyId?: string; page?: string; tab?: string }> }) {
@@ -189,9 +202,9 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           >
             Late Punches Queue
             {pendingLatePunchesCount > 0 && (
-              <Badge variant="secondary" className="px-1.5 py-0 text-[11px] bg-amber-100 text-amber-800 border-0">
+              <span className="text-xs font-semibold tabular-nums text-amber-700">
                 {pendingLatePunchesCount}
-              </Badge>
+              </span>
             )}
           </Link>
         </div>
@@ -203,15 +216,24 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
 
       {isAdmin && !isLatePunchTab && (
         <form className="flex flex-wrap items-center gap-2">
-          <Input type="date" name="date" defaultValue={sp.date ?? ''} className="w-40" />
+          <Label htmlFor="attendance-filter-date" className="sr-only">Filter by date</Label>
+          <Input id="attendance-filter-date" type="date" name="date" defaultValue={sp.date ?? ''} className="w-40 min-h-11" />
           {(isSuperAdmin || isCompanyAdminOrHr) && companies.length > 0 && (
-            <select name="companyId" defaultValue={sp.companyId ?? ''} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
-              <option value="">{isSuperAdmin ? 'All companies' : 'All assigned companies'}</option>
-              {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            <>
+              <Label htmlFor="attendance-filter-company" className="sr-only">Filter by company</Label>
+              <select
+                id="attendance-filter-company"
+                name="companyId"
+                defaultValue={sp.companyId ?? ''}
+                className="h-11 rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="">{isSuperAdmin ? 'All companies' : 'All assigned companies'}</option>
+                {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </>
           )}
-          <Button type="submit" variant="outline" size="sm"><Search className="h-4 w-4 mr-1" /> Filter</Button>
-          <Button asChild variant="ghost" size="sm"><a href="/attendance">Reset</a></Button>
+          <Button type="submit" variant="outline" size="sm" className="min-h-11"><Search className="h-4 w-4 mr-1" /> Filter</Button>
+          <Button asChild variant="ghost" size="sm" className="min-h-11"><a href="/attendance">Reset</a></Button>
         </form>
       )}
 
@@ -234,29 +256,18 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
                 <tbody>
                   {latePunches.map((lp) => (
                     <tr key={lp.id} className="border-t hover:bg-muted/40">
-                      <td className="p-3 whitespace-nowrap">{fmtDate(lp.punchTime)} {fmtTime(lp.punchTime)}</td>
+                      <td className="p-3 whitespace-nowrap tabular-nums">{fmtDate(lp.punchTime)} {fmtTime(lp.punchTime)}</td>
                       <td className="p-3">
                         <div className="font-medium">{lp.employee.user.name}</div>
-                        <div className="text-xs text-muted-foreground">{lp.employee.employeeCode}</div>
+                        <div className="text-xs font-mono text-muted-foreground">{lp.employee.employeeCode}</div>
                       </td>
                       <td className="p-3">
-                        <Badge variant="outline" className="text-[10px]">{lp.company.code}</Badge>
+                        <span className="font-mono text-xs">{lp.company.code}</span>
                       </td>
-                      <td className="p-3 whitespace-nowrap">{lp.targetMonth}/{lp.targetYear}</td>
+                      <td className="p-3 whitespace-nowrap tabular-nums">{lp.targetMonth}/{lp.targetYear}</td>
                       <td className="p-3 text-xs text-muted-foreground">{lp.deviceId || 'BIOMETRIC'}</td>
                       <td className="p-3">
-                        <Badge
-                          variant="secondary"
-                          className={`text-[10px] border-0 ${
-                            lp.status === 'PENDING'
-                              ? 'bg-amber-100 text-amber-800'
-                              : lp.status === 'APPLIED'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-red-100 text-red-800'
-                          }`}
-                        >
-                          {lp.status}
-                        </Badge>
+                        {latePunchStatusText(lp.status)}
                       </td>
                       <td className="p-3 text-right">
                         <LatePunchActions id={lp.id} status={lp.status} />
@@ -303,12 +314,12 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
                 <tbody>
                   {records.map((r) => (
                     <tr key={r.id} className="border-t hover:bg-muted/40">
-                      <td className="p-3 whitespace-nowrap">{fmtDate(r.date)}</td>
-                      {isAdmin && <td className="p-3"><div className="font-medium">{r.employee.user.name}</div><div className="text-xs text-muted-foreground">{r.employee.employeeCode}</div></td>}
-                      {isAdmin && <td className="p-3"><Badge variant="outline" className="text-[10px]">{r.company.code}</Badge></td>}
-                      <td className="p-3 whitespace-nowrap">{fmtTime(r.checkIn)}</td>
-                      <td className="p-3 whitespace-nowrap">{fmtTime(r.checkOut)}</td>
-                      <td className="p-3">{statusBadge(r.isLop ? 'LOP' : r.status)}</td>
+                      <td className="p-3 whitespace-nowrap tabular-nums">{fmtDate(r.date)}</td>
+                      {isAdmin && <td className="p-3"><div className="font-medium">{r.employee.user.name}</div><div className="text-xs font-mono text-muted-foreground">{r.employee.employeeCode}</div></td>}
+                      {isAdmin && <td className="p-3"><span className="font-mono text-xs">{r.company.code}</span></td>}
+                      <td className="p-3 whitespace-nowrap tabular-nums">{fmtTime(r.checkIn)}</td>
+                      <td className="p-3 whitespace-nowrap tabular-nums">{fmtTime(r.checkOut)}</td>
+                      <td className="p-3">{statusText(r.isLop ? 'LOP' : r.status)}</td>
                       <td className="p-3 text-xs text-muted-foreground">{r.source}</td>
                       {['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role) && (
                         <td className="p-3"><AttendanceEditButton id={r.id} status={r.status} note={r.note} /></td>
@@ -331,6 +342,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           </CardContent>
         </Card>
       )}
+
+      {!isLatePunchTab && <RegularisationPanel role={role} employeeId={employeeId} />}
     </div>
   )
 }
