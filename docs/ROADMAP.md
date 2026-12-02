@@ -12,8 +12,8 @@ The backend engines for authentication, biometric sync, payroll v2, and attendan
 
 | Work Order ID | Scope & Objective | Status | Focus Area | Route / Files |
 | --- | --- | :---: | --- | --- |
-| **WO-UI-SHIFTS** | HR Front-End visual screen for Shift & Holiday management | ⏳ **IN PROGRESS** | Shifts & Holidays | `src/app/(app)/shifts/`, `src/app/(app)/holidays/` |
-| **WO-UI-REG** | Employee Portal request modal + Manager approval card | ⏳ **IN PROGRESS** | Attendance Regularisation | `src/app/(app)/attendance/` |
+| **WO-UI-SHIFTS** | HR Front-End visual screen for Shift & Holiday management | ✅ **DONE** (2026-12-02) | Shifts & Holidays | `src/app/(app)/settings/shifts/`, `src/app/(app)/settings/holidays/`, `src/app/(app)/settings/week-off/` |
+| **WO-UI-REG** | Employee Portal request modal + Manager approval card | ✅ **DONE** (2026-12-02) | Attendance Regularisation | `src/app/(app)/attendance/` |
 | **WO-FEE-LEDGER** | Fee receipting, cheque clearing/voiding, and document sequences | ✅ **IMPLEMENTED (pending owner review)** | Institute Fees | `src/app/api/fees/`, `src/lib/institute/fee-ledger.ts`, `docs/reports/BATCH-3B1-VERIFICATION.md` |
 
 ---
@@ -61,6 +61,7 @@ The backend engines for authentication, biometric sync, payroll v2, and attendan
 
 | Date | Changed By | Change Description & Rationale | Affected Files / Roadmap Impact |
 | --- | --- | --- | --- |
+| **2026-12-02** | Agent | Completed P7 Operations Ledger UI polish across Phases 1–9 (`2f15b9c`..`0d94a87`) on `feat/p7-ui-ux`, marking `WO-UI-REG` (`eb4f1a2`) and `WO-UI-SHIFTS` (`9b3ba26`) DONE. Verified with `33/33` Playwright E2E and `npm run preflight` (`ALL GATES PASSED`). | `docs/ui/DESIGN.md`, `src/app/(app)/`, `e2e/phase1..phase9` |
 | **2026-11-30** | Agent | Batch 3B-1 Fee Ledger Integrity implemented on `fix/p1-audit-remediation`. Receipt sequences, refund/void/cheque, Decimal money, DELETE 405. Pending owner review. No merge/push. Batch 3B-2 not started. | `src/lib/institute/fee-ledger.ts`, `src/app/api/fees/`, `docs/reports/BATCH-3B1-VERIFICATION.md` |
 | **2026-11-21** | Owner | Applied Owner Directive **WO-ATT-REG Amendment (M1 Fix)**: Full escalation chain & self-approval gates (Manager self-approval -> 403; HR approving own request -> 403 unless Super Admin; Manager request approved by HR of company). | `src/app/api/attendance/regularisation/[id]/route.ts`, `tests/app/api/attendance-regularisation.test.ts` |
 | **2026-11-21** | Owner | Applied **OD-A1 Window Amendment (Ruling 10B)**: Enforced fixed 30-day window for regularisation across all companies; updated schema default and route gate. | `prisma/schema.prisma`, `src/app/api/attendance/regularisation/route.ts` |
