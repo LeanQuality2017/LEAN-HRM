@@ -75,7 +75,9 @@ export function GeneratePayrollButton() {
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white"><Wallet className="h-4 w-4 mr-1.5" /> Generate Payroll</Button>
+        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+          <Wallet className="h-4 w-4 mr-1.5" /> Generate Payroll
+        </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader><DialogTitle>Generate Payroll Batch</DialogTitle></DialogHeader>
@@ -89,6 +91,7 @@ export function GeneratePayrollButton() {
               <select
                 id="gen-payroll-month"
                 name="month"
+                autoFocus
                 value={month}
                 onChange={(e) => {
                   setMonth(Number(e.target.value))
@@ -96,7 +99,7 @@ export function GeneratePayrollButton() {
                 }}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? 'generate-payroll-error' : undefined}
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                className="min-h-11 w-full rounded-md border border-input bg-background px-2 text-sm"
               >
                 {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
@@ -114,6 +117,7 @@ export function GeneratePayrollButton() {
                 }}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? 'generate-payroll-error' : undefined}
+                className="min-h-11"
               />
             </div>
           </div>
@@ -122,33 +126,38 @@ export function GeneratePayrollButton() {
               {error}
             </p>
           )}
-          <Button type="submit" disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800 text-white">
-            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Generate
-          </Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={loading} className="min-h-11">
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Generate
+            </Button>
+          </div>
         </form>
 
         {skippedList.length > 0 && (
-          <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-md text-amber-900 text-xs space-y-2">
-            <div className="font-semibold flex items-center gap-1.5 text-amber-800">
+          <div className="mt-3 p-3 bg-card border border-border rounded-md text-xs space-y-2">
+            <div className="font-semibold flex items-center gap-1.5 text-amber-700">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               {skippedList.length} employee(s) skipped due to calculation errors:
             </div>
-            <ul className="divide-y divide-amber-200/60 max-h-40 overflow-y-auto">
+            <ul className="divide-y divide-border max-h-40 overflow-y-auto">
               {skippedList.map((s) => (
                 <li key={s.employeeId} className="py-1.5 flex items-center justify-between gap-2">
                   <div className="truncate">
-                    <span className="font-medium">{s.employeeCode}</span> ({s.employeeName}): {s.reason}
+                    <span className="font-medium font-mono">{s.employeeCode}</span> ({s.employeeName}): {s.reason}
                   </div>
                   <Link
                     href={`/employees/${s.employeeId}`}
-                    className="text-teal-700 underline font-medium hover:text-teal-800 shrink-0"
+                    className="text-teal-700 underline font-medium hover:text-teal-800 shrink-0 min-h-11 inline-flex items-center"
                   >
                     Fix Profile
                   </Link>
                 </li>
               ))}
             </ul>
-            <p className="text-[11px] text-amber-700">Fix their statutory profile, then re-run payroll generation.</p>
+            <p className="text-[11px] text-muted-foreground">Fix their statutory profile, then re-run payroll generation.</p>
           </div>
         )}
       </DialogContent>
@@ -179,16 +188,19 @@ export function PayrollRowActions({
   const [confirmPaid, setConfirmPaid] = useState(false)
   const [paidPassword, setPaidPassword] = useState('')
   const [paidError, setPaidError] = useState<string | null>(null)
+  const [rowError, setRowError] = useState<string | null>(null)
   const [form, setForm] = useState({ basic: String(basic), allowances: String(allowances), deductions: String(deductions) })
 
   function resetDialogState() {
     setConfirmPaid(false)
     setPaidPassword('')
     setPaidError(null)
+    setRowError(null)
   }
 
   async function save(nextStatus?: string, password?: string) {
     setLoading(true)
+    setRowError(null)
     if (nextStatus === 'PAID') setPaidError(null)
     const res = await fetch(`/api/payroll?id=${id}`, {
       method: 'PATCH',
@@ -205,10 +217,13 @@ export function PayrollRowActions({
     setLoading(false)
     setPaidPassword('')
     if (!res.ok) {
+      const msg = json.error || 'Update failed'
       if (nextStatus === 'PAID') {
         setPaidError(json.error || 'Finalization failed')
+      } else {
+        setRowError(msg)
       }
-      return toast({ title: 'Error', description: json.error, variant: 'destructive' })
+      return toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
     toast({ title: nextStatus === 'PAID' ? 'Marked as paid' : 'Payslip updated' })
     resetDialogState()
@@ -225,13 +240,14 @@ export function PayrollRowActions({
         setOpen(nextOpen)
         if (nextOpen) {
           setForm({ basic: String(basic), allowances: String(allowances), deductions: String(deductions) })
+          setRowError(null)
         } else {
           resetDialogState()
         }
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className="h-7">Edit / Pay</Button>
+        <Button type="button" size="sm" variant="outline" className="min-h-11">Edit / Pay</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-xs">
         <DialogHeader><DialogTitle>{confirmPaid ? 'Confirm with password' : 'Update Payslip'}</DialogTitle></DialogHeader>
@@ -260,6 +276,7 @@ export function PayrollRowActions({
                 }}
                 aria-invalid={Boolean(paidError)}
                 aria-describedby={paidError ? `row-paid-err-${id}` : undefined}
+                className="min-h-11"
               />
             </div>
             {paidError && (
@@ -268,10 +285,10 @@ export function PayrollRowActions({
               </p>
             )}
             <div className="flex gap-2">
-              <Button type="button" variant="outline" className="flex-1" disabled={loading} onClick={resetDialogState}>
+              <Button type="button" variant="outline" className="flex-1 min-h-11" disabled={loading} onClick={resetDialogState}>
                 Back
               </Button>
-              <Button type="submit" disabled={loading || !paidPassword} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white">
+              <Button type="submit" disabled={loading || !paidPassword} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white min-h-11">
                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
                 Confirm Paid
               </Button>
@@ -282,16 +299,38 @@ export function PayrollRowActions({
             {(['basic', 'allowances', 'deductions'] as const).map((f) => (
               <div key={f} className="space-y-1.5">
                 <Label htmlFor={`row-${f}-${id}`} className="capitalize">{f}</Label>
-                <Input id={`row-${f}-${id}`} type="number" value={form[f]} onChange={(e) => setForm({ ...form, [f]: e.target.value })} />
+                <Input
+                  id={`row-${f}-${id}`}
+                  name={f}
+                  type="number"
+                  autoFocus={f === 'basic'}
+                  value={form[f]}
+                  onChange={(e) => setForm({ ...form, [f]: e.target.value })}
+                  className="min-h-11"
+                />
               </div>
             ))}
-            <div className="flex gap-2">
-              <Button type="button" onClick={() => save()} disabled={loading} variant="outline" className="flex-1">Save</Button>
+            {rowError && (
+              <p role="alert" aria-live="polite" className="text-xs font-medium text-destructive">
+                {rowError}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={loading} className="min-h-11">
+                Cancel
+              </Button>
+              <Button type="button" onClick={() => save()} disabled={loading} variant="outline" className="flex-1 min-h-11">
+                {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />} Save
+              </Button>
               {status === 'DRAFT' && (
-                <Button type="button" onClick={() => save('LOCKED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white">Lock</Button>
+                <Button type="button" onClick={() => save('LOCKED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+                  {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />} Lock
+                </Button>
               )}
               {status === 'LOCKED' && (
-                <Button type="button" onClick={() => save('PROCESSED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white">Process</Button>
+                <Button type="button" onClick={() => save('PROCESSED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+                  {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />} Process
+                </Button>
               )}
               {status === 'PROCESSED' && canFinalize && (
                 <Button
@@ -302,7 +341,7 @@ export function PayrollRowActions({
                     setConfirmPaid(true)
                   }}
                   disabled={loading}
-                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white min-h-11"
                 >
                   Mark Paid
                 </Button>
