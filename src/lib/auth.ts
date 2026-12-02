@@ -2,7 +2,7 @@ import type { NextAuthOptions } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import { db } from '@/lib/db'
 import { verifyPassword } from '@/lib/password'
-import { ROLE_LABELS } from '@/lib/constants'
+import { ROLE_LABELS, ROLES } from '@/lib/constants'
 import {
   buildRateLimitKey,
   isLoginRateLimited,
@@ -62,6 +62,10 @@ export const authOptions: NextAuthOptions = {
         const ok = verifyPassword(credentials.password, user.passwordHash)
         if (!ok) {
           recordFailedLogin(rateLimitKey)
+          return null
+        }
+
+        if (user.role === ROLES.STUDENT) {
           return null
         }
 

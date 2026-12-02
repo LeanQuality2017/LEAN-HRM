@@ -5,10 +5,7 @@ import { getAuth, getAdministeredCompanyIds, getEmployedCompanyIds } from '@/lib
 import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
 import { AttendanceWidget } from '@/components/attendance-widget'
 import { NotificationsCard } from '@/components/notifications-card'
-import { Card, CardContent } from '@/components/ui/card'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
-import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
-import { serializeMoney } from '@/lib/payroll/money'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
 import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips'
 
@@ -93,10 +90,6 @@ export default async function DashboardPage() {
     } else {
       announcementWhere = { companyId: null }
     }
-  } else if (role === 'STUDENT') {
-    const instCompanies = await db.company.findMany({ where: { type: 'INSTITUTE' }, select: { id: true } })
-    const instCids = instCompanies.map((c) => c.id)
-    announcementWhere = { OR: [{ companyId: null }, { companyId: { in: instCids } }] }
   } else {
     // MANAGER, EMPLOYEE
     const employedCids = await getEmployedCompanyIds(auth)
@@ -116,120 +109,6 @@ export default async function DashboardPage() {
       include: { company: { select: { code: true } } },
     }),
   ])
-
-  // ============ STUDENT DASHBOARD ============
-  if (role === 'STUDENT') {
-    const student = await db.student.findUnique({
-      where: { userId },
-      include: {
-        enrollments: { include: { batch: { include: { course: true } } } },
-        payments: { orderBy: { paidAt: 'desc' } },
-        results: { include: { assessment: { include: { batch: { include: { course: true } } } } }, orderBy: { assessment: { date: 'desc' } } },
-        placements: true,
-      },
-    })
-    const totalPaid = student ? serializeMoney(netConfirmedFromRows(student.payments)) : serializeMoney(0)
-    const courseFeeRaw = student?.enrollments[0]?.batch.course.fee
-    const courseFee = courseFeeRaw ? serializeMoney(courseFeeRaw) : '0.00'
-    const payments = student?.payments ?? []
-    const results = student?.results ?? []
-
-    return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Good day, {firstName}</h1>
-          <p className="text-sm text-muted-foreground tabular-nums">
-            {ROLE_LABELS[role]} · Institute portal · {todayLabel}
-          </p>
-        </div>
-
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-foreground">My course</h2>
-          <div className="rounded-lg border border-border bg-card divide-y divide-border">
-            <RegisterRow label="My Status" value={student?.status ?? 'None'} />
-            <RegisterRow label="Enrolled Batches" value={student?.enrollments.length ?? 0} />
-            <RegisterRow
-              label="Fees Paid"
-              value={fmtMoney(totalPaid)}
-              sub={courseFee !== '0.00' ? `of ${fmtMoney(courseFee)}` : undefined}
-            />
-            <RegisterRow label="Placements" value={student?.placements.length ?? 0} />
-          </div>
-        </section>
-
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-foreground">My Payments</h2>
-          <Card>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 border-b border-border">
-                    <tr>
-                      <th scope="col" className="text-left font-medium text-muted-foreground px-3 py-2">Invoice</th>
-                      <th scope="col" className="text-left font-medium text-muted-foreground px-3 py-2">Method</th>
-                      <th scope="col" className="text-left font-medium text-muted-foreground px-3 py-2">Date</th>
-                      <th scope="col" className="text-right font-medium text-muted-foreground px-3 py-2">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {payments.map((p) => (
-                      <tr key={p.id}>
-                        <td className="px-3 py-2 font-mono text-xs">{p.invoiceNo}</td>
-                        <td className="px-3 py-2">{p.method}</td>
-                        <td className="px-3 py-2 tabular-nums text-muted-foreground">{fmtDate(p.paidAt)}</td>
-                        <td className="px-3 py-2 text-right font-semibold tabular-nums">
-                          {fmtMoney(serializeMoney(p.amount))}
-                        </td>
-                      </tr>
-                    ))}
-                    {payments.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="px-3 py-6 text-center text-sm text-muted-foreground">
-                          No payments recorded.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground tabular-nums">
-                Showing {payments.length === 0 ? 0 : 1} to {payments.length} of {payments.length} records
-              </div>
-            </CardContent>
-          </Card>
-        </section>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold text-foreground">My Assessments</h2>
-            <div className="rounded-lg border border-border bg-card divide-y divide-border max-h-72 overflow-y-auto">
-              {results.map((r) => (
-                <div key={r.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
-                  <div className="min-w-0">
-                    <div className="font-medium">{r.assessment.title}</div>
-                    <div className="text-xs text-muted-foreground tabular-nums">
-                      {r.assessment.batch.course.name} · {fmtDate(r.assessment.date)}
-                    </div>
-                  </div>
-                  <div className="font-semibold tabular-nums shrink-0">
-                    {r.score}/{r.assessment.maxScore}
-                  </div>
-                </div>
-              ))}
-              {results.length === 0 && (
-                <p className="text-sm text-muted-foreground text-center py-6">No assessments yet.</p>
-              )}
-            </div>
-          </section>
-
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold text-foreground">Notifications</h2>
-            <NotificationsCard items={notifs} />
-          </section>
-        </div>
-      </div>
-    )
-  }
 
   // ============ SHARED / ADMIN / MANAGER DATA ============
   const today = startOfToday()
