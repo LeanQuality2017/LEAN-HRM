@@ -48,14 +48,18 @@ function log(line) {
   appendFileSync(LOG, line + '\n')
 }
 
-function run(label, command, args) {
+function run(label, command, args, extraEnv = {}) {
   log(`\n=== ${label} ===`)
   log(`$ ${command} ${args.join(' ')}`)
   const started = Date.now()
   const res = spawnSync(command, args, {
     stdio: 'inherit',
     shell: platform() === 'win32',
-    env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS || '--max-old-space-size=4096' },
+    env: {
+      ...process.env,
+      NODE_OPTIONS: process.env.NODE_OPTIONS || '--max-old-space-size=4096',
+      ...extraEnv,
+    },
   })
   const ms = Date.now() - started
   const ok = res.status === 0
@@ -106,7 +110,11 @@ results.push(run('lint', 'npx', ['eslint', '.']))
 results.push(run('unit tests', 'npx', ['vitest', 'run', '--exclude', 'tests/integration/**', '--maxWorkers=4']))
 
 if (HAS_TEST_DB) {
-  results.push(run('integration tests', 'npx', ['vitest', 'run', 'tests/integration']))
+  results.push(
+    run('integration tests', 'npx', ['vitest', 'run', 'tests/integration'], {
+      DATABASE_URL: process.env.TEST_DATABASE_URL,
+    })
+  )
 } else {
   log('\n=== integration tests: SKIPPED (TEST_DATABASE_URL not set) ===')
 }

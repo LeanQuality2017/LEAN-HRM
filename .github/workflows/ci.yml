@@ -36,8 +36,9 @@ jobs:
       - name: Lint
         run: npx eslint .
 
-      - name: Run Tests
-        run: npx vitest run
+      - name: Run Unit Tests
+        # DB-backed suites run in playwright.yml, which provisions postgres:16.
+        run: npx vitest run --exclude 'tests/integration/**'
 
       - name: Build Next.js
         run: npx next build

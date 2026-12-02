@@ -6,11 +6,11 @@ UniHR is a multi-company HRMS for a group of three companies: two normal compani
 
 ## 2. The three companies and who administers them
 
-- `LQS` (LeanQuality Solutions India Pvt. Ltd.): normal company (`NORMAL`). Formerly `ALPHA`.
-- `LKE` (Lean K (KEI) Services (I) Pvt. Ltd.): normal company (`NORMAL`). Formerly `BETA`.
-- `YBW` (Ybroworlld Placement Institute): training and placement institute (`INSTITUTE`). Formerly `SKILL`.
+- `LQS` (LeanQuality Solutions India Pvt. Ltd.): normal company (`NORMAL`). Weekly off: Sunday only (`weeklyOffDays = [0]`).
+- `LKE` (Lean K (KEI) Services (I) Pvt. Ltd.): normal company (`NORMAL`). Weekly off: Sunday only (`weeklyOffDays = [0]`).
+- `YBW` (Ybroworlld Placement Institute): training and placement institute (`INSTITUTE`). Weekly off: Sunday only (`weeklyOffDays = [0]`).
 
-`SUPER_ADMIN` sees and administers all companies (`getScopedCompanyIds` returns `null`). `COMPANY_ADMIN` is scoped to all three companies via `UserCompanyScope`. Each `HR` account is scoped to a single company (`hr.alpha@unihr.test` -> `LQS`, `hr.beta@unihr.test` -> `LKE`, `hr.ybw@unihr.test` -> `YBW`).
+`SUPER_ADMIN` sees and administers all companies (`getScopedCompanyIds` returns `null`). `COMPANY_ADMIN` is scoped to all three companies via `UserCompanyScope`. Each `HR` account is scoped to a single company. The `@unihr.test` login emails keep their historical prefixes: `hr.alpha@unihr.test` -> `LQS`, `hr.beta@unihr.test` -> `LKE`, `hr.ybw@unihr.test` -> `YBW`.
 
 Scoping is enforced in two places:
 - API routes: `getScopedCompanyIds` (and `assertCompanyInScope`) in `src/lib/api-auth.ts`.
@@ -31,37 +31,41 @@ Operational rules documented in `AGENTS.md`, `docs/DEVELOPER-HANDOVER.md`, and `
 
 ## 4. Current technical state
 
-Verified on branch `fix/p1-audit-remediation` at head commit `1391c1b` (`docs: preflight and integration test setup`):
+Verified on branch `fix/p1-audit-remediation` (head commit `adf33a0`, plus the uncommitted test-harness and CI changes described in this document):
 
-- **Migrations**: `16` migration directories (`Get-ChildItem prisma/migrations -Directory | Measure-Object | Select-Object Count`), plus `migration_lock.toml` (17 items total in `prisma/migrations`).
-- **App pages**: `22` `page.tsx` files (`(Get-ChildItem "src/app/(app)" -Recurse -Filter page.tsx | Measure-Object).Count`).
-- **API routes**: `54` `route.ts` files (`(Get-ChildItem src/app/api -Recurse -Filter route.ts | Measure-Object).Count`).
-- **Test files**: `80` test files total (`(Get-ChildItem tests -Recurse -Include *.test.ts,*.spec.ts | Measure-Object).Count`), comprising `71` unit test files (`458` tests) and `9` integration test files under `tests/integration/`.
-- **Preflight gates** (`npm run preflight`, Node `v24.15.0`, cold cache wipe):
-  - `route types` (`npx next typegen`): PASS (exit=0, 3.9s)
-  - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 39.1s)
-  - `lint` (`npx eslint .`): PASS (exit=0, 12.9s)
-  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS (exit=0, 11.8s) — 71 files / 458 tests passed
-  - `integration tests`: SKIPPED (`TEST_DATABASE_URL` not set)
+- **Migrations**: `17` migration directories (`(Get-ChildItem prisma/migrations -Directory | Measure-Object).Count`), plus `migration_lock.toml` (18 items total in `prisma/migrations`).
+- **App pages**: `23` `page.tsx` files (`(Get-ChildItem "src/app/(app)" -Recurse -Filter page.tsx | Measure-Object).Count`).
+- **API routes**: `55` `route.ts` files (`(Get-ChildItem src/app/api -Recurse -Filter route.ts | Measure-Object).Count`).
+- **Unit tests**: `76` files / `501` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/`.
+- **Integration tests**: `10` files / `64` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester`.
+- **Playwright E2E**: `4` files / `9` tests under `e2e/` (`npx playwright test --list`), including the `auth.setup.ts` setup project.
+- **Preflight gates** (`npm run preflight`, Node `v24.15.0`, Playwright `1.65.1`, cold cache wipe, `TEST_DATABASE_URL` set and `DATABASE_URL` deliberately unset):
+  - `route types` (`npx next typegen`): PASS (exit=0, 1.0s)
+  - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 10.1s)
+  - `lint` (`npx eslint .`): PASS (exit=0, 9.3s)
+  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS (exit=0, 19.3s) — 76 files / 501 tests passed
+  - `integration tests` (`npx vitest run tests/integration`): PASS (exit=0, 4.6s) — 10 files / 64 tests passed
+  - `ALL GATES PASSED`
 
 ## 5. What has been built in this phase, and why
 
-- **Fixed three-company model (`f7934a4`)**: Company create, edit, and hard-delete endpoints were removed because the group is a fixed set of three companies and arbitrary deletion or creation risked breaking tenant isolation. `src/app/api/companies/route.ts` now exposes only `GET` and `PATCH` (an `isActive` toggle restricted to `SUPER_ADMIN`).
-- **Payroll state machine (`101f82f`)**: `validateAdjacentStatusTransition` was extracted from the payroll route handler into `src/lib/payroll/state-machine.ts`. It enforces forward-only adjacent transitions (`DRAFT -> LOCKED -> PROCESSED -> PAID`, with `PAID` immutable) as a pure, unit-tested module.
-- **Role account seeder and read-only login checker (`20fa2c6`)**: Testing all nine roles previously required manual database setup or destructive full-DB seeding. `scripts/seed-role-accounts.ts` idempotently seeds the nine `@unihr.test` accounts onto the existing three companies (guarded by `SEED_ROLE_ACCOUNTS=true`), and `scripts/check-role-logins.ts` runs read-only `SELECT` checks verifying user existence, `isActive`, scrypt hash match, and company scopes/assignments.
-- **Cold preflight runner (`30f8293`)**: Warm `.next/types` and `tsconfig.tsbuildinfo` caches previously allowed `npx tsc --noEmit` to report green on broken code, causing four false gate reports. `scripts/preflight.mjs` (`npm run preflight`) deletes those caches before running `next typegen`, `tsc --noEmit`, `eslint .`, and unit tests, writing the full transcript to `preflight.log`.
-- **`PAYROLL_REASON_MIN` and trim fix (`30f8293`)**: A magic number and untrimmed length check previously accepted five spaces (`"     "`) as a valid payroll revert reason. Sharing `PAYROLL_REASON_MIN = 5` in `src/lib/constants.ts` and checking `reason.trim().length < PAYROLL_REASON_MIN` in `src/app/(app)/payroll/payroll-runs-section.tsx` rejects whitespace-only reasons.
-- **Shift and holiday settings screens (`5c658bf`)**: Shift and holiday management was previously API-only. `src/app/(app)/settings/shifts/page.tsx` and `src/app/(app)/settings/holidays/page.tsx` (with `actions.tsx`) give `SUPER_ADMIN`, `COMPANY_ADMIN`, and `HR` browser UIs to create, edit, and manage shifts and holidays.
-- **Bulk shift assignment (`5c658bf`)**: Assigning shifts individually did not scale and risked erasing historical shift records. `POST /api/shift-assignments` (`src/app/api/shift-assignments/route.ts`) verifies that the shift and every target employee are within the caller's scoped companies inside `db.$transaction`, closes prior open assignments by setting `effectiveTo` (never deleting history), and skips employees already on that shift.
-- **`todayInKolkata` timezone fix (`5c658bf`)**: Using `toISOString()` to default `<input type="date">` produced yesterday's date between `00:00` and `05:30` IST because UTC is 5.5 hours behind. `todayInKolkata()` in `src/lib/shifts/format.ts` uses `Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' })` so shift assignment forms default to the current IST date.
+Completed audit remediations:
+
+1. **Company rename to `LQS` / `LKE` / `YBW` and the week-off surface**: the group names now match the real entities (LeanQuality Solutions India Pvt. Ltd., Lean K (KEI) Services (I) Pvt. Ltd., Ybroworlld Placement Institute) in the schema, seed, navigation, and copy. Week-off is Sunday-only for all three companies, enforced by a collision-safe migration, the pure resolver `src/lib/calendar/week-off.ts`, `PATCH /api/calendar/week-off`, and the `/settings/week-off` page (`page.tsx` + `actions.tsx`).
+2. **Institute money arithmetic moved to `Prisma.Decimal`**: `src/lib/institute/money.ts` and `src/lib/institute/fee-ledger.ts` use the payroll money helpers (`toDecimal`, `add`, `div`, `serializeMoney`), and the student, course, placement, dashboard, fee, and export paths serialize money with `serializeMoney()` instead of leaking `Number` values to the client.
+3. **Real-database coverage for company and week-off mutations**: `tests/integration/companies-is-active-toggle.test.ts` calls the real `PATCH /api/companies` (`isActive`) and `PATCH /api/calendar/week-off` handlers against PostgreSQL, proving the rows flip, roles are rejected without mutation, and `AuditLog` is written.
+4. **Browser end-to-end suite and CI wiring**: `e2e/` now contains a Playwright suite (`public-and-auth`, `rbac-and-scoping`, `settings-week-off`, plus the `auth.setup.ts` role-login project). `tests/vitest.setup.ts` hoists `TEST_DATABASE_URL` into `DATABASE_URL` before test-module imports (previously static `import { db } from '@/lib/db'` hoisted above the assignment and bound to the development database), `scripts/preflight.mjs` passes `DATABASE_URL` to the integration step, the demo seed writes `BANK_TRANSFER` (the value allowed by the fee-ledger check constraint) so CI seeding succeeds, and `.github/workflows/playwright.yml` runs a disposable `postgres:16` service through `prisma migrate deploy`, `npm run preflight`, demo/role seeding, and `npx playwright test` on PRs to `main`/`master`.
+
+Also landed in this phase:
+
+- **Shift and holiday settings screens (`5c658bf`)**: `src/app/(app)/settings/shifts/page.tsx` and `src/app/(app)/settings/holidays/page.tsx` (with `actions.tsx`) give `SUPER_ADMIN`, `COMPANY_ADMIN`, and `HR` browser UIs to create, edit, and manage shifts and holidays.
+- **Bulk shift assignment (`5c658bf`)**: `POST /api/shift-assignments` verifies shift and employee scope inside `db.$transaction`, closes prior open assignments by setting `effectiveTo` (never deleting history), and skips employees already on that shift.
+- **`todayInKolkata` timezone fix (`5c658bf`)**: `todayInKolkata()` in `src/lib/shifts/format.ts` uses `Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' })` so shift-assignment forms default to the current IST date.
+- **Cold preflight runner (`30f8293`)**: `scripts/preflight.mjs` deletes `.next/types` and `tsconfig.tsbuildinfo` before running `next typegen`, `tsc --noEmit`, `eslint .`, and the test suites, writing the full transcript to `preflight.log`.
 
 ## 6. Known open items, in priority order
 
-1. **Week-off business policy (RESOLVED)**: `LQS`, `LKE`, and `YBW` all follow Sunday-only (`weeklyOffDays = [0]`), enforced via collision-safe migration, pure `src/lib/calendar/week-off.ts`, `PATCH /api/calendar/week-off`, and `/settings/week-off`.
-2. **Institute money arithmetic unverified post-Decimal migration**: The following paths have not been re-checked since the `Prisma.Decimal` migration: `src/app/(app)/institute/students/page.tsx:104`, `src/app/(app)/institute/placements/page.tsx:33`, `src/app/api/export/[type]/route.ts:136-139` and `:239`, `src/app/api/fees/route.ts:30,40,111,138`.
-3. **Company enable/disable toggle lacks real-DB test**: `PATCH /api/companies` (`isActive` toggle) is covered by mocked unit tests only; no real-database test proves the database row flips.
-4. **No browser end-to-end tests**: `@playwright/test` is installed in `package.json`, but no E2E browser test suite exists yet (unverified in browser).
-5. **Shift/attendance/leave/payroll UI walkthrough pending**: Attendance, leave, and payroll screens have not been walked through manually by a human since the `/settings` shift and holiday screens landed.
+1. **Human UI walkthrough of shift, attendance, leave, and payroll screens**: the only remaining manual sign-off item. The Playwright suite now covers public/auth routing, RBAC scoping, and the week-off settings screen, but a human still needs to walk attendance, leave, payroll, and shift screens end to end against a seeded database after the `/settings` shift and holiday screens landed.
 
 ## 7. How to verify anything, in one page
 
@@ -83,10 +87,12 @@ $env:DATABASE_URL = "postgresql://unihr:unihr@localhost:5432/unihr?schema=public
 npx tsx scripts/check-role-logins.ts
 ```
 
-Run cold preflight gates (typegen, `tsc --noEmit`, `eslint .`, unit tests):
+Run cold preflight gates (typegen, `tsc --noEmit`, `eslint .`, unit tests, and the integration suites when `TEST_DATABASE_URL` is set):
 ```powershell
+$env:TEST_DATABASE_URL = "<test url>"
 npm run preflight
 ```
+`tests/vitest.setup.ts` copies `TEST_DATABASE_URL` into `DATABASE_URL` before test modules import `@/lib/db`, so Vitest no longer needs `DATABASE_URL` exported separately.
 
 Run standard individual quality commands (from `AGENTS.md` and `docs/DEVELOPER-HANDOVER.md`):
 ```powershell
@@ -96,7 +102,7 @@ npx eslint .
 npx next build
 ```
 
-Run integration suites against the isolated test database (`unihr_test` / `unihr_tester`). Warning: `prisma migrate deploy` reads `DATABASE_URL`, not `TEST_DATABASE_URL`, so set both in the same shell session before migrating:
+Run integration suites against the isolated test database (`unihr_test` / `unihr_tester`). `prisma migrate deploy` still reads `DATABASE_URL` (not `TEST_DATABASE_URL`), so set both while migrating; Vitest itself only needs `TEST_DATABASE_URL`:
 ```powershell
 Copy-Item .env.test.example .env.test   # once, then fill in real values
 $env:DATABASE_URL      = "<test url>"
@@ -105,15 +111,22 @@ npx prisma migrate deploy
 npx vitest run tests/integration
 ```
 
+Run the Playwright browser suite (starts the dev server on port 3001; expects the seeded role accounts below and a reachable database):
+```powershell
+npx playwright install --with-deps chromium
+npm run test:e2e
+```
+
 Role accounts for login verification at `http://localhost:3001/login` (shared password `UniHR@2026`):
 `superadmin@unihr.test`, `cadmin@unihr.test`, `hr.alpha@unihr.test`, `hr.beta@unihr.test`, `hr.ybw@unihr.test`, `manager@unihr.test`, `employee@unihr.test`, `employee2@unihr.test`, `student@unihr.test`.
 
 ## 8. Where things live
 
-- `src/app/(app)/` — 22 role-protected App Router pages (dashboard, employees, companies, attendance, leaves, payroll, work-reports, recruitment, performance, settings, institute, audit).
-- `src/app/api/` — 54 Route Handlers wrapped in `requireAuth()` and `handle()`.
+- `src/app/(app)/` — 23 role-protected App Router pages (dashboard, employees, companies, attendance, leaves, payroll, work-reports, recruitment, performance, settings, institute, audit).
+- `src/app/api/` — 55 Route Handlers wrapped in `requireAuth()` and `handle()`.
 - `src/lib/` — Domain logic and helpers (`api-auth.ts`, `page-guard.ts`, `constants.ts`, `payroll/`, `attendance/`, `calendar/`, `leave/`, `shifts/`, `institute/`).
-- `prisma/` — `schema.prisma`, `seed.ts` (triple-guarded demo seed), and 16 migration directories under `prisma/migrations/`.
-- `tests/` — Unit tests under `tests/app/` and `tests/lib/` (71 files, 458 tests; `tests/unit/` does not exist) and fail-closed PostgreSQL integration tests under `tests/integration/` (9 files).
+- `prisma/` — `schema.prisma`, `seed.ts` (triple-guarded demo seed), and 17 migration directories under `prisma/migrations/`.
+- `tests/` — Unit tests under `tests/app/` and `tests/lib/` (76 files, 501 tests; `tests/unit/` does not exist) and fail-closed PostgreSQL integration tests under `tests/integration/` (10 files, 64 tests).
+- `e2e/` — Playwright browser suite (4 files, 9 tests) with the `auth.setup.ts` role-login project, driven by `playwright.config.ts` and `.github/workflows/playwright.yml`.
 - `scripts/` — Operational tooling (`preflight.mjs`, `seed-role-accounts.ts`, `check-role-logins.ts`, `tests/fixtures.mjs`, `tests/gate-test-db.mjs`).
 - `docs/` — Project documentation (`ROADMAP.md`, `DEVELOPER-HANDOVER.md`, `PROJECT-STATE.md`, `ui/UI-GUIDELINES.md`, `archive/`).

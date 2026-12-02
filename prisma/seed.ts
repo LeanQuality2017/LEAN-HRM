@@ -279,7 +279,7 @@ async function main() {
 
   await db.feePayment.createMany({ data: [
     { companyId: ybw.id, studentId: s1.id, amount: 25000, method: 'UPI', invoiceNo: 'INV-2026-0001', paidAt: daysAgo(38), note: 'Installment 1', receivedById: adminA.id },
-    { companyId: ybw.id, studentId: s1.id, amount: 20000, method: 'BANK', invoiceNo: 'INV-2026-0002', paidAt: daysAgo(10), note: 'Installment 2', receivedById: adminA.id },
+    { companyId: ybw.id, studentId: s1.id, amount: 20000, method: 'BANK_TRANSFER', invoiceNo: 'INV-2026-0002', paidAt: daysAgo(10), note: 'Installment 2', receivedById: adminA.id },
     { companyId: ybw.id, studentId: s2.id, amount: 45000, method: 'CARD', invoiceNo: 'INV-2026-0003', paidAt: daysAgo(39), note: 'Full payment', receivedById: adminA.id },
     { companyId: ybw.id, studentId: s3.id, amount: 45000, method: 'CASH', invoiceNo: 'INV-2026-0004', paidAt: daysAgo(150), receivedById: adminA.id },
     { companyId: ybw.id, studentId: s4.id, amount: 12500, method: 'UPI', invoiceNo: 'INV-2026-0005', paidAt: daysAgo(19), note: 'Installment 1', receivedById: adminA.id },
