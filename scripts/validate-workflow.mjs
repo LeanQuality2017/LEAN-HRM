@@ -93,7 +93,7 @@ console.log('Live DB Counts:', JSON.stringify(dbCounts));
 
 const alphaCompany = await prisma.company.findFirst({ where: { code: 'ALPHA' } });
 const betaCompany = await prisma.company.findFirst({ where: { code: 'BETA' } });
-const skillCompany = await prisma.company.findFirst({ where: { code: 'SKILL' } });
+const ybwCompany = await prisma.company.findFirst({ where: { code: 'YBW' } });
 const employee1 = await prisma.employee.findFirst({
   where: { user: { email: 'employee1@unihr.com' } },
   include: { user: true }
@@ -111,21 +111,21 @@ const leaveType = await prisma.leaveType.findFirst();
 // -------------------------------------------------------------
 // A. RBAC & SCOPING
 // -------------------------------------------------------------
-// A1: superadmin1 login 200; companies list shows Alpha Technologies, Beta Solutions, SkillEdge Academy
+// A1: superadmin1 login 200; companies list shows Alpha Technologies, Beta Solutions, Ybroworlld Placement Institute
 try {
   const res = await api('/api/companies', {}, 'superadmin1@unihr.com');
   const json = await res.json();
   const names = (json.data || []).map(c => c.name);
   const hasAlpha = names.some(n => n.includes('Alpha'));
   const hasBeta = names.some(n => n.includes('Beta'));
-  const hasSkill = names.some(n => n.includes('SkillEdge'));
-  const pass = res.status === 200 && hasAlpha && hasBeta && hasSkill;
+  const hasYbw = names.some(n => n.includes('Ybroworlld'));
+  const pass = res.status === 200 && hasAlpha && hasBeta && hasYbw;
   recordResult('A1', pass, `superadmin1 /api/companies HTTP ${res.status}, returned ${names.length} companies: [${names.join(', ')}]`);
 } catch (e) {
   recordResult('A1', false, `Error: ${e.message}`);
 }
 
-// A2: Superadmin drills into Alpha: stats + only Alpha employees. Into SkillEdge: institute data (students/courses) visible.
+// A2: Superadmin drills into Alpha: stats + only Alpha employees. Into Ybroworlld: institute data (students/courses) visible.
 try {
   const alphaRes = await api(`/api/employees?companyId=${alphaCompany.id}`, {}, 'superadmin1@unihr.com');
   const alphaJson = await alphaRes.json();
@@ -137,7 +137,7 @@ try {
 
   const pass = alphaRes.status === 200 && studentsRes.status === 200 && coursesPageRes.status === 200 &&
                alphaJson.data?.length > 0 && Array.isArray(studentsJson.data) && studentsJson.data.length > 0 && hasCourses;
-  recordResult('A2', pass, `Alpha employees: ${alphaJson.data?.length}, SkillEdge students: ${studentsJson.data?.length || 0}, courses page HTTP ${coursesPageRes.status}`);
+  recordResult('A2', pass, `Alpha employees: ${alphaJson.data?.length}, Ybroworlld students: ${studentsJson.data?.length || 0}, courses page HTTP ${coursesPageRes.status}`);
 } catch (e) {
   recordResult('A2', false, `Error: ${e.message}`);
 }

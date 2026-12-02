@@ -3,7 +3,7 @@
 **UniHR** is an enterprise multi-company Human Resource Management System (HRMS) and educational institute pipeline designed for a group of three organizations:
 - **Alpha Technologies (`ALPHA`)**: IT services and software engineering enterprise.
 - **Beta Solutions (`BETA`)**: Business operations and consulting enterprise.
-- **SkillEdge Academy (`SKILLEDGE`)**: Training institute managing both commercial staff and an educational student pipeline (courses, batches, fees, assessments, and corporate placements).
+- **Ybroworlld Placement Institute (`YBW`)**: Training institute managing both commercial staff and an educational student pipeline (courses, batches, fees, assessments, and corporate placements).
 
 ---
 
@@ -14,7 +14,7 @@
 - **Biometric Machine Sync**: Secure machine-to-machine sync (`POST /api/attendance/sync`) via constant-time API key verification, idempotent compound upserts, and row-level batch isolation.
 - **Leave Management & Balances**: Transactional leave requests, balance tracking with carry-forward, pure accrual rules, and automatic attendance record generation.
 - **Statutory Payroll Engine v2**: Arbitrary-precision financial calculations using `Prisma.Decimal` (TDS regimes, PF, ESI, professional tax, LOP deductions) and PDF payslip generation.
-- **Institute Management Pipeline**: Full SkillEdge Academy workflow covering student admissions, course enrollments, batch scheduling, fee payments/receipts, assessments, and corporate placements.
+- **Institute Management Pipeline**: Full Ybroworlld Placement Institute workflow covering student admissions, course enrollments, batch scheduling, fee payments/receipts, assessments, and corporate placements.
 - **Daily Work Reports (EODs)**: Structured daily work submissions with manager review and feedback loops.
 - **Recruitment (ATS)**: Job openings, applicant tracking, and status pipeline.
 - **Performance & Reviews**: Key Performance Indicators (KPIs), manager/employee reviews, and ratings.

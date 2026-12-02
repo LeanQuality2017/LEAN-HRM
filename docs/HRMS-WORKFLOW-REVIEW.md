@@ -139,11 +139,11 @@ We reviewed **25** HR and institute processes across the entire application, tra
 - **Verdict:** Broken
 - **Explanation:** Administrators and HR can filter the Activity History (with salary actions hidden from HR) and click export links to download spreadsheets, which are protected against spreadsheet formula injection and capped at ten thousand rows. However, a Company Administrator or HR user who has not been assigned any company can still read another user's activity history behind the scenes by filtering for that user's ID, activity logs for shared staff can cross company boundaries, failed filter requests fail silently on screen, the payroll export pulls from the old payroll table using plain numbers instead of exact currency, and export errors download as raw error files instead of showing a message on screen.
 
-### 22. Institute Access Gate (SkillEdge Academy)
+### 22. Institute Access Gate (Ybroworlld Placement Institute)
 - **What it is for:** Controlling access to all training and placement institute screens and keeping non-institute companies out.
 - **How it behaves today:** Enforces company boundaries strictly, but is turned off in live mode.
 - **Verdict:** Needs attention
-- **Explanation:** Whenever a user opens any SkillEdge Academy screen, the system checks that they have an HR or Administrator role assigned specifically to an institute company, keeping normal companies out. However, just like Payroll, the entire Institute module is switched off whenever the system runs in live mode, sending anyone who tries to open it straight back to the Dashboard.
+- **Explanation:** Whenever a user opens any Ybroworlld Placement Institute screen, the system checks that they have an HR or Administrator role assigned specifically to an institute company, keeping normal companies out. However, just like Payroll, the entire Institute module is switched off whenever the system runs in live mode, sending anyone who tries to open it straight back to the Dashboard.
 
 ### 23. Institute: Students, Courses, Batches, and Enrollments
 - **What it is for:** Registering students, setting up courses and batches, and enrolling students into batches up to capacity.
@@ -167,8 +167,8 @@ We reviewed **25** HR and institute processes across the entire application, tra
 
 ## Top 3 Problems Affecting Day-to-Day Work
 
-1. **Payroll and SkillEdge Academy are locked off in live mode—and Payroll double-counts deductions on screen**
-   If your staff try to open Payroll or any SkillEdge Academy screen in the live system today, the system quietly sends them back to the Dashboard because both modules are switched off in production. Even when turned on, the main payroll screen and the web payslip show statutory deductions added twice, making staff think more money was deducted from their pay than actually was, and the "Generate Payroll" popup has no box to pick which company you are running payroll for.
+1. **Payroll and Ybroworlld Placement Institute are locked off in live mode—and Payroll double-counts deductions on screen**
+   If your staff try to open Payroll or any Ybroworlld Placement Institute screen in the live system today, the system quietly sends them back to the Dashboard because both modules are switched off in production. Even when turned on, the main payroll screen and the web payslip show statutory deductions added twice, making staff think more money was deducted from their pay than actually was, and the "Generate Payroll" popup has no box to pick which company you are running payroll for.
 
 2. **Everyday staff setup and password recovery are broken**
    If a staff member forgets their password and clicks "Forgot password?" on the sign-in screen—or clicks the reset link in their email while signed out—the system bounces them straight back to the sign-in screen so they can never reset it. On the HR side, adding a new employee fails if you pick "None" for their manager or try to create an HR or Company Admin account, and Company Administrators get a permission error whenever they click "Provision User" on a company's page.

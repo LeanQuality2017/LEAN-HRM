@@ -2,7 +2,7 @@
 
 Always read and comply with antislop.md — mandatory for all development.
 
-Unified multi-company HRMS for a group of 3 companies: 2 normal (Alpha Technologies, Beta Solutions) + 1 training & placement institute (SkillEdge Academy). All employees get login credentials; the system monitors attendance, work (daily EOD reports reviewed by managers), leave, payroll, recruitment, performance, and the full institute pipeline (students, courses, batches, fees, assessments, placements).
+Unified multi-company HRMS for a group of 3 companies: 2 normal (Alpha Technologies, Beta Solutions) + 1 training & placement institute (Ybroworlld Placement Institute). All employees get login credentials; the system monitors attendance, work (daily EOD reports reviewed by managers), leave, payroll, recruitment, performance, and the full institute pipeline (students, courses, batches, fees, assessments, placements).
 
 ## Instruction Hierarchy & Source of Truth
 

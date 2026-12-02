@@ -151,7 +151,7 @@ async function run() {
     data: [
       { id: CID_A, name: 'P1 Alpha Tech', code: 'P1_A', type: 'NORMAL' },
       { id: CID_B, name: 'P1 Beta Solutions', code: 'P1_B', type: 'NORMAL' },
-      { id: CID_SKILL, name: 'P1 SkillEdge Institute', code: 'P1_S', type: 'INSTITUTE' },
+      { id: CID_SKILL, name: 'P1 Ybroworlld Institute', code: 'P1_S', type: 'INSTITUTE' },
     ],
   })
 
