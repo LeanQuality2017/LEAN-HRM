@@ -3,21 +3,14 @@ import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
 import { getAuth, getAdministeredCompanyIds, getEmployedCompanyIds } from '@/lib/api-auth'
 import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
-import { StatCard } from '@/components/stat-card'
 import { AttendanceWidget } from '@/components/attendance-widget'
 import { NotificationsCard } from '@/components/notifications-card'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
 import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
 import { serializeMoney } from '@/lib/payroll/money'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
 import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips'
-import {
-  Users, CalendarCheck, CalendarX, FileText, Wallet, Briefcase,
-  GraduationCap, Megaphone, ClipboardList, IndianRupee, Handshake, ArrowRight,
-} from 'lucide-react'
 
 function startOfToday() {
   const d = new Date()
@@ -25,10 +18,69 @@ function startOfToday() {
   return d
 }
 
+interface ActionRow {
+  label: string
+  count: number
+  href: string
+}
+
+function PendingRow({ row }: { row: ActionRow }) {
+  return (
+    <Link
+      href={row.href}
+      className="flex items-center justify-between gap-4 px-4 py-3 min-h-11 text-sm hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="font-medium text-teal-700">{row.label}</span>
+      {row.count > 0 ? (
+        <span className="font-semibold tabular-nums text-amber-700">{row.count}</span>
+      ) : (
+        <span className="text-muted-foreground tabular-nums">None pending</span>
+      )}
+    </Link>
+  )
+}
+
+function RegisterRow({
+  label,
+  value,
+  sub,
+  href,
+}: {
+  label: string
+  value: string | number
+  sub?: string
+  href?: string
+}) {
+  const inner = (
+    <div className="flex items-center justify-between gap-4 px-4 py-3 min-h-11 text-sm">
+      <div className="min-w-0">
+        <div className={href ? 'font-medium text-teal-700' : 'font-medium text-foreground'}>{label}</div>
+        {sub && <div className="text-xs text-muted-foreground tabular-nums">{sub}</div>}
+      </div>
+      <div className="font-semibold tabular-nums text-foreground shrink-0">{value}</div>
+    </div>
+  )
+
+  if (href) {
+    return (
+      <Link
+        href={href}
+        className="block hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {inner}
+      </Link>
+    )
+  }
+
+  return inner
+}
+
 export default async function DashboardPage() {
   const auth = await getAuth()
   if (!auth) redirect('/login')
   const { role, userId, employeeId, name } = auth
+  const firstName = name.split(' ')[0] || 'User'
+  const todayLabel = fmtDate(new Date())
 
   // Build announcement query where clause based on explicit scope
   let announcementWhere: Record<string, unknown> = {}
@@ -79,45 +131,102 @@ export default async function DashboardPage() {
     const totalPaid = student ? serializeMoney(netConfirmedFromRows(student.payments)) : serializeMoney(0)
     const courseFeeRaw = student?.enrollments[0]?.batch.course.fee
     const courseFee = courseFeeRaw ? serializeMoney(courseFeeRaw) : '0.00'
+    const payments = student?.payments ?? []
+    const results = student?.results ?? []
+
     return (
-      <div className="space-y-4">
-        <h1 className="text-xl font-bold">Welcome, {name} 👋</h1>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard title="My Status" value={student?.status ?? '—'} icon={GraduationCap} />
-          <StatCard title="Enrolled Batches" value={student?.enrollments.length ?? 0} icon={ClipboardList} />
-          <StatCard title="Fees Paid" value={fmtMoney(totalPaid)} sub={courseFee !== '0.00' ? `of ${fmtMoney(courseFee)}` : undefined} icon={IndianRupee} tone="good" />
-          <StatCard title="Placements" value={student?.placements.length ?? 0} icon={Handshake} tone={student?.placements.length ? 'good' : 'default'} />
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">Good day, {firstName}</h1>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {ROLE_LABELS[role]} · Institute portal · {todayLabel}
+          </p>
         </div>
-        <div className="grid gap-4 lg:grid-cols-2">
+
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">My course</h2>
+          <div className="rounded-lg border border-border bg-card divide-y divide-border">
+            <RegisterRow label="My Status" value={student?.status ?? 'None'} />
+            <RegisterRow label="Enrolled Batches" value={student?.enrollments.length ?? 0} />
+            <RegisterRow
+              label="Fees Paid"
+              value={fmtMoney(totalPaid)}
+              sub={courseFee !== '0.00' ? `of ${fmtMoney(courseFee)}` : undefined}
+            />
+            <RegisterRow label="Placements" value={student?.placements.length ?? 0} />
+          </div>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">My Payments</h2>
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm">My Assessments</CardTitle></CardHeader>
-            <CardContent className="space-y-2 max-h-72 overflow-y-auto">
-              {(student?.results ?? []).map((r) => (
-                <div key={r.id} className="flex items-center justify-between border rounded-md p-2.5 text-sm">
-                  <div>
-                    <div className="font-medium">{r.assessment.title}</div>
-                    <div className="text-xs text-muted-foreground">{r.assessment.batch.course.name} · {fmtDate(r.assessment.date)}</div>
-                  </div>
-                  <Badge variant="outline">{r.score}/{r.assessment.maxScore}</Badge>
-                </div>
-              ))}
-              {!student?.results.length && <p className="text-sm text-muted-foreground text-center py-4">No assessments yet.</p>}
+            <CardContent className="p-0">
+              <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 border-b border-border">
+                    <tr>
+                      <th scope="col" className="text-left font-medium text-muted-foreground px-3 py-2">Invoice</th>
+                      <th scope="col" className="text-left font-medium text-muted-foreground px-3 py-2">Method</th>
+                      <th scope="col" className="text-left font-medium text-muted-foreground px-3 py-2">Date</th>
+                      <th scope="col" className="text-right font-medium text-muted-foreground px-3 py-2">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {payments.map((p) => (
+                      <tr key={p.id}>
+                        <td className="px-3 py-2 font-mono text-xs">{p.invoiceNo}</td>
+                        <td className="px-3 py-2">{p.method}</td>
+                        <td className="px-3 py-2 tabular-nums text-muted-foreground">{fmtDate(p.paidAt)}</td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                          {fmtMoney(serializeMoney(p.amount))}
+                        </td>
+                      </tr>
+                    ))}
+                    {payments.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-3 py-6 text-center text-sm text-muted-foreground">
+                          No payments recorded.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground tabular-nums">
+                Showing {payments.length === 0 ? 0 : 1} to {payments.length} of {payments.length} records
+              </div>
             </CardContent>
           </Card>
-          <NotificationsCard items={notifs} />
+        </section>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="space-y-2">
+            <h2 className="text-sm font-semibold text-foreground">My Assessments</h2>
+            <div className="rounded-lg border border-border bg-card divide-y divide-border max-h-72 overflow-y-auto">
+              {results.map((r) => (
+                <div key={r.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
+                  <div className="min-w-0">
+                    <div className="font-medium">{r.assessment.title}</div>
+                    <div className="text-xs text-muted-foreground tabular-nums">
+                      {r.assessment.batch.course.name} · {fmtDate(r.assessment.date)}
+                    </div>
+                  </div>
+                  <div className="font-semibold tabular-nums shrink-0">
+                    {r.score}/{r.assessment.maxScore}
+                  </div>
+                </div>
+              ))}
+              {results.length === 0 && (
+                <p className="text-sm text-muted-foreground text-center py-6">No assessments yet.</p>
+              )}
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="text-sm font-semibold text-foreground">Notifications</h2>
+            <NotificationsCard items={notifs} />
+          </section>
         </div>
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">My Payments</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
-            {(student?.payments ?? []).map((p) => (
-              <div key={p.id} className="flex items-center justify-between border rounded-md p-2.5 text-sm">
-                <div><span className="font-medium">{p.invoiceNo}</span> · {p.method} · {fmtDate(p.paidAt)}</div>
-                <div className="font-semibold tabular-nums">{fmtMoney(serializeMoney(p.amount))}</div>
-              </div>
-            ))}
-            {!student?.payments.length && <p className="text-sm text-muted-foreground text-center py-4">No payments recorded.</p>}
-          </CardContent>
-        </Card>
       </div>
     )
   }
@@ -211,54 +320,72 @@ export default async function DashboardPage() {
         ? 'Your company at a glance'
         : 'Your team at a glance'
 
+    const actionRows: ActionRow[] = [
+      { label: 'Leave approvals', count: pendingLeaves, href: '/leaves/approvals' },
+      { label: 'Work reports to review', count: reportsToReview, href: '/work-reports' },
+      ...(!isManager ? [{ label: 'Candidates to screen', count: pendingApps, href: '/recruitment' }] : []),
+    ].sort((a, b) => b.count - a.count)
+
     return (
-      <div className="space-y-4">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div>
-            <h1 className="text-xl font-bold">Good day, {name.split(' ')[0] ?? 'User'} 👋</h1>
-            <p className="text-sm text-muted-foreground">{ROLE_LABELS[role]} · {scopeSubtitle}</p>
-          </div>
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">Good day, {firstName}</h1>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {ROLE_LABELS[role]} · {scopeSubtitle} · {todayLabel}
+          </p>
         </div>
-        <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-          <StatCard title="Active Employees" value={empCount} icon={Users} />
-          <StatCard title="Present Today" value={todayPresent} icon={CalendarCheck} tone="good" />
-          <StatCard title="Pending Leaves" value={pendingLeaves} icon={CalendarX} tone={pendingLeaves ? 'warn' : 'default'} />
-          <StatCard title="Reports to Review" value={reportsToReview} icon={FileText} tone={reportsToReview ? 'warn' : 'default'} />
-          {!isManager && <StatCard title="Open Jobs" value={openJobs} icon={Briefcase} />}
-          {!isManager && <StatCard title="New Candidates" value={pendingApps} icon={Users} />}
-          {hasInstituteScope && <StatCard title="Institute Students" value={students} icon={GraduationCap} />}
-          {hasInstituteScope && <StatCard title="Placed Students" value={placed} icon={Handshake} tone="good" />}
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm">Quick Actions</CardTitle></CardHeader>
-            <CardContent className="grid gap-2 sm:grid-cols-2">
-              <Button asChild variant="outline" className="justify-start"><Link href="/leaves/approvals"><CalendarX className="h-4 w-4 mr-2" /> Review Leaves <ArrowRight className="h-3 w-3 ml-auto" /></Link></Button>
-              <Button asChild variant="outline" className="justify-start"><Link href="/work-reports"><FileText className="h-4 w-4 mr-2" /> Review Reports <ArrowRight className="h-3 w-3 ml-auto" /></Link></Button>
-              {!isManager && <Button asChild variant="outline" className="justify-start"><Link href="/recruitment"><Briefcase className="h-4 w-4 mr-2" /> Recruitment <ArrowRight className="h-3 w-3 ml-auto" /></Link></Button>}
-              {(isSuperAdmin || isCompanyAdminOrHr) && payrollAllowed && <Button asChild variant="outline" className="justify-start"><Link href="/payroll"><Wallet className="h-4 w-4 mr-2" /> Payroll <ArrowRight className="h-3 w-3 ml-auto" /></Link></Button>}
-              {(isSuperAdmin || isCompanyAdminOrHr) && <Button asChild variant="outline" className="justify-start"><Link href="/employees"><Users className="h-4 w-4 mr-2" /> Employees <ArrowRight className="h-3 w-3 ml-auto" /></Link></Button>}
-              {hasInstituteScope && <Button asChild variant="outline" className="justify-start"><Link href="/institute/students"><GraduationCap className="h-4 w-4 mr-2" /> Students <ArrowRight className="h-3 w-3 ml-auto" /></Link></Button>}
-            </CardContent>
-          </Card>
-          <NotificationsCard items={notifs} />
-        </div>
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Megaphone className="h-4 w-4 text-teal-700" /> Latest Announcements</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
-            {announcements.map((a) => (
-              <div key={a.id} className="border rounded-md p-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-sm">{a.title}</span>
-                  {a.company ? <Badge variant="outline" className="text-[10px]">{a.company.code}</Badge> : <Badge className="bg-teal-700 text-[10px]">ALL</Badge>}
-                </div>
-                <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{a.content}</p>
-                <span className="text-[10px] text-muted-foreground">{fmtDate(a.createdAt)}</span>
-              </div>
+
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">Needs your action</h2>
+          <div className="rounded-lg border border-border bg-card divide-y divide-border">
+            {actionRows.map((row) => (
+              <PendingRow key={row.href} row={row} />
             ))}
-            {!announcements.length && <p className="text-sm text-muted-foreground text-center py-4">No announcements.</p>}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">Today</h2>
+          <div className="rounded-lg border border-border bg-card divide-y divide-border">
+            <RegisterRow label="Present today" value={todayPresent} href="/attendance" />
+            <RegisterRow label="Active employees" value={empCount} href="/employees" />
+            {!isManager && <RegisterRow label="Open jobs" value={openJobs} href="/recruitment" />}
+            {hasInstituteScope && (
+              <>
+                <RegisterRow label="Institute students" value={students} href="/institute/students" />
+                <RegisterRow label="Placed students" value={placed} href="/institute/students" />
+              </>
+            )}
+          </div>
+        </section>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="space-y-2">
+            <h2 className="text-sm font-semibold text-foreground">Latest Announcements</h2>
+            <div className="rounded-lg border border-border bg-card divide-y divide-border">
+              {announcements.map((a) => (
+                <div key={a.id} className="px-4 py-3 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">{a.title}</span>
+                    <span className="text-xs text-muted-foreground shrink-0">
+                      {a.company ? a.company.code : 'ALL'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{a.content}</p>
+                  <div className="text-[11px] text-muted-foreground tabular-nums mt-1">{fmtDate(a.createdAt)}</div>
+                </div>
+              ))}
+              {announcements.length === 0 && (
+                <p className="text-sm text-muted-foreground text-center py-6">No announcements.</p>
+              )}
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="text-sm font-semibold text-foreground">Notifications</h2>
+            <NotificationsCard items={notifs} />
+          </section>
+        </div>
       </div>
     )
   }
@@ -283,36 +410,93 @@ export default async function DashboardPage() {
     employeeId && payrollAllowed ? getLatestPaidPayslipForEmployee(employeeId) : Promise.resolve(null),
     employeeId ? db.kPI.findMany({ where: { employeeId }, take: 4 }) : Promise.resolve([]),
   ])
-  const recentReports = employeeId ? await db.dailyWorkReport.findMany({ where: { employeeId }, orderBy: { date: 'desc' }, take: 3, include: { comments: { include: { user: { select: { name: true } } } } } }) : []
+  const recentReports = employeeId
+    ? await db.dailyWorkReport.findMany({
+        where: { employeeId },
+        orderBy: { date: 'desc' },
+        take: 3,
+        include: { comments: { include: { user: { select: { name: true } } } } },
+      })
+    : []
+
+  const myRequestRows: ActionRow[] = [
+    { label: 'Pending leave requests', count: myLeaves, href: '/leaves' },
+    { label: 'Work reports awaiting review', count: myReports, href: '/work-reports' },
+  ].sort((a, b) => b.count - a.count)
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-bold">Welcome, {name.split(' ')[0] ?? 'User'} 👋</h1>
-      {employeeId && <AttendanceWidget checkIn={todayAtt?.checkIn?.toISOString() ?? null} checkOut={todayAtt?.checkOut?.toISOString() ?? null} canPunch={role !== 'EMPLOYEE'} />}
-      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Pending Leaves" value={myLeaves} icon={CalendarX} tone={myLeaves ? 'warn' : 'default'} />
-        <StatCard title="Reports Awaiting Review" value={myReports} icon={FileText} tone={myReports ? 'warn' : 'default'} />
-        {payrollAllowed && <StatCard title="Last Payslip" value={latestPayslip ? fmtMoney(latestPayslip.netPay) : '—'} sub={latestPayslip ? `${latestPayslip.month}/${latestPayslip.year} · ${latestPayslip.status}` : undefined} icon={Wallet} />}
-        <StatCard title="My KPIs" value={myKpis.length} icon={ClipboardList} />
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold tracking-tight">Good day, {firstName}</h1>
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {ROLE_LABELS[role]} · Personal register · {todayLabel}
+        </p>
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">My Recent Work Reports</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
+
+      {employeeId && (
+        <AttendanceWidget
+          checkIn={todayAtt?.checkIn?.toISOString() ?? null}
+          checkOut={todayAtt?.checkOut?.toISOString() ?? null}
+          canPunch={role !== 'EMPLOYEE'}
+        />
+      )}
+
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-foreground">My requests</h2>
+        <div className="rounded-lg border border-border bg-card divide-y divide-border">
+          {myRequestRows.map((row) => (
+            <PendingRow key={row.href} row={row} />
+          ))}
+          {payrollAllowed && (
+            <RegisterRow
+              label="Latest payslip"
+              value={latestPayslip ? fmtMoney(latestPayslip.netPay) : 'None issued'}
+              sub={latestPayslip ? `${latestPayslip.month}/${latestPayslip.year} · ${latestPayslip.status}` : undefined}
+              href="/payroll"
+            />
+          )}
+          <RegisterRow label="My KPIs" value={myKpis.length} href="/performance" />
+        </div>
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">My Recent Work Reports</h2>
+          <div className="rounded-lg border border-border bg-card divide-y divide-border">
             {recentReports.map((r) => (
-              <div key={r.id} className="border rounded-md p-2.5 text-sm">
+              <div key={r.id} className="px-4 py-3 text-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium">{fmtDate(r.date)}</span>
-                  <Badge variant={r.status === 'REVIEWED' ? 'default' : 'secondary'} className={r.status === 'REVIEWED' ? 'bg-teal-700 text-[10px]' : 'text-[10px]'}>{r.status}</Badge>
+                  <span className="font-medium tabular-nums">{fmtDate(r.date)}</span>
+                  <span
+                    className={
+                      r.status === 'REVIEWED'
+                        ? 'text-xs font-medium text-teal-700'
+                        : 'text-xs text-muted-foreground'
+                    }
+                  >
+                    {r.status}
+                  </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{r.tasks}</p>
-                {r.comments[0] && <p className="text-xs text-teal-800 mt-1">💬 {r.comments[0].user.name}: {r.comments[0].comment}</p>}
+                {r.comments[0] && (
+                  <p className="text-xs text-teal-800 mt-1">
+                    {r.comments[0].user.name}: {r.comments[0].comment}
+                  </p>
+                )}
               </div>
             ))}
-            {!recentReports.length && <p className="text-sm text-muted-foreground text-center py-4">No reports yet: submit your first EOD report from Work Reports.</p>}
-          </CardContent>
-        </Card>
-        <NotificationsCard items={notifs} />
+            {recentReports.length === 0 && (
+              <p className="text-sm text-muted-foreground text-center py-6">
+                No reports yet: submit your first EOD report from Work Reports.
+              </p>
+            )}
+          </div>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-foreground">Notifications</h2>
+          <NotificationsCard items={notifs} />
+        </section>
       </div>
     </div>
   )
