@@ -56,20 +56,4 @@ test.describe('RBAC & company scoping', () => {
       await expect(page.getByRole('button', { name: /Check In|Punch In|Clock In/i })).toHaveCount(0)
     })
   })
-
-  test.describe('STUDENT', () => {
-    test.use({ storageState: '.playwright/auth/student.json' })
-
-    test('sees student portal cards on /dashboard and redirects from staff routes', async ({ page }) => {
-      await page.goto('/dashboard')
-      await expect(page.getByText('My Status')).toBeVisible()
-      await expect(page.getByText('Fees Paid')).toBeVisible()
-
-      await page.goto('/employees')
-      await expect(page).toHaveURL(/\/dashboard/)
-
-      await page.goto('/settings/shifts')
-      await expect(page).toHaveURL(/\/dashboard/)
-    })
-  })
 })

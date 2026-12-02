@@ -10,7 +10,6 @@ const ROLE_ACCOUNTS = [
   { key: 'cadmin', email: 'cadmin@unihr.test', expectedPath: '/dashboard' },
   { key: 'hr-primary', email: 'hr.alpha@unihr.test', expectedPath: '/dashboard' },
   { key: 'employee', email: 'employee@unihr.test', expectedPath: '/dashboard' },
-  { key: 'student', email: 'student@unihr.test', expectedPath: '/dashboard' },
 ] as const
 
 setup('authenticate standard role accounts', async ({ browser }) => {

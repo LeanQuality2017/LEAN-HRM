@@ -10,7 +10,7 @@ export interface EnabledModules {
 }
 
 export const NAV_ITEMS: NavItemDef[] = [
-  { href: '/dashboard', label: 'Dashboard', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE', 'STUDENT'] },
+  { href: '/dashboard', label: 'Dashboard', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/companies', label: 'Companies', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/employees', label: 'Employees', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/settings/shifts', label: 'Shifts & Holidays', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
@@ -27,10 +27,10 @@ export const NAV_ITEMS: NavItemDef[] = [
   { href: '/institute/fees', label: 'Fees', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/institute/assessments', label: 'Assessments', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/institute/placements', label: 'Placements', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { label: 'General', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE', 'STUDENT'] },
-  { href: '/announcements', label: 'Announcements', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE', 'STUDENT'] },
+  { label: 'General', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
+  { href: '/announcements', label: 'Announcements', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/audit', label: 'Audit Log', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
-  { href: '/profile', label: 'My Profile', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE', 'STUDENT'] },
+  { href: '/profile', label: 'My Profile', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
 ]
 
 export function isInstituteModuleVisible(

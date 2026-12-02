@@ -120,14 +120,16 @@ test.describe('Phase 8 /institute/* ledger', () => {
     })
   })
 
-  test.describe('STUDENT view', () => {
-    test.use({ storageState: '.playwright/auth/student.json' })
-
-    test('sees only own institute data on dashboard and is redirected away from institute admin routes', async ({ page }) => {
+  test.describe('STUDENT login blocked', () => {
+    test('student account is rejected at /login with invalid credentials alert', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
-      await page.goto('/institute/students', { waitUntil: 'networkidle' })
-      await expect(page).toHaveURL(/\/dashboard$/)
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await page.goto('/login', { waitUntil: 'networkidle' })
+      await page.locator('#email').fill('student@unihr.test')
+      await page.locator('#password').fill('UniHR@2026')
+      await page.getByRole('button', { name: 'Sign in' }).click()
+
+      await expect(page.getByRole('alert').filter({ hasText: 'Invalid email or password' })).toBeVisible()
+      await expect(page).toHaveURL(/\/login$/)
       await assertNoHorizontalOverflow(page)
     })
   })

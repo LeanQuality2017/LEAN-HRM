@@ -76,33 +76,4 @@ test.describe('Phase 2 Operations Ledger /dashboard', () => {
       expect(overflowOk).toBe(true)
     })
   })
-
-  test.describe('STUDENT view', () => {
-    test.use({ storageState: '.playwright/auth/student.json' })
-
-    test('renders My course ledger, My Payments table, and no 390px overflow', async ({ page }) => {
-      await page.setViewportSize({ width: 1280, height: 800 })
-      await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
-
-      const h1 = page.locator('h1')
-      await expect(h1).toHaveCount(1)
-      await expect(h1).toContainText(/^Good day,/)
-
-      await expect(page.getByRole('heading', { level: 2, name: 'My course' })).toBeVisible()
-      await expect(page.getByText('My Status')).toBeVisible()
-      await expect(page.getByText('Fees Paid')).toBeVisible()
-
-      await expect(page.getByRole('heading', { level: 2, name: 'My Payments' })).toBeVisible()
-      await expect(page.getByRole('columnheader', { name: 'Invoice' })).toBeVisible()
-      await expect(page.getByRole('columnheader', { name: 'Method' })).toBeVisible()
-      await expect(page.getByRole('columnheader', { name: 'Date' })).toBeVisible()
-      await expect(page.getByRole('columnheader', { name: 'Amount' })).toBeVisible()
-
-      await page.setViewportSize({ width: 390, height: 780 })
-      const overflowOk = await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth,
-      )
-      expect(overflowOk).toBe(true)
-    })
-  })
 })

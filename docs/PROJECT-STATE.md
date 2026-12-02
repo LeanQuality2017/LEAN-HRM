@@ -60,9 +60,10 @@ Completed P7 Operations Ledger UI phases (Phases 1–9, `docs/ui/DESIGN.md` lock
 
 ## 6. Known open items, in priority order
 
-1. **Human UI walkthrough by owner (NOT DONE)**: Manual end-to-end verification by the owner across HR (`hr.alpha`), employee, manager, and student accounts has not happened yet.
+1. **Human UI walkthrough by owner (NOT DONE)**: Manual end-to-end verification by the owner across HR (`hr.alpha`), employee, and manager accounts has not happened yet.
 2. **Tracked item — `PayrollRunData` / `PayrollRowActions` `Number()` prop contract**: `src/app/(app)/payroll/page.tsx` still passes `Number()`-coerced numeric props to `PayrollRunData` / `PayrollRowActions` (tracked for follow-up cleanup).
 3. **Skill churn in local tree (uncommitted, owner decision pending)**: Local working-tree deletions/modifications under `my-ai-skills/**`, `skills-lock.json`, and untracked `.agents/skills/improve-ui/` remain uncommitted pending owner decision.
+4. **Owner decision (locked) — Student portal login removed**: Students have NO portal login. Institute HR adds and manages student records in `/institute/students` (office-use only). Existing `STUDENT` `User` rows stay in the DB but are rejected at `authorize()` with generic invalid-credentials behaviour.
 
 ## 7. How to verify anything, in one page
 

@@ -2,7 +2,6 @@ import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
-import { hashPassword } from '@/lib/password'
 import { ROLES, STUDENT_STATUS } from '@/lib/constants'
 import { validateBody, studentCreateSchema, studentUpdateSchema } from '@/lib/validation'
 import { serializeMoney } from '@/lib/payroll/money'
@@ -102,7 +101,7 @@ export async function GET(req: Request) {
   })
 }
 
-// POST /api/students - register student (optionally with portal login)
+// POST /api/students - register student
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
@@ -130,29 +129,11 @@ export async function POST(req: Request) {
     })
 
     const student = await db.$transaction(async (tx) => {
-      let userId: string | null = null
-      if (body.email && body.password) {
-        const email = body.email.toLowerCase().trim()
-        const exists = await tx.user.findUnique({ where: { email } })
-        if (exists) throw new ApiError(409, 'A user with this email already exists')
-        const u = await tx.user.create({
-          data: {
-            email,
-            name: body.name,
-            role: ROLES.STUDENT,
-            phone: body.phone ?? null,
-            passwordHash: hashPassword(body.password),
-          },
-        })
-        userId = u.id
-      }
-
       const count = await tx.student.count()
       const code = 'STU-' + String(count + 1).padStart(4, '0')
       const createdStudent = await tx.student.create({
         data: {
           companyId,
-          userId,
           code,
           name: body.name,
           email: body.email ?? null,

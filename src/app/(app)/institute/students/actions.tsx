@@ -16,7 +16,7 @@ export function AddStudentButton({ batches }: { batches: { id: string; name: str
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [form, setForm] = useState({ name: '', email: '', phone: '', qualification: '', status: 'ENQUIRY', batchId: 'none', password: '' })
+  const [form, setForm] = useState({ name: '', email: '', phone: '', qualification: '', status: 'ENQUIRY', batchId: 'none' })
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -37,9 +37,9 @@ export function AddStudentButton({ batches }: { batches: { id: string; name: str
       setError(msg)
       return toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
-    toast({ title: 'Student registered', description: form.email && form.password ? 'Portal login created.' : 'No login created (email/password optional).' })
+    toast({ title: 'Student registered.' })
     setOpen(false)
-    setForm({ name: '', email: '', phone: '', qualification: '', status: 'ENQUIRY', batchId: 'none', password: '' })
+    setForm({ name: '', email: '', phone: '', qualification: '', status: 'ENQUIRY', batchId: 'none' })
     router.refresh()
   }
 
@@ -91,13 +91,6 @@ export function AddStudentButton({ batches }: { batches: { id: string; name: str
                   {batches.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </div>
-          </div>
-          <div className="rounded-md border p-3 space-y-2.5">
-            <p className="text-xs font-medium text-muted-foreground">Student portal login (optional, needs email)</p>
-            <div className="space-y-1.5">
-              <Label htmlFor="add-student-password">Password</Label>
-              <Input id="add-student-password" name="password" type="password" className="min-h-11" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="min 6 chars" />
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-1">
