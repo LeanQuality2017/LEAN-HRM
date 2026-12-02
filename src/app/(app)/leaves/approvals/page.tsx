@@ -3,7 +3,6 @@ export const dynamic = 'force-dynamic'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { ReviewButtons } from './review-buttons'
 import { fmtDate } from '@/lib/constants'
 import { CalendarX } from 'lucide-react'
@@ -78,31 +77,34 @@ export default async function LeaveApprovalsPage({ searchParams }: { searchParam
         <CardContent className="p-0">
           <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
+              <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
                 <tr>
-                  <th className="p-3 font-medium">Employee</th>
-                  <th className="p-3 font-medium">Type</th>
-                  <th className="p-3 font-medium">Dates</th>
-                  <th className="p-3 font-medium">Days</th>
-                  <th className="p-3 font-medium">Reason</th>
-                  <th className="p-3 font-medium">Applied</th>
-                  <th className="p-3 font-medium">Action</th>
+                  <th scope="col" className="p-3 font-medium">Employee</th>
+                  <th scope="col" className="p-3 font-medium">Type</th>
+                  <th scope="col" className="p-3 font-medium">Dates</th>
+                  <th scope="col" className="p-3 text-right font-medium">Days</th>
+                  <th scope="col" className="p-3 font-medium">Reason</th>
+                  <th scope="col" className="p-3 font-medium">Applied</th>
+                  <th scope="col" className="p-3 text-right font-medium">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {requests.map((l) => (
                   <tr key={l.id} className="border-t hover:bg-muted/40">
-                    <td className="p-3"><div className="font-medium">{l.employee.user.name}</div><div className="text-xs text-muted-foreground">{l.employee.employeeCode}</div></td>
+                    <td className="p-3">
+                      <div className="font-medium">{l.employee.user.name}</div>
+                      <div className="text-xs font-mono text-muted-foreground">{l.employee.employeeCode}</div>
+                    </td>
                     <td className="p-3">{l.leaveType.name}</td>
-                    <td className="p-3 whitespace-nowrap">{fmtDate(l.startDate)} → {fmtDate(l.endDate)}</td>
-                    <td className="p-3"><Badge variant="outline">{l.days}</Badge></td>
+                    <td className="p-3 whitespace-nowrap tabular-nums">{fmtDate(l.startDate)} to {fmtDate(l.endDate)}</td>
+                    <td className="p-3 text-right tabular-nums font-medium">{l.days}</td>
                     <td className="p-3 max-w-[220px] truncate" title={l.reason}>{l.reason}</td>
-                    <td className="p-3 whitespace-nowrap text-xs text-muted-foreground">{fmtDate(l.createdAt)}</td>
-                    <td className="p-3"><ReviewButtons id={l.id} /></td>
+                    <td className="p-3 whitespace-nowrap text-xs text-muted-foreground tabular-nums">{fmtDate(l.createdAt)}</td>
+                    <td className="p-3 text-right"><ReviewButtons id={l.id} /></td>
                   </tr>
                 ))}
                 {!requests.length && (
-                  <tr><td colSpan={7} className="p-8 text-center text-muted-foreground"><CalendarX className="h-8 w-8 mx-auto mb-2 opacity-40" />No pending leave requests. All caught up! 🎉</td></tr>
+                  <tr><td colSpan={7} className="p-8 text-center text-muted-foreground"><CalendarX className="h-8 w-8 mx-auto mb-2 opacity-40" />No pending leave requests.</td></tr>
                 )}
               </tbody>
             </table>
