@@ -155,7 +155,7 @@ export function AppShell({
             className="hidden md:flex items-center gap-1.5 ml-2 text-xs text-muted-foreground tabular-nums"
             aria-label="Accessible companies"
           >
-            <span className="text-foreground font-semibold tracking-wide uppercase">Ctx:</span>
+            <span className="text-foreground font-semibold tracking-wide uppercase">Companies:</span>
             {companies.map((c, i) => (
               <span key={c.id} className="flex items-center gap-1.5">
                 {i > 0 && <span aria-hidden="true">·</span>}
@@ -169,7 +169,7 @@ export function AppShell({
             className="md:hidden ml-1 text-xs text-muted-foreground tabular-nums"
             aria-label="Accessible companies"
           >
-            <span className="text-foreground font-semibold uppercase">Ctx:</span>{' '}
+            <span className="text-foreground font-semibold uppercase">Companies:</span>{' '}
             <span>{ledgerSummary}</span>
           </div>
           <div className="ml-auto flex items-center gap-1">
