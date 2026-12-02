@@ -3,7 +3,6 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { ProfileForms } from './profile-forms'
 import { ROLE_LABELS, fmtDate } from '@/lib/constants'
 
@@ -44,26 +43,51 @@ export default async function ProfilePage() {
 
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-sm">Account</CardTitle></CardHeader>
-        <CardContent className="flex flex-wrap gap-2 items-center">
-          <Badge className="bg-teal-700">{ROLE_LABELS[user.role]}</Badge>
-          {user.employee && <Badge variant="outline">{user.employee.employeeCode}</Badge>}
-          {user.employee && user.employee.assignments.map((a) => (
-            <Badge key={a.id} variant="outline" className={a.isPrimary ? 'border-teal-600 text-teal-700' : ''}>
-              {a.company.code}{a.isPrimary ? ' · primary' : ''}
-            </Badge>
-          ))}
-          {user.student && <Badge variant="outline">{user.student.code}</Badge>}
-          <span className="text-xs text-muted-foreground ml-auto">Member since {fmtDate(user.createdAt)}</span>
+        <CardContent className="p-0">
+          <div className="divide-y divide-border text-sm">
+            <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs text-muted-foreground">Role</span>
+              <span className="font-medium text-teal-700">{ROLE_LABELS[user.role]}</span>
+            </div>
+            {user.employee && (
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs text-muted-foreground">Employee Code</span>
+                <span className="font-mono text-xs font-medium">{user.employee.employeeCode}</span>
+              </div>
+            )}
+            {user.employee && user.employee.assignments.length > 0 && (
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs text-muted-foreground">Companies</span>
+                <span className="text-xs space-x-2">
+                  {user.employee.assignments.map((a) => (
+                    <span key={a.id} className={a.isPrimary ? 'font-mono font-medium text-teal-700' : 'font-mono text-muted-foreground'}>
+                      {a.company.code}{a.isPrimary ? ' (primary)' : ''}
+                    </span>
+                  ))}
+                </span>
+              </div>
+            )}
+            {user.student && (
+              <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs text-muted-foreground">Student Code</span>
+                <span className="font-mono text-xs font-medium">{user.student.code}</span>
+              </div>
+            )}
+            <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs text-muted-foreground">Member Since</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{fmtDate(user.createdAt)}</span>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
       {user.employee && (
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">Employment Details</CardTitle></CardHeader>
-          <CardContent className="grid gap-2 text-sm sm:grid-cols-3">
+          <CardContent className="grid gap-3 text-sm sm:grid-cols-3">
             <div><span className="text-muted-foreground text-xs block">Designation</span>{user.employee.designation}</div>
-            <div><span className="text-muted-foreground text-xs block">Joined</span>{fmtDate(user.employee.joinedAt)}</div>
-            <div><span className="text-muted-foreground text-xs block">Reporting Manager</span>{user.employee.manager?.user.name ?? '—'}</div>
+            <div><span className="text-muted-foreground text-xs block">Joined</span><span className="tabular-nums">{fmtDate(user.employee.joinedAt)}</span></div>
+            <div><span className="text-muted-foreground text-xs block">Reporting Manager</span>{user.employee.manager?.user.name ?? '-'}</div>
           </CardContent>
         </Card>
       )}
@@ -71,10 +95,10 @@ export default async function ProfilePage() {
       {user.student && (
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">Training Details</CardTitle></CardHeader>
-          <CardContent className="text-sm space-y-1">
-            <div><span className="text-muted-foreground text-xs block mr-2 inline">Status</span>{user.student.status}</div>
+          <CardContent className="text-sm space-y-1.5">
+            <div><span className="text-muted-foreground text-xs mr-2">Status</span><span className="font-medium">{user.student.status}</span></div>
             {user.student.enrollments.map((en) => (
-              <div key={en.id}><span className="text-muted-foreground text-xs block mr-2 inline">Batch</span>{en.batch.name} ({en.batch.course.name}) · {en.status}</div>
+              <div key={en.id}><span className="text-muted-foreground text-xs mr-2">Batch</span>{en.batch.name} ({en.batch.course.name}) · {en.status}</div>
             ))}
           </CardContent>
         </Card>

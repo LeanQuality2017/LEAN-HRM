@@ -6,7 +6,6 @@ import { db } from '@/lib/db'
 import { getScopedCompanyIds } from '@/lib/api-auth'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ToggleCompanyButton } from './actions'
 import { fmtDate } from '@/lib/constants'
@@ -60,13 +59,13 @@ export default async function CompaniesPage() {
                 <CardTitle className="text-sm flex items-center gap-2">
                   <Building2 className="h-4 w-4 text-teal-700" /> {c.name}
                 </CardTitle>
-                <p className="text-xs text-muted-foreground mt-0.5">{c.code} · joined {fmtDate(c.createdAt)}</p>
+                <p className="text-xs text-muted-foreground mt-0.5 tabular-nums"><span className="font-mono">{c.code}</span> · joined {fmtDate(c.createdAt)}</p>
               </div>
-              <div className="flex flex-col items-end gap-1">
-                <Badge className={c.type === 'INSTITUTE' ? 'bg-violet-100 text-violet-800 border-0 text-[10px]' : 'bg-teal-100 text-teal-800 border-0 text-[10px]'}>
+              <div className="flex flex-col items-end gap-0.5 text-right">
+                <span className={`text-xs font-medium ${c.type === 'INSTITUTE' ? 'text-teal-700' : 'text-muted-foreground'}`}>
                   {c.type === 'INSTITUTE' ? 'Training & Placement' : 'Company'}
-                </Badge>
-                {!c.isActive && <Badge variant="destructive" className="text-[10px]">DISABLED</Badge>}
+                </span>
+                {!c.isActive && <span className="text-xs font-medium text-destructive">DISABLED</span>}
               </div>
             </CardHeader>
             <CardContent>
@@ -74,14 +73,14 @@ export default async function CompaniesPage() {
                 <div className="rounded-md bg-muted/60 p-2 flex items-center gap-2">
                   <Users className="h-4 w-4 text-muted-foreground" />
                   <div>
-                    <div className="font-semibold">{statMap[c.id]?.employees ?? 0}</div>
+                    <div className="font-semibold tabular-nums">{statMap[c.id]?.employees ?? 0}</div>
                     <div className="text-[10px] text-muted-foreground">employees</div>
                   </div>
                 </div>
                 <div className="rounded-md bg-muted/60 p-2 flex items-center gap-2">
                   <CalendarCheck className="h-4 w-4 text-muted-foreground" />
                   <div>
-                    <div className="font-semibold">{c._count.attendance}</div>
+                    <div className="font-semibold tabular-nums">{c._count.attendance}</div>
                     <div className="text-[10px] text-muted-foreground">attendance logs</div>
                   </div>
                 </div>
@@ -89,15 +88,15 @@ export default async function CompaniesPage() {
                   <div className="rounded-md bg-muted/60 p-2 flex items-center gap-2 col-span-2">
                     <GraduationCap className="h-4 w-4 text-muted-foreground" />
                     <div>
-                      <div className="font-semibold">{statMap[c.id]?.students ?? 0}</div>
+                      <div className="font-semibold tabular-nums">{statMap[c.id]?.students ?? 0}</div>
                       <div className="text-[10px] text-muted-foreground">students</div>
                     </div>
                   </div>
                 )}
               </div>
-              {c.address && <p className="text-xs text-muted-foreground mt-2">📍 {c.address}</p>}
-              <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t">
-                <Button asChild size="sm" variant="outline" className="text-xs">
+              {c.address && <p className="text-xs text-muted-foreground mt-2">{c.address}</p>}
+              <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-border">
+                <Button asChild size="sm" variant="outline" className="min-h-11 text-xs">
                   <Link href={`/companies/${c.id}`}>
                     Manage & Drill Down <ArrowRight className="h-3 w-3 ml-1" />
                   </Link>

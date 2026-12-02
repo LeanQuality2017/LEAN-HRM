@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 
@@ -90,10 +90,10 @@ export function AuditView({
           <CardTitle className="text-sm font-semibold">Filter Logs</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <label className="text-xs text-muted-foreground">User</label>
+          <div className="space-y-1.5">
+            <Label htmlFor="audit-user" className="text-xs text-muted-foreground">User</Label>
             <Select value={selectedUser} onValueChange={handleUserChange}>
-              <SelectTrigger>
+              <SelectTrigger id="audit-user" name="userId" className="min-h-11">
                 <SelectValue placeholder="All users" />
               </SelectTrigger>
               <SelectContent>
@@ -107,10 +107,10 @@ export function AuditView({
             </Select>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-xs text-muted-foreground">Action</label>
+          <div className="space-y-1.5">
+            <Label htmlFor="audit-action" className="text-xs text-muted-foreground">Action</Label>
             <Select value={selectedAction} onValueChange={handleActionChange}>
-              <SelectTrigger>
+              <SelectTrigger id="audit-action" name="action" className="min-h-11">
                 <SelectValue placeholder="All actions" />
               </SelectTrigger>
               <SelectContent>
@@ -129,36 +129,36 @@ export function AuditView({
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-sm font-semibold">
+            <CardTitle className="text-sm font-semibold tabular-nums">
               Events ({total})
             </CardTitle>
             {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
           </div>
         </CardHeader>
-        <CardContent>
-          <div className="overflow-x-auto">
+        <CardContent className="p-0">
+          <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
             <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b bg-muted/40 text-muted-foreground">
-                  <th className="p-2 font-medium">Time</th>
-                  <th className="p-2 font-medium">User</th>
-                  <th className="p-2 font-medium">Action</th>
-                  <th className="p-2 font-medium">Entity</th>
-                  <th className="p-2 font-medium">Entity ID</th>
-                  <th className="p-2 font-medium">Details</th>
+              <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10">
+                <tr className="border-b border-border text-muted-foreground">
+                  <th scope="col" className="p-3 font-medium">Time</th>
+                  <th scope="col" className="p-3 font-medium">User</th>
+                  <th scope="col" className="p-3 font-medium">Action</th>
+                  <th scope="col" className="p-3 font-medium">Entity</th>
+                  <th scope="col" className="p-3 font-medium">Entity ID</th>
+                  <th scope="col" className="p-3 font-medium">Details</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="divide-y divide-border">
                 {logs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-4 text-center text-muted-foreground">
+                    <td colSpan={6} className="p-6 text-center text-muted-foreground">
                       No audit events found.
                     </td>
                   </tr>
                 ) : (
                   logs.map((log) => (
                     <tr key={log.id} className="hover:bg-muted/20">
-                      <td className="p-2 whitespace-nowrap text-muted-foreground">
+                      <td className="p-3 whitespace-nowrap text-muted-foreground tabular-nums">
                         {new Date(log.createdAt).toLocaleString('en-IN', {
                           day: '2-digit',
                           month: 'short',
@@ -167,22 +167,20 @@ export function AuditView({
                           minute: '2-digit',
                         })}
                       </td>
-                      <td className="p-2 whitespace-nowrap">
+                      <td className="p-3 whitespace-nowrap">
                         <div className="font-medium text-foreground">{log.user?.name ?? 'Unknown'}</div>
                         <div className="text-[10px] text-muted-foreground">{log.user?.email ?? log.userId}</div>
                       </td>
-                      <td className="p-2 whitespace-nowrap">
-                        <Badge variant="outline" className="font-mono text-[10px]">
-                          {log.action}
-                        </Badge>
+                      <td className="p-3 whitespace-nowrap font-mono text-xs text-foreground">
+                        {log.action}
                       </td>
-                      <td className="p-2 whitespace-nowrap font-medium text-foreground">
+                      <td className="p-3 whitespace-nowrap font-medium text-foreground">
                         {log.entity}
                       </td>
-                      <td className="p-2 whitespace-nowrap font-mono text-[10px] text-muted-foreground">
+                      <td className="p-3 whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
                         {log.entityId || '-'}
                       </td>
-                      <td className="p-2 text-[11px] text-muted-foreground max-w-xs truncate" title={log.meta || ''}>
+                      <td className="p-3 text-xs text-muted-foreground max-w-xs truncate" title={log.meta || ''}>
                         {log.meta || '-'}
                       </td>
                     </tr>
@@ -192,34 +190,35 @@ export function AuditView({
             </table>
           </div>
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between gap-4 py-4 px-2 text-xs text-muted-foreground">
-              <div>
-                Showing page <span className="font-medium text-foreground">{page}</span> of{' '}
-                <span className="font-medium text-foreground">{totalPages}</span> ({total} items)
-              </div>
+          <div className="flex items-center justify-between gap-4 py-3 px-3 border-t border-border bg-muted/20 text-xs text-muted-foreground">
+            <div className="tabular-nums">
+              Showing {total === 0 ? 0 : (page - 1) * pageSize + 1} to {Math.min(page * pageSize, total)} of {total} records
+            </div>
+            {totalPages > 1 && (
               <div className="flex items-center gap-2">
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 text-xs"
+                  className="min-h-11 text-xs"
                   disabled={page <= 1 || loading}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                 >
                   <ChevronLeft className="h-4 w-4 mr-1" /> Prev
                 </Button>
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 text-xs"
+                  className="min-h-11 text-xs"
                   disabled={page >= totalPages || loading}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 >
                   Next <ChevronRight className="h-4 w-4 ml-1" />
                 </Button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </CardContent>
       </Card>
     </div>

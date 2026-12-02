@@ -5,7 +5,6 @@ import { notFound } from 'next/navigation'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { fmtDate } from '@/lib/constants'
@@ -188,35 +187,27 @@ export default async function CompanyDrillDownPage({
       {/* Navigation / Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-3">
-          <Button asChild variant="ghost" size="sm" className="h-8 px-2 text-muted-foreground">
+          <Button asChild variant="ghost" size="sm" className="min-h-11 px-2 text-muted-foreground">
             <Link href="/companies">
               <ArrowLeft className="h-4 w-4 mr-1" />
               Companies
             </Link>
           </Button>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl font-bold flex items-center gap-2">
                 <Building2 className="h-5 w-5 text-teal-700" />
                 {company.name}
               </h1>
-              <Badge
-                className={
-                  isInstitute
-                    ? 'bg-violet-100 text-violet-800 border-0 text-[10px]'
-                    : 'bg-teal-100 text-teal-800 border-0 text-[10px]'
-                }
-              >
+              <span className={`text-xs font-medium ${isInstitute ? 'text-teal-700' : 'text-muted-foreground'}`}>
                 {isInstitute ? 'Training & Placement' : 'Company'}
-              </Badge>
+              </span>
               {!company.isActive && (
-                <Badge variant="destructive" className="text-[10px]">
-                  DISABLED
-                </Badge>
+                <span className="text-xs font-medium text-destructive">DISABLED</span>
               )}
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Code: {company.code} · Joined {fmtDate(company.createdAt)} · Weekly off: {formatWeeklyOffDays(company.weeklyOffDays)}
+            <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">
+              Code: <span className="font-mono">{company.code}</span> · Joined {fmtDate(company.createdAt)} · Weekly off: {formatWeeklyOffDays(company.weeklyOffDays)}
             </p>
           </div>
         </div>
@@ -262,7 +253,7 @@ export default async function CompanyDrillDownPage({
             <Users className="h-4 w-4 text-teal-700" />
             <div className="text-xs text-muted-foreground">Headcount</div>
           </div>
-          <div className="text-xl font-bold mt-1">{headcount}</div>
+          <div className="text-xl font-bold mt-1 tabular-nums">{headcount}</div>
         </Card>
 
         <Card className="p-3">
@@ -270,7 +261,7 @@ export default async function CompanyDrillDownPage({
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             <div className="text-xs text-muted-foreground">Present</div>
           </div>
-          <div className="text-xl font-bold mt-1 text-emerald-700">{presentCount}</div>
+          <div className="text-xl font-bold mt-1 text-emerald-700 tabular-nums">{presentCount}</div>
         </Card>
 
         <Card className="p-3">
@@ -278,31 +269,31 @@ export default async function CompanyDrillDownPage({
             <Clock className="h-4 w-4 text-amber-600" />
             <div className="text-xs text-muted-foreground">Late</div>
           </div>
-          <div className="text-xl font-bold mt-1 text-amber-700">{lateCount}</div>
+          <div className="text-xl font-bold mt-1 text-amber-700 tabular-nums">{lateCount}</div>
         </Card>
 
         <Card className="p-3">
           <div className="flex items-center gap-2">
-            <XCircle className="h-4 w-4 text-rose-600" />
+            <XCircle className="h-4 w-4 text-destructive" />
             <div className="text-xs text-muted-foreground">Absent</div>
           </div>
-          <div className="text-xl font-bold mt-1 text-rose-700">{absentCount}</div>
+          <div className="text-xl font-bold mt-1 text-destructive tabular-nums">{absentCount}</div>
         </Card>
 
         <Card className="p-3">
           <div className="flex items-center gap-2">
-            <CalendarOff className="h-4 w-4 text-blue-600" />
+            <CalendarOff className="h-4 w-4 text-muted-foreground" />
             <div className="text-xs text-muted-foreground">On Leave</div>
           </div>
-          <div className="text-xl font-bold mt-1 text-blue-700">{onLeaveCount}</div>
+          <div className="text-xl font-bold mt-1 text-foreground tabular-nums">{onLeaveCount}</div>
         </Card>
 
         <Card className="p-3">
           <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-orange-600" />
+            <Clock className="h-4 w-4 text-amber-600" />
             <div className="text-xs text-muted-foreground">Pending Leaves</div>
           </div>
-          <div className="text-xl font-bold mt-1 text-orange-700">{pendingLeaves}</div>
+          <div className="text-xl font-bold mt-1 text-amber-700 tabular-nums">{pendingLeaves}</div>
         </Card>
       </div>
 
@@ -334,16 +325,16 @@ export default async function CompanyDrillDownPage({
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
                 <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b bg-muted/40 text-muted-foreground text-left">
-                      <th className="py-2.5 px-3 font-medium">Code</th>
-                      <th className="py-2.5 px-3 font-medium">Name</th>
-                      <th className="py-2.5 px-3 font-medium">Designation</th>
-                      <th className="py-2.5 px-3 font-medium">Type</th>
-                      <th className="py-2.5 px-3 font-medium">Status</th>
-                      {isAdmin && <th className="py-2.5 px-3 font-medium text-right">Actions</th>}
+                  <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
+                    <tr className="border-b border-border text-muted-foreground">
+                      <th scope="col" className="py-2.5 px-3 font-medium">Code</th>
+                      <th scope="col" className="py-2.5 px-3 font-medium">Name</th>
+                      <th scope="col" className="py-2.5 px-3 font-medium">Designation</th>
+                      <th scope="col" className="py-2.5 px-3 font-medium">Type</th>
+                      <th scope="col" className="py-2.5 px-3 font-medium">Status</th>
+                      {isAdmin && <th scope="col" className="py-2.5 px-3 font-medium text-right">Actions</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -358,7 +349,7 @@ export default async function CompanyDrillDownPage({
                       </tr>
                     ) : (
                       company.assignments.map((a) => (
-                        <tr key={a.id} className="border-b last:border-0 hover:bg-muted/20">
+                        <tr key={a.id} className="border-t border-border hover:bg-muted/20">
                           <td className="py-2 px-3 font-mono text-[11px] font-semibold text-teal-800">
                             {a.employee.employeeCode}
                           </td>
@@ -374,27 +365,14 @@ export default async function CompanyDrillDownPage({
                             {a.designation}
                           </td>
                           <td className="py-2 px-3">
-                            {a.isPrimary ? (
-                              <Badge className="bg-teal-100 text-teal-800 border-0 text-[10px]">
-                                Primary
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline" className="text-[10px] text-muted-foreground">
-                                Secondary
-                              </Badge>
-                            )}
+                            <span className={a.isPrimary ? 'text-teal-700 font-medium' : 'text-muted-foreground'}>
+                              {a.isPrimary ? 'Primary' : 'Secondary'}
+                            </span>
                           </td>
                           <td className="py-2 px-3">
-                            <Badge
-                              variant={a.employee.status === 'ACTIVE' ? 'default' : 'secondary'}
-                              className={
-                                a.employee.status === 'ACTIVE'
-                                  ? 'bg-emerald-100 text-emerald-800 border-0 text-[10px]'
-                                  : 'text-[10px]'
-                              }
-                            >
+                            <span className={a.employee.status === 'ACTIVE' ? 'text-emerald-700 font-medium' : 'text-muted-foreground'}>
                               {a.employee.status}
-                            </Badge>
+                            </span>
                           </td>
                           {isAdmin && (
                             <td className="py-2 px-3 text-right">
@@ -439,15 +417,15 @@ export default async function CompanyDrillDownPage({
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
                   <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b bg-muted/40 text-muted-foreground text-left">
-                        <th className="py-2.5 px-3 font-medium">Student Code</th>
-                        <th className="py-2.5 px-3 font-medium">Name</th>
-                        <th className="py-2.5 px-3 font-medium">Course / Batch</th>
-                        <th className="py-2.5 px-3 font-medium">Status</th>
-                        <th className="py-2.5 px-3 font-medium">Joined</th>
+                    <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
+                      <tr className="border-b border-border text-muted-foreground">
+                        <th scope="col" className="py-2.5 px-3 font-medium">Student Code</th>
+                        <th scope="col" className="py-2.5 px-3 font-medium">Name</th>
+                        <th scope="col" className="py-2.5 px-3 font-medium">Course / Batch</th>
+                        <th scope="col" className="py-2.5 px-3 font-medium">Status</th>
+                        <th scope="col" className="py-2.5 px-3 font-medium">Joined</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -466,9 +444,9 @@ export default async function CompanyDrillDownPage({
                           return (
                             <tr
                               key={stu.id}
-                              className="border-b last:border-0 hover:bg-muted/20"
+                              className="border-t border-border hover:bg-muted/20"
                             >
-                              <td className="py-2 px-3 font-mono text-[11px] font-semibold text-violet-800">
+                              <td className="py-2 px-3 font-mono text-[11px] font-semibold text-teal-800">
                                 {stu.code}
                               </td>
                               <td className="py-2 px-3">
@@ -483,19 +461,19 @@ export default async function CompanyDrillDownPage({
                                 {courseBatch}
                               </td>
                               <td className="py-2 px-3">
-                                <Badge
+                                <span
                                   className={
                                     stu.status === 'PLACED'
-                                      ? 'bg-emerald-100 text-emerald-800 border-0 text-[10px]'
+                                      ? 'text-emerald-700 font-medium'
                                       : stu.status === 'ENROLLED'
-                                      ? 'bg-teal-100 text-teal-800 border-0 text-[10px]'
-                                      : 'bg-muted text-muted-foreground border-0 text-[10px]'
+                                        ? 'text-foreground font-medium'
+                                        : 'text-muted-foreground'
                                   }
                                 >
                                   {stu.status}
-                                </Badge>
+                                </span>
                               </td>
-                              <td className="py-2 px-3 text-muted-foreground">
+                              <td className="py-2 px-3 text-muted-foreground tabular-nums">
                                 {fmtDate(stu.createdAt)}
                               </td>
                             </tr>
