@@ -6,11 +6,11 @@ UniHR is a multi-company HRMS for a group of three companies: two normal compani
 
 ## 2. The three companies and who administers them
 
-- `ALPHA` (Alpha Technologies): normal company (`NORMAL`).
-- `BETA` (Beta Solutions): normal company (`NORMAL`).
-- `YBW` (Ybroworlld Placement Institute): training and placement institute (`INSTITUTE`).
+- `LQS` (LeanQuality Solutions India Pvt. Ltd.): normal company (`NORMAL`). Formerly `ALPHA`.
+- `LKE` (Lean K (KEI) Services (I) Pvt. Ltd.): normal company (`NORMAL`). Formerly `BETA`.
+- `YBW` (Ybroworlld Placement Institute): training and placement institute (`INSTITUTE`). Formerly `SKILL`.
 
-`SUPER_ADMIN` sees and administers all companies (`getScopedCompanyIds` returns `null`). `COMPANY_ADMIN` is scoped to all three companies via `UserCompanyScope`. Each `HR` account is scoped to a single company (`hr.alpha@unihr.test` -> `ALPHA`, `hr.beta@unihr.test` -> `BETA`, `hr.ybw@unihr.test` -> `YBW`).
+`SUPER_ADMIN` sees and administers all companies (`getScopedCompanyIds` returns `null`). `COMPANY_ADMIN` is scoped to all three companies via `UserCompanyScope`. Each `HR` account is scoped to a single company (`hr.alpha@unihr.test` -> `LQS`, `hr.beta@unihr.test` -> `LKE`, `hr.ybw@unihr.test` -> `YBW`).
 
 Scoping is enforced in two places:
 - API routes: `getScopedCompanyIds` (and `assertCompanyInScope`) in `src/lib/api-auth.ts`.
@@ -57,7 +57,7 @@ Verified on branch `fix/p1-audit-remediation` at head commit `1391c1b` (`docs: p
 
 ## 6. Known open items, in priority order
 
-1. **Undecided week-off business policy**: `Company.weeklyOffDays` defaults to `[0]` (Sunday), read at `src/lib/calendar/resolver.ts:70-77` and `:124-129`. Until the business owners decide the week-off rule per company, week-off pay in payroll may be wrong. This is a missing business decision, not a code bug.
+1. **Week-off business policy (RESOLVED)**: `LQS`, `LKE`, and `YBW` all follow Sunday-only (`weeklyOffDays = [0]`), enforced via collision-safe migration, pure `src/lib/calendar/week-off.ts`, `PATCH /api/calendar/week-off`, and `/settings/week-off`.
 2. **Institute money arithmetic unverified post-Decimal migration**: The following paths have not been re-checked since the `Prisma.Decimal` migration: `src/app/(app)/institute/students/page.tsx:104`, `src/app/(app)/institute/placements/page.tsx:33`, `src/app/api/export/[type]/route.ts:136-139` and `:239`, `src/app/api/fees/route.ts:30,40,111,138`.
 3. **Company enable/disable toggle lacks real-DB test**: `PATCH /api/companies` (`isActive` toggle) is covered by mocked unit tests only; no real-database test proves the database row flips.
 4. **No browser end-to-end tests**: `@playwright/test` is installed in `package.json`, but no E2E browser test suite exists yet (unverified in browser).

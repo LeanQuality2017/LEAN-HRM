@@ -66,6 +66,10 @@ const { mockDb, getAuthContext, setAuthContext, getScopedIds, setScopedIds } = v
     },
     holiday: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
+    },
+    calendarOverride: {
+      findUnique: vi.fn(),
     },
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'audit_test_id' }),
@@ -144,10 +148,14 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
     })
   }
 
-  // Calculate dynamic date relative to current time
+  // Calculate dynamic date relative to current time (avoid Sunday so happy path is a working day)
   const now = new Date()
   const todayStr = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0]
-  const twoDaysAgo = new Date(now.getTime() - 2 * 86400000)
+  const rawTwoDaysAgo = new Date(now.getTime() - 2 * 86400000)
+  const twoDaysAgo =
+    rawTwoDaysAgo.getUTCDay() === 0
+      ? new Date(rawTwoDaysAgo.getTime() - 86400000)
+      : rawTwoDaysAgo
   const twoDaysAgoStr = twoDaysAgo.toISOString().split('T')[0]
   const fortyDaysAgo = new Date(now.getTime() - 40 * 86400000)
   const fortyDaysAgoStr = fortyDaysAgo.toISOString().split('T')[0]
@@ -178,9 +186,12 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
     })
     mockDb.payroll.findFirst.mockResolvedValue(null)
     mockDb.attendanceRegularisation.findFirst.mockResolvedValue(null)
+    mockDb.company.findUnique.mockResolvedValue({ timezone: 'Asia/Kolkata', weeklyOffDays: [0] })
     mockDb.employeeShiftAssignment.findFirst.mockResolvedValue(null)
     mockDb.shift.findFirst.mockResolvedValue(shift930)
+    mockDb.calendarOverride.findUnique.mockResolvedValue(null)
     mockDb.holiday.findUnique.mockResolvedValue(null)
+    mockDb.holiday.findFirst.mockResolvedValue(null)
     mockDb.attendance.findUnique.mockResolvedValue(null)
 
     mockDb.attendanceRegularisation.create.mockImplementation(async (args: { data: Record<string, unknown> }) => ({
@@ -632,6 +643,59 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
     const json = (await res.json()) as { ok: boolean }
     expect(json.ok).toBe(true)
     expect(mockDb.attendanceRegularisation.update).toHaveBeenCalled()
+  })
+
+  // 11. SUNDAY REGULARISATION PARITY: classifies as WEEK_OFF with weekoffMultiplier OT
+  it('11. Sunday regularisation approval classifies as WEEK_OFF with weekoffMultiplier OT', async () => {
+    const sundayOffset = now.getUTCDay() === 0 ? 7 : now.getUTCDay()
+    const recentSunday = new Date(now.getTime() - sundayOffset * 86400000)
+    const recentSundayStr = recentSunday.toISOString().split('T')[0]
+
+    mockDb.attendanceRegularisation.findUnique.mockResolvedValue({
+      id: 'reg_sunday_1',
+      employeeId: 'emp_1',
+      companyId: 'company_alpha',
+      date: new Date(`${recentSundayStr}T00:00:00.000Z`),
+      requestedCheckIn: new Date(`${recentSundayStr}T04:00:00.000Z`),
+      requestedCheckOut: new Date(`${recentSundayStr}T13:00:00.000Z`),
+      status: 'PENDING',
+      employee: {
+        id: 'emp_1',
+        employeeCode: 'EMP-001',
+        managerId: 'emp_mgr_1',
+        userId: 'user_emp_1',
+        user: { id: 'user_emp_1', role: ROLES.EMPLOYEE },
+      },
+    })
+
+    setAuthContext({
+      userId: 'user_mgr_1',
+      role: ROLES.MANAGER,
+      employeeId: 'emp_mgr_1',
+    })
+    setScopedIds(['company_alpha'])
+
+    const req = createJsonRequest(
+      'http://localhost:3001/api/attendance/regularisation/reg_sunday_1',
+      'PATCH',
+      { action: 'APPROVE', reviewComment: 'Approved Sunday support shift' }
+    )
+
+    const res = await reviewRegularisation(req, {
+      params: Promise.resolve({ id: 'reg_sunday_1' }),
+    })
+
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as {
+      ok: boolean
+      data: {
+        attendance: { status: string; otMinutes: number }
+      }
+    }
+    expect(json.ok).toBe(true)
+    expect(json.data.attendance.status).toBe(ATTENDANCE_STATUS.WEEK_OFF)
+    // 8h net worked (09:30-18:30 minus 60m break) * 2.00 weekoffMultiplier = 16h = 960 OT minutes
+    expect(json.data.attendance.otMinutes).toBe(960)
   })
 })
 

@@ -172,7 +172,7 @@ async function main() {
   record('V2.1', 'hr1 processes payroll -> AuditLog row exists with PAYROLL_PROCESS, Payroll, hr1 userId', 'AuditLog row exists', `AuditLog row exists: ${payrollAuditFound}`, payrollAuditFound)
 
   // 2.2 Approve a leave as manager1 -> row exists
-  const validLt = await db.leaveType.findFirst({ where: { company: { code: 'ALPHA' } } })
+  const validLt = await db.leaveType.findFirst({ where: { company: { code: 'LQS' } } })
   const dStart = '2026-12-15'
   const dEnd = '2026-12-16'
   const newLeave = await request('/api/leaves', {

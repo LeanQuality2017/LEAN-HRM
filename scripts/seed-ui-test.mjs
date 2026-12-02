@@ -80,7 +80,7 @@ async function main() {
   await prisma.company.deleteMany()
   await prisma.user.deleteMany()
 
-  // 1. Create the 3 companies with payRules (CALENDAR for LQS, FIXED_30 for LKEI, FIXED_26 for YBW)
+  // 1. Create the 3 companies with payRules (CALENDAR for LQS, FIXED_30 for LKE, FIXED_26 for YBW)
   const lqs = await prisma.company.create({
     data: {
       name: 'LeanQuality Solutions India Pvt. Ltd.',
@@ -106,10 +106,10 @@ async function main() {
     },
   })
 
-  const lkei = await prisma.company.create({
+  const lke = await prisma.company.create({
     data: {
       name: 'Lean K (KEI) Services (I) Pvt. Ltd.',
-      code: 'LKEI',
+      code: 'LKE',
       timezone: 'Asia/Kolkata',
       weeklyOffDays: [0],
       payRule: {
@@ -157,7 +157,7 @@ async function main() {
     },
   })
 
-  const allCompanies = [lqs.id, lkei.id, ybw.id]
+  const allCompanies = [lqs.id, lke.id, ybw.id]
 
   async function createStaff({ email, name, role, empCode, companyId, managerId = null, scopeCompanies = [] }) {
     const user = await prisma.user.create({
@@ -246,7 +246,7 @@ async function main() {
     role: 'HR',
     empCode: 'UI-HR-001',
     companyId: lqs.id,
-    scopeCompanies: [lqs.id, lkei.id],
+    scopeCompanies: [lqs.id, lke.id],
   })
 
   const hrYbw = await createStaff({
@@ -272,12 +272,12 @@ async function main() {
     name: 'UI Employee Two',
     role: 'EMPLOYEE',
     empCode: 'UI-EMP-002',
-    companyId: lkei.id,
+    companyId: lke.id,
     managerId: manager.employee.id,
   })
 
   // Past-month attendance set (October 2026):
-  // All LQS/LKEI staff present for all 31 days EXCEPT emp1 on 29-30 Oct 2026 so ONLY 2 exceptions appear.
+  // All LQS/LKE staff present for all 31 days EXCEPT emp1 on 29-30 Oct 2026 so ONLY 2 exceptions appear.
   const attRows = []
   const lqsFullStaff = [companyAdmin.employee.id, manager.employee.id, hr.employee.id]
   for (let d = 1; d <= 31; d++) {
@@ -289,7 +289,7 @@ async function main() {
     if (d !== 29 && d !== 30) {
       attRows.push({ employeeId: emp1.employee.id, companyId: lqs.id, date: dt, status, isLop: false, source: 'MANUAL' })
     }
-    attRows.push({ employeeId: emp2.employee.id, companyId: lkei.id, date: dt, status, isLop: false, source: 'MANUAL' })
+    attRows.push({ employeeId: emp2.employee.id, companyId: lke.id, date: dt, status, isLop: false, source: 'MANUAL' })
   }
   await prisma.attendance.createMany({ data: attRows })
 
@@ -366,9 +366,9 @@ async function main() {
     },
   })
 
-  const septRunLkei = await prisma.payrollRun.create({
+  const septRunLke = await prisma.payrollRun.create({
     data: {
-      companyId: lkei.id,
+      companyId: lke.id,
       month: 9,
       year: 2026,
       status: 'PROCESSED',
@@ -382,7 +382,7 @@ async function main() {
 
   await prisma.payrollLine.create({
     data: {
-      runId: septRunLkei.id,
+      runId: septRunLke.id,
       employeeId: emp2.employee.id,
       gross: new Prisma.Decimal('40000.00'),
       deductions: new Prisma.Decimal('0.00'),

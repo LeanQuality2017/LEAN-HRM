@@ -120,12 +120,22 @@ async function main() {
   if (!primary) {
     console.log('No NORMAL company found — creating one.')
     primary = await prisma.company.create({
-      data: { name: 'Lean Quality Solutions', code: 'LQS', type: 'NORMAL', timezone: 'Asia/Kolkata', weeklyOffDays: [0] },
+      data: { name: 'LeanQuality Solutions India Pvt. Ltd.', code: 'LQS', type: 'NORMAL', timezone: 'Asia/Kolkata', weeklyOffDays: [0] },
     })
   }
   if (!secondary) {
     console.log('Only one NORMAL company found — using it for both scopes.')
     secondary = primary
+  }
+
+  // Ensure any existing company with empty weeklyOffDays gets [0] (Sunday) idempotently
+  for (const c of all) {
+    if (!c.weeklyOffDays || c.weeklyOffDays.length === 0) {
+      await prisma.company.update({
+        where: { id: c.id },
+        data: { weeklyOffDays: [0] },
+      })
+    }
   }
 
   console.log(`Companies in DB : ${all.length} (${normals.length} NORMAL, ${institutes.length} INSTITUTE)`)

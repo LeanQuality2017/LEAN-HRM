@@ -70,6 +70,9 @@ export default async function HolidaysPage({
           <Button asChild variant="outline">
             <Link href="/settings/shifts">Shifts</Link>
           </Button>
+          <Button asChild variant="outline">
+            <Link href="/settings/week-off">Week-off policy</Link>
+          </Button>
           <YearSelector year={year} years={yearOptions} />
           {isSuperAdmin && <NewHolidayButton companies={companies} />}
         </div>

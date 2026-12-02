@@ -1,8 +1,8 @@
 # UniHR — Unified Multi-Company HRMS
 
 **UniHR** is an enterprise multi-company Human Resource Management System (HRMS) and educational institute pipeline designed for a group of three organizations:
-- **Alpha Technologies (`ALPHA`)**: IT services and software engineering enterprise.
-- **Beta Solutions (`BETA`)**: Business operations and consulting enterprise.
+- **LeanQuality Solutions India Pvt. Ltd. (`LQS`)**: IT services and software engineering enterprise.
+- **Lean K (KEI) Services (I) Pvt. Ltd. (`LKE`)**: Business operations and consulting enterprise.
 - **Ybroworlld Placement Institute (`YBW`)**: Training institute managing both commercial staff and an educational student pipeline (courses, batches, fees, assessments, and corporate placements).
 
 ---

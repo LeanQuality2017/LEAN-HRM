@@ -9,8 +9,8 @@
 ## 1. Executive Project Overview
 
 **UniHR** is a unified multi-company Human Resource Management System (HRMS) built for a commercial group of three interconnected companies:
-1. **Alpha Technologies (`ALPHA`)**: Standard software & IT services enterprise.
-2. **Beta Solutions (`BETA`)**: Standard consulting and operations enterprise.
+1. **LeanQuality Solutions India Pvt. Ltd. (`LQS`)**: Standard software & IT services enterprise (formerly `ALPHA`).
+2. **Lean K (KEI) Services (I) Pvt. Ltd. (`LKE`)**: Standard consulting and operations enterprise (formerly `BETA`).
 3. **Ybroworlld Placement Institute (`YBW`)**: A training and placement institute that manages both conventional employees (instructors/staff) and a full educational pipeline (students, courses, batches, fees, assessments, and corporate placements).
 
 ### Core System Capabilities
@@ -49,7 +49,7 @@ The schema is defined in `prisma/schema.prisma` across **48 models** (including 
 
 ### Key Architectural Distinctions: Scope vs. Assignment
 One of the most critical domain invariants in UniHR is the distinction between **administrative authority** and **employment link**:
-- **`UserCompanyScope` (Administrative Authority)**: Dictates which companies a user is authorized to manage or view (e.g. an HR admin scoped to manage Alpha and Beta).
+- **`UserCompanyScope` (Administrative Authority)**: Dictates which companies a user is authorized to manage or view (e.g. an HR admin scoped to manage LQS and LKE).
 - **`EmployeeCompanyAssignment` (Employment Link)**: Dictates which company an employee is formally employed by, their designation, joining date, and whether it is their primary employment.
 - **Helper Contract (`src/lib/api-auth.ts`)**:
   - `getScopedCompanyIds(auth)`: Returns `null` for `SUPER_ADMIN` (unrestricted group-wide access), or `string[]` for scoped admins.
@@ -62,7 +62,7 @@ One of the most critical domain invariants in UniHR is the distinction between *
 |                                                                                         |
 |   +-------------------+          +--------------------+          +------------------+   |
 |   |      Company      |<---------| UserCompanyScope   |--------->|       User       |   |
-|   | (ALPHA/BETA/YBW)  |          | (Admin Authority)  |          | (Login / Auth)   |   |
+|   |  (LQS/LKE/YBW)    |          | (Admin Authority)  |          | (Login / Auth)   |   |
 |   +-------------------+          +--------------------+          +------------------+   |
 |             ^                                                              ^            |
 |             |                                                              |            |

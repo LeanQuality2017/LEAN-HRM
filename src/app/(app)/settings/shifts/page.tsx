@@ -80,6 +80,9 @@ export default async function ShiftsPage() {
           <Button asChild variant="outline">
             <Link href="/settings/holidays">Manage holidays</Link>
           </Button>
+          <Button asChild variant="outline">
+            <Link href="/settings/week-off">Week-off policy</Link>
+          </Button>
           <NewShiftButton companies={companies} />
         </div>
       </div>

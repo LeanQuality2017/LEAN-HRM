@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { fmtDate } from '@/lib/constants'
 import { startOfZonedDay } from '@/lib/attendance'
+import { formatWeeklyOffDays } from '@/lib/calendar/week-off'
 import { CompanyActionButtons, AssignmentRowActions } from './drilldown-client'
 import { CalendarOverridesSection } from './calendar-overrides-section'
 import {
@@ -215,7 +216,7 @@ export default async function CompanyDrillDownPage({
               )}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Code: {company.code} · Joined {fmtDate(company.createdAt)}
+              Code: {company.code} · Joined {fmtDate(company.createdAt)} · Weekly off: {formatWeeklyOffDays(company.weeklyOffDays)}
             </p>
           </div>
         </div>

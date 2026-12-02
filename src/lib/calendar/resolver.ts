@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient } from '@prisma/client'
 import { db } from '@/lib/db'
-import { zonedDateKey, startOfZonedDay } from '@/lib/attendance/timezone'
+import { zonedDateKey } from '@/lib/attendance/timezone'
+import { normalizeWeeklyOffDays } from './week-off'
 
 export { zonedDateKey, startOfZonedDay } from '@/lib/attendance/timezone'
 
@@ -73,7 +74,7 @@ export async function getCompanyDayStatus(
     select: { weeklyOffDays: true },
   })
 
-  const weeklyOffDays = company?.weeklyOffDays?.length ? company.weeklyOffDays : [0]
+  const weeklyOffDays = normalizeWeeklyOffDays(company?.weeklyOffDays)
   if (weeklyOffDays.includes(dayOfWeek)) {
     return 'WEEK_OFF'
   }
@@ -126,7 +127,7 @@ export async function getWorkingDaysInRange(
     where: { id: companyId },
     select: { weeklyOffDays: true },
   })
-  const weeklyOffDays = company?.weeklyOffDays?.length ? company.weeklyOffDays : [0]
+  const weeklyOffDays = normalizeWeeklyOffDays(company?.weeklyOffDays)
 
   // 2. Batch fetch all CalendarOverrides in the range
   const overrides = await client.calendarOverride.findMany({

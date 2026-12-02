@@ -83,6 +83,7 @@ scripts/postprocess_hrms_plan.py
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+/.playwright/
 
 # preflight transcript (regenerate with `npm run preflight`)
 preflight.log

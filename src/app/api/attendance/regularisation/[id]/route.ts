@@ -12,6 +12,7 @@ import { logAudit } from '@/lib/audit'
 import { validateBody, regularisationReviewSchema } from '@/lib/validation'
 import { resolveShiftForDate, classifyDay, type ResolvedShift } from '@/lib/attendance'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { getCompanyDayStatus } from '@/lib/calendar/resolver'
 
 // GET /api/attendance/regularisation/[id] - get request details
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -171,17 +172,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           throw new ApiError(400, 'Cannot regularise: no shift configured for employee/company')
         }
 
-        // Query holiday and timezone
-        const holiday = await tx.holiday.findUnique({
-          where: {
-            companyId_date: {
-              companyId: reg.companyId,
-              date: reg.date,
-            },
-          },
-        })
-        const isHoliday = !!holiday
-        const isWeekoff = false
+        // Resolve calendar status (override -> weeklyOffDays -> holiday -> working day) and timezone
+        const dayStatus = await getCompanyDayStatus(reg.companyId, reg.date, tx)
+        const isHoliday = dayStatus === 'HOLIDAY'
+        const isWeekoff = dayStatus === 'WEEK_OFF'
 
         const payRule = await tx.companyPayRule.findUnique({
           where: { companyId: reg.companyId },
