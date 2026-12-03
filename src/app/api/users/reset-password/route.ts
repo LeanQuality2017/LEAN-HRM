@@ -1,11 +1,14 @@
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
-import { hashPassword } from '@/lib/password'
+import { requireAuth, handle, ApiError } from '@/lib/api-auth'
+import { hashPassword, verifyPassword } from '@/lib/password'
 import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, userResetPasswordSchema } from '@/lib/validation'
+import { isLoginProvisioned, isProvisionableRole } from '@/lib/account'
 
-// POST /api/users/reset-password - administrative password reset
+// POST /api/users/reset-password - password reset, SUPER_ADMIN only.
+// A Super Admin may reset any account, including another Super Admin. Resetting
+// their own password additionally requires the current password.
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN])
@@ -13,48 +16,22 @@ export async function POST(req: Request) {
 
     const targetUser = await db.user.findUnique({
       where: { id: body.userId },
-      include: {
-        employee: { include: { assignments: true } },
-        companyScopes: true,
-      },
+      select: { id: true, email: true, role: true, passwordHash: true },
     })
     if (!targetUser) throw new ApiError(404, 'User not found')
 
-    // Self-reset must be performed via change-password with step-up verification
-    if (auth.userId === targetUser.id) {
-      throw new ApiError(400, 'Self-password update must use the change-password endpoint with current password verification')
+    if (!isProvisionableRole(targetUser.role)) {
+      throw new ApiError(403, 'Forbidden: student login accounts are disabled')
     }
 
-    // Neither SUPER_ADMIN nor COMPANY_ADMIN can reset a SUPER_ADMIN account via this endpoint
-    if (targetUser.role === ROLES.SUPER_ADMIN) {
-      throw new ApiError(403, 'Forbidden: Cannot reset Super Admin password')
+    if (!isLoginProvisioned(targetUser.passwordHash)) {
+      throw new ApiError(409, 'This account has no login yet. Provision it first.')
     }
 
-    // COMPANY_ADMIN can only reset strictly subordinate non-peer accounts fully within own scope
-    if (auth.role === ROLES.COMPANY_ADMIN) {
-      // Peer protection: Company Admin cannot reset peer Company Admins
-      if (targetUser.role === ROLES.COMPANY_ADMIN) {
-        throw new ApiError(403, 'Forbidden: Company Admin cannot reset passwords for peer Company Admins')
-      }
-
-      const scopedIds = await getScopedCompanyIds(auth)
-      if (!scopedIds || scopedIds.length === 0) {
-        throw new ApiError(403, 'Forbidden: No administrative company scope')
-      }
-
-      // Collect all companies associated with target user
-      const targetAssignmentCids = targetUser.employee?.assignments?.map((a) => a.companyId) ?? []
-      const targetScopeCids = targetUser.companyScopes?.map((s) => s.companyId) ?? []
-      const allTargetCids = Array.from(new Set([...targetAssignmentCids, ...targetScopeCids]))
-
-      if (allTargetCids.length === 0) {
-        throw new ApiError(403, 'Forbidden: Target user has no company scope within your administrative authority')
-      }
-
-      // Cross-scope protection: If target user belongs to ANY company outside caller's authority, deny
-      const hasOutsideScope = allTargetCids.some((cid) => !scopedIds.includes(cid))
-      if (hasOutsideScope) {
-        throw new ApiError(403, 'Forbidden: Cannot reset passwords for cross-scope accounts without central identity authority')
+    const isSelf = auth.userId === targetUser.id
+    if (isSelf) {
+      if (!body.currentPassword || !verifyPassword(body.currentPassword, targetUser.passwordHash)) {
+        throw new ApiError(400, 'Current password is incorrect')
       }
     }
 
@@ -66,13 +43,20 @@ export async function POST(req: Request) {
         data: { passwordHash },
       })
 
-      await logAudit(tx, auth.userId, AUDIT_ACTIONS.PASSWORD_RESET, 'User', targetUser.id, {
-        email: targetUser.email,
-        role: targetUser.role,
-      })
+      await logAudit(
+        tx,
+        auth.userId,
+        isSelf ? AUDIT_ACTIONS.PASSWORD_CHANGE : AUDIT_ACTIONS.PASSWORD_RESET,
+        'User',
+        targetUser.id,
+        {
+          email: targetUser.email,
+          role: targetUser.role,
+          method: isSelf ? 'SUPER_ADMIN_SELF_CHANGE' : 'SUPER_ADMIN_RESET',
+        }
+      )
     })
 
     return Response.json({ ok: true, message: 'Password reset successfully' })
   })
 }
-

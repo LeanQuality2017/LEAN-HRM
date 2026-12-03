@@ -15,6 +15,14 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     return '/dashboard'
   }
 
+  // /accounts -> SUPER_ADMIN only
+  if (path === '/accounts' || path.startsWith('/accounts/')) {
+    if (role !== 'SUPER_ADMIN') {
+      return '/dashboard'
+    }
+    return null
+  }
+
   // /companies -> SUPER_ADMIN + COMPANY_ADMIN + HR
   if (path === '/companies' || path.startsWith('/companies/')) {
     if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) {

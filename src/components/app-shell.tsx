@@ -9,7 +9,7 @@ import { ROLE_LABELS } from '@/lib/constants'
 import {
   LayoutDashboard, Building2, Users, CalendarCheck, CalendarX, FileText, Wallet,
   Briefcase, Target, GraduationCap, BookOpen, ReceiptIndianRupee, ClipboardCheck,
-  Handshake, Megaphone, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, type LucideIcon,
+  Handshake, Megaphone, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, type LucideIcon,
 } from 'lucide-react'
 import { getVisibleNavItems } from '@/lib/nav'
 import { Button } from '@/components/ui/button'
@@ -29,6 +29,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/dashboard': LayoutDashboard,
   '/companies': Building2,
   '/employees': Users,
+  '/accounts': KeyRound,
   '/settings/shifts': Clock,
   '/settings/week-off': CalendarOff,
   '/attendance': CalendarCheck,

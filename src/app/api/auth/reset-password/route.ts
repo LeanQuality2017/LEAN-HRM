@@ -5,6 +5,7 @@ import { validateBody, resetPasswordSchema } from '@/lib/validation'
 import { hashPassword } from '@/lib/password'
 import { resetLoginRateLimitForEmail } from '@/lib/rate-limit'
 import { logAudit } from '@/lib/audit'
+import { ROLES } from '@/lib/constants'
 
 // POST /api/auth/reset-password
 // Verifies SHA-256 token hash, enforces password rules, updates hash, marks token used
@@ -23,6 +24,7 @@ export async function POST(req: Request) {
           select: {
             id: true,
             email: true,
+            role: true,
             isActive: true,
           },
         },
@@ -36,6 +38,12 @@ export async function POST(req: Request) {
 
     if (!resetToken.user || !resetToken.user.isActive) {
       throw new ApiError(400, 'Account is inactive or not found.')
+    }
+
+    // Only the Super Admin may reset a password. Non-Super-Admin tokens are
+    // treated as invalid so the endpoint cannot be used for self-service resets.
+    if (resetToken.user.role !== ROLES.SUPER_ADMIN) {
+      throw new ApiError(400, 'Invalid or expired password reset link. Please request a new one.')
     }
 
     const newHashedPassword = hashPassword(body.newPassword)

@@ -8,6 +8,7 @@ import { AddEmployeeButton, EditEmployeeButton } from './actions'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
 import { canReadEmployeeSalary } from '@/lib/payroll/salary-visibility'
 import { serializeMoney } from '@/lib/payroll/money'
+import { isLoginProvisioned, loginStateLabel } from '@/lib/account'
 import { Users } from 'lucide-react'
 
 export default async function EmployeesPage({ searchParams }: { searchParams?: Promise<{ q?: string }> }) {
@@ -55,7 +56,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
     designation: true,
     joinedAt: true,
     status: true,
-    user: { select: { name: true, email: true, phone: true, role: true, isActive: true } },
+    user: { select: { name: true, email: true, phone: true, role: true, isActive: true, passwordHash: true } },
     assignments: {
       select: { id: true, companyId: true, isPrimary: true, company: { select: { code: true } } },
       orderBy: { isPrimary: 'desc' as const },
@@ -109,6 +110,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
                   {canSeeSalaries && <th scope="col" className="p-3 font-medium text-right">Salary</th>}
                   <th scope="col" className="p-3 font-medium">Manager</th>
                   <th scope="col" className="p-3 font-medium">Joined</th>
+                  <th scope="col" className="p-3 font-medium">Login</th>
                   <th scope="col" className="p-3 font-medium">Status</th>
                   <th scope="col" className="p-3 font-medium"></th>
                 </tr>
@@ -157,14 +159,23 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
                       <td className="p-3">
                         <span
                           className={`text-xs font-medium ${
-                            !e.user.isActive
-                              ? 'text-destructive'
-                              : e.status === 'ACTIVE'
+                            !isLoginProvisioned(e.user.passwordHash)
+                              ? 'text-amber-700'
+                              : e.user.isActive
                                 ? 'text-emerald-700'
-                                : 'text-muted-foreground'
+                                : 'text-destructive'
                           }`}
                         >
-                          {e.user.isActive ? e.status : 'LOGIN DISABLED'}
+                          {loginStateLabel(e.user.passwordHash, e.user.isActive)}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <span
+                          className={`text-xs font-medium ${
+                            e.status === 'ACTIVE' ? 'text-emerald-700' : 'text-muted-foreground'
+                          }`}
+                        >
+                          {e.status}
                         </span>
                       </td>
                       <td className="p-3">
@@ -189,7 +200,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
                   )
                 })}
                 {!employees.length && (
-                  <tr><td colSpan={canSeeSalaries ? 9 : 8} className="p-10 text-center text-muted-foreground"><Users className="h-8 w-8 mx-auto mb-2 opacity-40" />No employees yet.</td></tr>
+                  <tr><td colSpan={canSeeSalaries ? 10 : 9} className="p-10 text-center text-muted-foreground"><Users className="h-8 w-8 mx-auto mb-2 opacity-40" />No employees yet.</td></tr>
                 )}
               </tbody>
             </table>

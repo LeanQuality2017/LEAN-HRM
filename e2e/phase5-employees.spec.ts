@@ -34,12 +34,12 @@ test.describe('Phase 5 /employees ledger', () => {
 
       // Open Add dialog, verify labelled fields, Cancel closes
       await page.getByRole('button', { name: /Add Employee/i }).click()
-      const addDialog = page.getByRole('dialog', { name: 'Add Employee (with login)' })
+      const addDialog = page.getByRole('dialog', { name: 'Add Employee' })
       await expect(addDialog).toBeVisible()
       await expect(addDialog.getByLabel('Name *')).toBeVisible()
       await expect(addDialog.getByLabel('Employee Code *')).toBeVisible()
-      await expect(addDialog.getByLabel('Email (login) *')).toBeVisible()
-      await expect(addDialog.getByLabel('Password *')).toBeVisible()
+      await expect(addDialog.getByLabel('Email *')).toBeVisible()
+      await expect(addDialog.getByLabel(/Password/i)).toHaveCount(0)
       await expect(addDialog.getByLabel('Base Salary (₹)')).toBeVisible()
       await addDialog.getByRole('button', { name: 'Cancel' }).click()
       await expect(addDialog).toHaveCount(0)
@@ -69,7 +69,7 @@ test.describe('Phase 5 /employees ledger', () => {
       await editDialog.getByRole('button', { name: 'Cancel' }).click()
 
       await page.getByRole('button', { name: /Add Employee/i }).click()
-      const addDialog = page.getByRole('dialog', { name: 'Add Employee (with login)' })
+      const addDialog = page.getByRole('dialog', { name: 'Add Employee' })
       await expect(addDialog).toBeVisible()
       await expect(addDialog.getByLabel('Role')).toHaveCount(0)
       await addDialog.getByRole('button', { name: 'Cancel' }).click()

@@ -118,7 +118,7 @@ test.describe('Phase 9 remaining modules ledger', () => {
       await page.goto('/profile', { waitUntil: 'networkidle' })
       await expect(page.getByRole('heading', { level: 1, name: 'My Profile' })).toBeVisible()
       await expect(page.getByLabel('Full Name')).toBeVisible()
-      await expect(page.getByLabel('Current Password')).toBeVisible()
+      await expect(page.getByLabel('Current Password')).toHaveCount(0)
       await assertNoHorizontalOverflow(page)
     })
   })

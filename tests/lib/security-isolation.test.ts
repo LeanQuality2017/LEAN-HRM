@@ -644,7 +644,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         userId: 'u_alice',
         expiresAt: new Date(Date.now() + 1000 * 60 * 25),
         usedAt: null,
-        user: { id: 'u_alice', email: 'alice@test.com', isActive: true },
+        user: { id: 'u_alice', email: 'alice@test.com', role: ROLES.SUPER_ADMIN, isActive: true },
       })
       mockDb.user.update.mockResolvedValueOnce({ id: 'u_alice' })
       mockDb.passwordResetToken.update.mockResolvedValueOnce({ id: 'tok_valid' })
@@ -664,6 +664,32 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       const data = await res.json()
       expect(data.ok).toBe(true)
       expect(data.message).toContain('Password has been successfully reset')
+    })
+
+    it('rejects a valid token belonging to a non-Super-Admin user without writing a password', async () => {
+      mockDb.passwordResetToken.findUnique.mockResolvedValueOnce({
+        id: 'tok_employee',
+        tokenHash,
+        userId: 'u_employee',
+        expiresAt: new Date(Date.now() + 1000 * 60 * 25),
+        usedAt: null,
+        user: { id: 'u_employee', email: 'employee@test.com', role: ROLES.EMPLOYEE, isActive: true },
+      })
+
+      const req = new Request('http://localhost:3001/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: rawToken,
+          newPassword: 'EmployeeChosenPass123!',
+        }),
+      })
+
+      const res = await resetPassword(req)
+      expect(res.status).toBe(400)
+      const data = await res.json()
+      expect(data.error).toBe('Invalid or expired password reset link. Please request a new one.')
+      expect(mockDb.user.update).not.toHaveBeenCalled()
     })
   })
 

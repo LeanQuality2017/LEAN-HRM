@@ -16,7 +16,7 @@ test.describe('Phase 12 Access & Workflow Hardening', () => {
       await page.setViewportSize({ width: 1280, height: 800 })
       await page.goto('/employees', { waitUntil: 'networkidle' })
       await page.getByRole('button', { name: /Add Employee/i }).click()
-      const addDialog = page.getByRole('dialog', { name: 'Add Employee (with login)' })
+      const addDialog = page.getByRole('dialog', { name: 'Add Employee' })
       await expect(addDialog.getByLabel('Role')).toBeVisible()
       await addDialog.getByRole('button', { name: 'Cancel' }).click()
 
