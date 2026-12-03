@@ -35,10 +35,10 @@ Verified on branch `feat/phase12-access-workflow-hardening` (branched from `main
 
 - **Migrations**: `17` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
 - **App pages**: `23` `page.tsx` files under `src/app/(app)`.
-- **API routes**: `55` `route.ts` files under `src/app/api`.
-- **Unit tests**: `78` files (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), including `tests/app/api/phase12-access-workflow.test.ts` and `tests/lib/leave/approved-leave-payroll.test.ts` — all passed.
-- **Integration tests**: `10` files / `64` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
-- **Playwright E2E**: `13` `.spec.ts` files + `auth.setup.ts` (`35` tests): `35/35` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
+- **API routes**: `56` `route.ts` files under `src/app/api`.
+- **Unit tests**: `78` files / `510` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/` — all passed.
+- **Integration tests**: `11` files / `68` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
+- **Playwright E2E**: `14` `.spec.ts` files + `auth.setup.ts` (`39` tests): `39/39` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
 - **Preflight gates** (`npm run preflight` with `TEST_DATABASE_URL` set, cold cache wipe):
   - `route types` (`npx next typegen`): PASS (exit=0, 1.0s)
   - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 10.5s)

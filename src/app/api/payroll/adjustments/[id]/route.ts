@@ -1,7 +1,8 @@
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
-import { ROLES, PAYROLL_STATUS } from '@/lib/constants'
+import { ROLES, PAYROLL_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
+import { serializeMoney } from '@/lib/payroll/money'
 
 // DELETE /api/payroll/adjustments/[id] (SUPER_ADMIN, COMPANY_ADMIN only)
 export async function DELETE(
@@ -31,6 +32,14 @@ export async function DELETE(
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(adjustment.companyId, scopedIds)
 
+    if (adjustment.status === 'APPLIED') {
+      throw new ApiError(400, 'Cannot cancel an applied adjustment')
+    }
+
+    if (adjustment.status === 'DROPPED') {
+      throw new ApiError(400, 'Adjustment is already cancelled')
+    }
+
     // Cannot drop if target payroll run has already proceeded beyond DRAFT
     if (adjustment.appliedRun && adjustment.appliedRun.status !== PAYROLL_STATUS.DRAFT) {
       throw new ApiError(
@@ -55,9 +64,11 @@ export async function DELETE(
         })
       }
 
-      await logAudit(tx, auth.userId, 'ADJUSTMENT_DROP', 'PayrollAdjustment', id, {
+      await logAudit(tx, auth.userId, AUDIT_ACTIONS.ADJUSTMENT_DROP, 'PayrollAdjustment', id, {
         companyId: adjustment.companyId,
         employeeId: adjustment.employeeId,
+        type: adjustment.type,
+        amount: serializeMoney(adjustment.amount),
         sourceLatePunchId: adjustment.sourceLatePunchId,
         reason,
       })
