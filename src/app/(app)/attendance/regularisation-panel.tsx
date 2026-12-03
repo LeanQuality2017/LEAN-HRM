@@ -290,7 +290,7 @@ export function RegularisationPanel({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-muted-foreground">{item.reason}</p>
+                      <p className="text-xs text-muted-foreground break-words">{item.reason}</p>
                       {item.reviewer && (
                         <p className="text-xs text-muted-foreground">
                           Reviewer: {item.reviewer.name}
@@ -362,7 +362,7 @@ export function RegularisationPanel({
                         {item.requestedStatus.replaceAll('_', ' ')}
                       </span>
                     </div>
-                    <p className="text-xs text-muted-foreground">{item.reason}</p>
+                    <p className="text-xs text-muted-foreground break-words">{item.reason}</p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <Button
