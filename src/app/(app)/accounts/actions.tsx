@@ -369,7 +369,7 @@ export function ResetPasswordButton({
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Updating a password applies to future sign-ins. Existing signed-in sessions remain active until they sign out or expire.
+            Updating a password immediately revokes existing signed-in sessions for this user.
           </p>
 
           <div className="flex justify-end gap-2 pt-2">

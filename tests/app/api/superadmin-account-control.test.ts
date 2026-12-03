@@ -70,6 +70,7 @@ import { POST as provisionUser } from '@/app/api/users/route'
 import { POST as resetUserPassword } from '@/app/api/users/reset-password/route'
 import { POST as changePassword } from '@/app/api/auth/change-password/route'
 import { POST as createEmployee } from '@/app/api/employees/route'
+import { authOptions } from '@/lib/auth'
 
 describe('Super-Admin-Only Account & Password Control', () => {
   beforeEach(() => {
@@ -314,10 +315,67 @@ describe('Super-Admin-Only Account & Password Control', () => {
         }),
       )
       expect(okRes.status).toBe(200)
-      const updatedHash = mockDb.user.update.mock.calls[0][0].data.passwordHash
+      const updateCallData = mockDb.user.update.mock.calls[0][0].data
+      const updatedHash = updateCallData.passwordHash
+      expect(updateCallData.tokenVersion).toEqual({ increment: 1 })
       expect(verifyPassword('ResetPass456!', updatedHash)).toBe(true)
       expect(verifyPassword('OldPass123!', updatedHash)).toBe(false)
       expect(JSON.stringify(mockLogAudit.mock.calls[0])).toContain(AUDIT_ACTIONS.PASSWORD_RESET)
+    })
+
+    it('session callback revokes mismatched/missing tokenVersion and never exposes tokenVersion on client session', async () => {
+      const sessionCb = authOptions.callbacks?.session
+      expect(sessionCb).toBeDefined()
+      if (!sessionCb) return
+
+      const baseSession = {
+        expires: '2099-01-01T00:00:00.000Z',
+        user: { id: '', name: 'Target User', email: 'emp@test.com', role: ROLES.EMPLOYEE, employeeId: 'e1', employeeCode: 'EMP-1' },
+      }
+
+      const baseUser = {
+        id: 'u_emp',
+        email: 'emp@test.com',
+        emailVerified: null,
+        name: 'Target User',
+        role: ROLES.EMPLOYEE,
+        employeeId: 'e1',
+        employeeCode: 'EMP-1',
+      }
+
+      // Matching tokenVersion succeeds without exposing tokenVersion
+      mockDb.user.findUnique.mockResolvedValueOnce({ isActive: true, tokenVersion: 2 })
+      const validSession = await sessionCb({
+        session: { ...baseSession, user: { ...baseSession.user } },
+        token: { sub: 'u_emp', role: ROLES.EMPLOYEE, tokenVersion: 2 },
+        user: baseUser,
+        newSession: undefined,
+        trigger: 'update',
+      })
+      expect((validSession as { user?: { id?: string } }).user?.id).toBe('u_emp')
+      expect(JSON.stringify(validSession)).not.toContain('tokenVersion')
+
+      // Revoked (stale) tokenVersion clears user
+      mockDb.user.findUnique.mockResolvedValueOnce({ isActive: true, tokenVersion: 3 })
+      const revokedSession = await sessionCb({
+        session: { ...baseSession, user: { ...baseSession.user } },
+        token: { sub: 'u_emp', role: ROLES.EMPLOYEE, tokenVersion: 2 },
+        user: baseUser,
+        newSession: undefined,
+        trigger: 'update',
+      })
+      expect((revokedSession as { user?: unknown }).user).toBeUndefined()
+      expect(JSON.stringify(revokedSession)).not.toContain('tokenVersion')
+
+      // Missing tokenVersion clears user
+      const missingVersionSession = await sessionCb({
+        session: { ...baseSession, user: { ...baseSession.user } },
+        token: { sub: 'u_emp', role: ROLES.EMPLOYEE },
+        user: baseUser,
+        newSession: undefined,
+        trigger: 'update',
+      })
+      expect((missingVersionSession as { user?: unknown }).user).toBeUndefined()
     })
   })
 

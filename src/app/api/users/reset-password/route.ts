@@ -40,7 +40,10 @@ export async function POST(req: Request) {
     await db.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: targetUser.id },
-        data: { passwordHash },
+        data: {
+          passwordHash,
+          tokenVersion: { increment: 1 },
+        },
       })
 
       await logAudit(

@@ -52,7 +52,7 @@ export async function POST(req: Request) {
       // Update password
       await tx.user.update({
         where: { id: resetToken.userId },
-        data: { passwordHash: newHashedPassword },
+        data: { passwordHash: newHashedPassword, tokenVersion: { increment: 1 } },
       })
 
       // Mark this token used

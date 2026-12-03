@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     await db.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: user.id },
-        data: { passwordHash },
+        data: { passwordHash, tokenVersion: { increment: 1 } },
       })
 
       await logAudit(tx, user.id, AUDIT_ACTIONS.PASSWORD_CHANGE, 'User', user.id, {

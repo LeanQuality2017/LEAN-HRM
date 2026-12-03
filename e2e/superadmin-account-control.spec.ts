@@ -85,7 +85,7 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       await expect(provDialog).toHaveCount(0)
       await expect(empRow.getByRole('button', { name: 'Reset Password' })).toBeVisible()
 
-      // 3. Provisioned user can sign in with initialPass
+      // 3. Provisioned user signs in with initialPass and retains an active session
       const userCtx1 = await browser.newContext()
       const userPage1 = await userCtx1.newPage()
       await userPage1.goto('/login', { waitUntil: 'networkidle' })
@@ -93,9 +93,19 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       await userPage1.getByLabel('Password').fill(initialPass)
       await userPage1.getByRole('button', { name: 'Sign in' }).click()
       await expect(userPage1).toHaveURL(/\/dashboard/)
-      await userCtx1.close()
 
-      // 4. SUPER_ADMIN resets the user's password
+      // Verify target user's session works before reset and tokenVersion is NOT exposed in client session
+      const preResetApi = await userPage1.request.get('/api/leaves/balance')
+      expect(preResetApi.status()).toBe(200)
+      const sessionJson = await (await userPage1.request.get('/api/auth/session')).json()
+      expect(JSON.stringify(sessionJson)).not.toContain('tokenVersion')
+
+      // Keep an unrelated user (employee) session open to confirm it stays valid
+      const otherCtx = await browser.newContext({ storageState: '.playwright/auth/employee.json' })
+      const otherPage = await otherCtx.newPage()
+      expect((await otherPage.request.get('/api/leaves/balance')).status()).toBe(200)
+
+      // 4. SUPER_ADMIN resets the target user's password
       await empRow.getByRole('button', { name: 'Reset Password' }).click()
       const resetDialog = saPage.getByRole('dialog', { name: 'Reset User Password' })
       await expect(resetDialog).toBeVisible()
@@ -103,6 +113,22 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       await resetDialog.getByLabel('Confirm New Password *').fill(resetPass)
       await resetDialog.getByRole('button', { name: 'Reset Password' }).click()
       await expect(resetDialog).toHaveCount(0)
+
+      // 4a. Target user's already-issued session is immediately rejected on protected API and page
+      const postResetApi = await userPage1.request.get('/api/leaves/balance')
+      expect(postResetApi.status()).toBe(401)
+      await userPage1.goto('/dashboard', { waitUntil: 'networkidle' })
+      await expect(userPage1).toHaveURL(/\/login/)
+      await userCtx1.close()
+
+      // 4b. Unrelated user and SUPER_ADMIN sessions remain valid
+      expect((await otherPage.request.get('/api/leaves/balance')).status()).toBe(200)
+      await otherPage.goto('/dashboard', { waitUntil: 'networkidle' })
+      await expect(otherPage).toHaveURL(/\/dashboard/)
+      await otherCtx.close()
+
+      await saPage.reload({ waitUntil: 'networkidle' })
+      await expect(saPage.getByRole('heading', { level: 1, name: 'Accounts' })).toBeVisible()
       await saContext.close()
 
       // 5. Old password fails; new password succeeds

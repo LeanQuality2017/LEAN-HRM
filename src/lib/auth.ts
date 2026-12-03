@@ -78,6 +78,7 @@ export const authOptions: NextAuthOptions = {
           role: user.role,
           employeeId: user.employee?.id ?? null,
           employeeCode: user.employee?.employeeCode ?? null,
+          tokenVersion: user.tokenVersion,
         }
       },
     }),
@@ -88,6 +89,7 @@ export const authOptions: NextAuthOptions = {
         token.role = (user as { role: string }).role
         token.employeeId = (user as { employeeId: string | null }).employeeId
         token.employeeCode = (user as { employeeCode: string | null }).employeeCode
+        token.tokenVersion = (user as { tokenVersion?: number }).tokenVersion ?? 1
       }
       if (token.name && LEGACY_PERSON_NAMES.includes(token.name as string)) {
         token.name = ROLE_LABELS[token.role as string] ?? 'User'
@@ -104,6 +106,16 @@ export const authOptions: NextAuthOptions = {
       return token
     },
     async session({ session, token }) {
+      if (!token.sub || typeof token.tokenVersion !== 'number') {
+        return { expires: session.expires } as typeof session
+      }
+      const liveUser = await db.user.findUnique({
+        where: { id: token.sub },
+        select: { isActive: true, tokenVersion: true },
+      })
+      if (!liveUser || !liveUser.isActive || liveUser.tokenVersion !== token.tokenVersion) {
+        return { expires: session.expires } as typeof session
+      }
       if (session.user) {
         session.user.id = token.sub as string
         session.user.role = token.role as string
