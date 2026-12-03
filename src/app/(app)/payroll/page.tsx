@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { GeneratePayrollButton, PayrollRowActions } from './actions'
 import { PayrollRunsSection, type PayrollRunData } from './payroll-runs-section'
+import { PayrollAdjustmentsSection, type AdjustmentRow } from './adjustments-section'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { normalizeLineBreakdownStrings, type PayslipTableRow } from '@/lib/payroll/employee-payslips'
 import { serializeMoney } from '@/lib/payroll'
@@ -234,6 +235,74 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     })
   )
 
+  const [adjCompanies, adjEmployees, rawAdjustments] = isPayrollAdmin
+    ? await Promise.all([
+        db.company.findMany({
+          where: isSuperAdmin
+            ? { isActive: true }
+            : administeredCompanyIds && administeredCompanyIds.length > 0
+              ? { id: { in: administeredCompanyIds }, isActive: true }
+              : { id: '__none__' },
+          select: { id: true, code: true, name: true },
+          orderBy: { createdAt: 'asc' },
+        }),
+        db.employee.findMany({
+          where: isSuperAdmin
+            ? { status: 'ACTIVE' }
+            : administeredCompanyIds && administeredCompanyIds.length > 0
+              ? { status: 'ACTIVE', assignments: { some: { companyId: { in: administeredCompanyIds } } } }
+              : { id: '__none__' },
+          select: {
+            id: true,
+            employeeCode: true,
+            user: { select: { name: true } },
+            assignments: { select: { companyId: true } },
+          },
+          orderBy: { employeeCode: 'asc' },
+        }),
+        db.payrollAdjustment.findMany({
+          where: isSuperAdmin
+            ? {}
+            : administeredCompanyIds && administeredCompanyIds.length > 0
+              ? { companyId: { in: administeredCompanyIds } }
+              : { id: '__none__' },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+          include: {
+            company: { select: { code: true, name: true } },
+            employee: { select: { employeeCode: true, user: { select: { name: true } } } },
+            appliedRun: { select: { id: true, month: true, year: true, status: true } },
+          },
+        }),
+      ])
+    : [[], [], []]
+
+  const adjustmentRows: AdjustmentRow[] = rawAdjustments.map((a) => ({
+    id: a.id,
+    companyId: a.companyId,
+    companyCode: a.company.code,
+    companyName: a.company.name,
+    employeeId: a.employeeId,
+    employeeCode: a.employee.employeeCode,
+    employeeName: a.employee.user.name,
+    type: a.type,
+    amount: serializeMoney(a.amount),
+    reason: a.reason,
+    status: a.status,
+    targetMonth: a.targetMonth,
+    targetYear: a.targetYear,
+    appliedRun: a.appliedRun,
+  }))
+
+  const adjustmentEmployeeOptions = adjEmployees.map((e) => ({
+    id: e.id,
+    employeeCode: e.employeeCode,
+    name: e.user.name,
+    companyIds: e.assignments
+      .map((a) => a.companyId)
+      .filter((cid) => isSuperAdmin || (administeredCompanyIds?.includes(cid) ?? false)),
+  }))
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -275,6 +344,14 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
           isSuperAdmin={isSuperAdmin}
           isCompanyAdmin={isCompanyAdmin}
           userEmail={userEmail}
+        />
+      )}
+
+      {isPayrollAdmin && (
+        <PayrollAdjustmentsSection
+          adjustments={adjustmentRows}
+          companies={adjCompanies}
+          employees={adjustmentEmployeeOptions}
         />
       )}
 

@@ -182,6 +182,7 @@ describe('PART C - Month Rule, Lock Coverage, Calendar Governance', () => {
     ])
 
     // Locked month October 2026
+    setAuthContext({ role: ROLES.HR, userId: 'u_hr' })
     mockDb.payrollRun.findUnique.mockResolvedValue({
       id: 'run_oct',
       companyId: 'comp_alpha',
@@ -207,6 +208,7 @@ describe('PART C - Month Rule, Lock Coverage, Calendar Governance', () => {
 
   // C3: Leave cancel/reject of an APPROVED leave must remove the LEAVE attendance rows in same transaction if month not locked
   it('C3: leave reject of APPROVED leave removes LEAVE attendance rows', async () => {
+    setAuthContext({ role: ROLES.HR, userId: 'u_hr' })
     mockDb.leaveRequest.findUnique.mockResolvedValue({
       id: 'leave_2',
       employeeId: 'emp_1',

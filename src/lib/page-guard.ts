@@ -15,9 +15,9 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     return '/dashboard'
   }
 
-  // /companies -> SUPER_ADMIN + COMPANY_ADMIN
+  // /companies -> SUPER_ADMIN + COMPANY_ADMIN + HR
   if (path === '/companies' || path.startsWith('/companies/')) {
-    if (!['SUPER_ADMIN', 'COMPANY_ADMIN'].includes(role)) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) {
       return '/dashboard'
     }
     return null
@@ -31,9 +31,9 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     return null
   }
 
-  // /leaves/approvals -> MANAGEMENT_ROLES (SUPER_ADMIN, COMPANY_ADMIN, HR, MANAGER)
+  // /leaves/approvals -> HR_ROLES (SUPER_ADMIN, COMPANY_ADMIN, HR)
   if (path === '/leaves/approvals' || path.startsWith('/leaves/approvals/')) {
-    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'].includes(role)) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) {
       return '/dashboard'
     }
     return null

@@ -55,12 +55,24 @@ test.describe('Phase 5 /employees ledger', () => {
   test.describe('HR view', () => {
     test.use({ storageState: '.playwright/auth/hr-primary.json' })
 
-    test('omits Salary column per canReadEmployeeSalary and has no 390px overflow', async ({ page }) => {
+    test('omits Salary column and Role selector per permissions, and has no 390px overflow', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
       await page.goto('/employees', { waitUntil: 'networkidle' })
 
       await expect(page.getByRole('heading', { level: 1, name: 'Employees' })).toBeVisible()
       await expect(page.getByRole('columnheader', { name: 'Salary' })).toHaveCount(0)
+
+      await page.getByRole('button', { name: 'Edit employee' }).first().click()
+      const editDialog = page.getByRole('dialog', { name: 'Edit Employee' })
+      await expect(editDialog).toBeVisible()
+      await expect(editDialog.getByLabel('Role')).toHaveCount(0)
+      await editDialog.getByRole('button', { name: 'Cancel' }).click()
+
+      await page.getByRole('button', { name: /Add Employee/i }).click()
+      const addDialog = page.getByRole('dialog', { name: 'Add Employee (with login)' })
+      await expect(addDialog).toBeVisible()
+      await expect(addDialog.getByLabel('Role')).toHaveCount(0)
+      await addDialog.getByRole('button', { name: 'Cancel' }).click()
 
       await page.setViewportSize({ width: 390, height: 780 })
       const overflowOk = await page.evaluate(

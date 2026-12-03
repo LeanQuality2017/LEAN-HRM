@@ -18,7 +18,7 @@ export const NAV_ITEMS: NavItemDef[] = [
   { href: '/attendance', label: 'Attendance', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/leaves', label: 'Leaves', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/work-reports', label: 'Work Reports', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
-  { href: '/payroll', label: 'Payroll', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'] },
+  { href: '/payroll', label: 'Payroll', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/recruitment', label: 'Recruitment', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/performance', label: 'Performance', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { label: 'Institute', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },

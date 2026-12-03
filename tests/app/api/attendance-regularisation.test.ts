@@ -557,8 +557,8 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
     expect(mockDb.attendanceRegularisation.update).toHaveBeenCalled()
   })
 
-  // 9. HR APPROVING MANAGER'S REQUEST (ESCALATION CHAIN: 200 OK)
-  it('9. Manager request approved by HR of their company succeeds (200 OK)', async () => {
+  // 9. MANAGER REQUEST ROUTED TO SUPER_ADMIN ONLY (Phase 12 Rule G)
+  it('9. Manager request rejected with 403 for HR and succeeds (200 OK) for SUPER_ADMIN', async () => {
     // Request belongs to a MANAGER
     mockDb.attendanceRegularisation.findUnique.mockResolvedValue({
       id: 'reg_mgr_request',
@@ -577,7 +577,7 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
       },
     })
 
-    // Reviewer is HR of company_alpha
+    // Reviewer is HR of company_alpha -> must be rejected (403)
     setAuthContext({
       userId: 'user_hr_alpha',
       role: ROLES.HR,
@@ -585,18 +585,37 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
     })
     setScopedIds(['company_alpha'])
 
-    const req = createJsonRequest(
+    const reqHr = createJsonRequest(
       'http://localhost:3001/api/attendance/regularisation/reg_mgr_request',
       'PATCH',
-      { action: 'APPROVE', reviewComment: 'HR approved manager request' }
+      { action: 'APPROVE', reviewComment: 'HR attempted approve' }
     )
 
-    const res = await reviewRegularisation(req, {
+    const resHr = await reviewRegularisation(reqHr, {
+      params: Promise.resolve({ id: 'reg_mgr_request' }),
+    })
+    expect(resHr.status).toBe(403)
+
+    // Reviewer is SUPER_ADMIN -> succeeds (200)
+    setAuthContext({
+      userId: 'user_sa',
+      role: ROLES.SUPER_ADMIN,
+      employeeId: 'emp_sa',
+    })
+    setScopedIds(null)
+
+    const reqSa = createJsonRequest(
+      'http://localhost:3001/api/attendance/regularisation/reg_mgr_request',
+      'PATCH',
+      { action: 'APPROVE', reviewComment: 'Super Admin approved manager request' }
+    )
+
+    const resSa = await reviewRegularisation(reqSa, {
       params: Promise.resolve({ id: 'reg_mgr_request' }),
     })
 
-    expect(res.status).toBe(200)
-    const json = (await res.json()) as { ok: boolean }
+    expect(resSa.status).toBe(200)
+    const json = (await resSa.json()) as { ok: boolean }
     expect(json.ok).toBe(true)
     expect(mockDb.attendanceRegularisation.update).toHaveBeenCalled()
   })

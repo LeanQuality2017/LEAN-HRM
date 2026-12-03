@@ -9,10 +9,10 @@ const revertSchema = z.object({
   reason: z.string().trim().min(PAYROLL_REASON_MIN, `Reason must be at least ${PAYROLL_REASON_MIN} characters`),
 })
 
-// POST /api/payroll/[id]/revert - SUPER_ADMIN only reverts PROCESSED payroll to DRAFT
+// POST /api/payroll/[id]/revert - SUPER_ADMIN or COMPANY_ADMIN (in scope) reverts LOCKED/PROCESSED payroll to DRAFT before PAID
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.SUPER_ADMIN])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
     const { id } = await params
 
     const run = await db.payrollRun.findUnique({
@@ -29,10 +29,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       throw new ApiError(400, 'Paid payroll records are immutable')
     }
 
-    if (run.status !== PAYROLL_STATUS.PROCESSED) {
+    if (run.status !== PAYROLL_STATUS.LOCKED && run.status !== PAYROLL_STATUS.PROCESSED) {
       throw new ApiError(
         400,
-        `Cannot revert payroll in ${run.status} status; only PROCESSED runs can be reverted to DRAFT`
+        `Cannot revert payroll in ${run.status} status; only LOCKED or PROCESSED runs can be reverted to DRAFT`
       )
     }
 
@@ -43,6 +43,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         where: { id: run.id },
         data: {
           status: PAYROLL_STATUS.DRAFT,
+          lockedAt: null,
           processedAt: null,
         },
       })

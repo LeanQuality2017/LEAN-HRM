@@ -3,18 +3,14 @@ import { db } from '@/lib/db'
 import { ApiError } from '@/lib/api-auth'
 import { normalizeDateKey, DEFAULT_TIMEZONE } from '@/lib/calendar'
 
-/**
- * Checks whether attendance is locked for the given company and date.
- * Attendance mutations are locked once a PayrollRun exists in PROCESSED or PAID.
- * Throws ApiError(409, "Attendance locked: payroll for <month>/<year> is <status>") if locked.
- */
-export async function assertAttendanceNotLocked(
+const LOCKED_PAYROLL_STATUSES = ['LOCKED', 'PROCESSED', 'PAID']
+
+async function resolvePayrollPeriodForDate(
   companyId: string,
   date: Date | string,
-  tx?: Prisma.TransactionClient | PrismaClient,
+  client: Prisma.TransactionClient | PrismaClient,
   companyTimezone?: string
-): Promise<void> {
-  const client = tx || db
+): Promise<{ month: number; year: number }> {
   let tz = companyTimezone
   if (!tz) {
     const comp = await client.company.findUnique({
@@ -23,8 +19,27 @@ export async function assertAttendanceNotLocked(
     })
     tz = comp?.timezone
   }
+
   const dateKey = normalizeDateKey(date, tz || DEFAULT_TIMEZONE)
   const [y, m] = dateKey.split('-').map(Number)
+
+  return { month: m, year: y }
+}
+
+/**
+ * Checks whether attendance is locked for the given company and date.
+ * Attendance mutations are locked once a PayrollRun exists in LOCKED, PROCESSED, or PAID.
+ * Throws ApiError(409, "Attendance locked: payroll for <month>/<year> is <status>") if locked.
+ */
+export async function assertAttendanceNotLocked(
+  companyId: string,
+  date: Date | string,
+  tx?: Prisma.TransactionClient | PrismaClient,
+  companyTimezone?: string,
+  options?: { allowLockedStatus?: boolean }
+): Promise<void> {
+  const client = tx || db
+  const { month: m, year: y } = await resolvePayrollPeriodForDate(companyId, date, client, companyTimezone)
 
   const payrollRun = await client.payrollRun.findUnique({
     where: {
@@ -37,7 +52,11 @@ export async function assertAttendanceNotLocked(
     select: { status: true },
   })
 
-  if (payrollRun && (payrollRun.status === 'PROCESSED' || payrollRun.status === 'PAID')) {
+  const blockingStatuses = options?.allowLockedStatus
+    ? ['PROCESSED', 'PAID']
+    : LOCKED_PAYROLL_STATUSES
+
+  if (payrollRun && blockingStatuses.includes(payrollRun.status)) {
     throw new ApiError(409, `Attendance locked: payroll for ${m}/${y} is ${payrollRun.status}`)
   }
 }
@@ -52,16 +71,7 @@ export async function isAttendanceLocked(
   companyTimezone?: string
 ): Promise<{ locked: boolean; status?: string; month?: number; year?: number }> {
   const client = tx || db
-  let tz = companyTimezone
-  if (!tz) {
-    const comp = await client.company.findUnique({
-      where: { id: companyId },
-      select: { timezone: true },
-    })
-    tz = comp?.timezone
-  }
-  const dateKey = normalizeDateKey(date, tz || DEFAULT_TIMEZONE)
-  const [y, m] = dateKey.split('-').map(Number)
+  const { month: m, year: y } = await resolvePayrollPeriodForDate(companyId, date, client, companyTimezone)
 
   const payrollRun = await client.payrollRun.findUnique({
     where: {
@@ -74,7 +84,7 @@ export async function isAttendanceLocked(
     select: { status: true },
   })
 
-  if (payrollRun && (payrollRun.status === 'PROCESSED' || payrollRun.status === 'PAID')) {
+  if (payrollRun && LOCKED_PAYROLL_STATUSES.includes(payrollRun.status)) {
     return { locked: true, status: payrollRun.status, month: m, year: y }
   }
 

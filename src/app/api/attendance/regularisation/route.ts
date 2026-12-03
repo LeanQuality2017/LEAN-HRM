@@ -42,6 +42,19 @@ export async function GET(req: Request) {
       } else if (scopedIds !== null) {
         where.companyId = { in: scopedIds }
       }
+      // When fetching pending approvals queue (not own requests), filter by reviewer authority
+      if (status === 'PENDING' && !employeeId) {
+        if (auth.role === 'MANAGER') {
+          where.employee = {
+            managerId: auth.employeeId ?? '__none__',
+            user: { role: 'EMPLOYEE' },
+          }
+        } else if (auth.role === 'HR' || auth.role === 'COMPANY_ADMIN') {
+          where.employee = {
+            user: { role: 'EMPLOYEE' },
+          }
+        }
+      }
     }
 
     if (status) where.status = status

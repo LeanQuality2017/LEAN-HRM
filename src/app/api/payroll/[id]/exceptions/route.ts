@@ -67,7 +67,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const notes = body.reason || (body.action === 'MARK_LOP' ? 'Marked LOP via payroll exception' : body.action === 'REGULARIZE_HALF_DAY' ? 'Regularized half day via payroll exception' : 'Regularized via payroll exception')
 
     const attendance = await db.$transaction(async (tx) => {
-      await assertAttendanceNotLocked(run.companyId, normalizedDate, tx)
+      await assertAttendanceNotLocked(run.companyId, normalizedDate, tx, undefined, { allowLockedStatus: true })
 
       return tx.attendance.upsert({
         where: {

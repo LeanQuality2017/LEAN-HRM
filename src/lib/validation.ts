@@ -658,6 +658,26 @@ export const payrollCreateSchema = z.object({
   year: z.coerce.number().int().min(2000, 'year must be >= 2000').max(2100, 'year must be <= 2100'),
 })
 
+export const payrollAdjustmentCreateSchema = z
+  .object({
+    companyId: z.string().trim().min(1, 'companyId is required'),
+    employeeId: z.string().trim().min(1, 'employeeId is required'),
+    type: z.enum(['ADDITION', 'DEDUCTION'], { message: 'type must be ADDITION or DEDUCTION' }),
+    amount: z
+      .union([z.string(), z.number()])
+      .transform((v) => String(v).trim())
+      .refine((v) => /^\d+(\.\d{1,2})?$/.test(v), 'Amount must be a positive number with up to 2 decimal places')
+      .refine((v) => {
+        try {
+          return new Prisma.Decimal(v).gt(0)
+        } catch {
+          return false
+        }
+      }, 'Amount must be greater than 0'),
+    reason: z.string().trim().min(3, 'Reason must be at least 3 characters').max(500, 'Reason cannot exceed 500 characters'),
+  })
+  .strict()
+
 
 
 export const payrollUpdateSchema = z.object({

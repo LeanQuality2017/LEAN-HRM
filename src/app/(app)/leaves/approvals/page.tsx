@@ -9,8 +9,8 @@ import { CalendarX } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
 
 export default async function LeaveApprovalsPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
-  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'])
-  const { role, employeeId, administeredCompanyIds } = auth
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
+  const { role, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
   const sp = searchParams ? await searchParams : {}
@@ -21,7 +21,12 @@ export default async function LeaveApprovalsPage({ searchParams }: { searchParam
   let where: Record<string, unknown> = { status: 'PENDING' }
 
   if (isSuperAdmin) {
-    where = { status: 'PENDING' }
+    where = {
+      status: 'PENDING',
+      employee: {
+        user: { role: { in: ['HR', 'COMPANY_ADMIN'] } },
+      },
+    }
   } else if (isCompanyAdminOrHr) {
     if (!administeredCompanyIds || administeredCompanyIds.length === 0) {
       where = { id: '__none__' }
@@ -29,6 +34,7 @@ export default async function LeaveApprovalsPage({ searchParams }: { searchParam
       where = {
         status: 'PENDING',
         employee: {
+          user: { role: { in: ['EMPLOYEE', 'MANAGER'] } },
           assignments: {
             some: {
               companyId: { in: administeredCompanyIds },
@@ -36,15 +42,6 @@ export default async function LeaveApprovalsPage({ searchParams }: { searchParam
           },
         },
       }
-    }
-  } else if (role === 'MANAGER') {
-    if (employeeId) {
-      where = {
-        status: 'PENDING',
-        employee: { managerId: employeeId },
-      }
-    } else {
-      where = { id: '__none__' }
     }
   } else {
     where = { id: '__none__' }

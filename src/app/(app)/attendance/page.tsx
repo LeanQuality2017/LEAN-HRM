@@ -14,7 +14,7 @@ import { RegularisationPanel } from './regularisation-panel'
 import { fmtDate, fmtTime, HR_ROLES } from '@/lib/constants'
 import { CalendarCheck, Download, Search } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
-import { resolveAttendanceCompanyId } from '@/lib/attendance'
+import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 
 function statusText(s: string) {
   const cls =
@@ -153,8 +153,10 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     ? await (async () => {
         try {
           const companyId = await resolveAttendanceCompanyId(employeeId)
+          const comp = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } })
+          const zonedToday = startOfZonedDay(new Date(), comp?.timezone || 'Asia/Kolkata')
           return await db.attendance.findUnique({
-            where: { employeeId_companyId_date: { employeeId, companyId, date: today } },
+            where: { employeeId_companyId_date: { employeeId, companyId, date: zonedToday } },
           })
         } catch (err) {
           console.error('[attendance-scope]', err)
@@ -210,8 +212,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         </div>
       )}
 
-      {!isAdmin && employeeId && (
-        <AttendanceWidget checkIn={myToday?.checkIn?.toISOString() ?? null} checkOut={myToday?.checkOut?.toISOString() ?? null} canPunch={role !== 'EMPLOYEE'} />
+      {role !== 'SUPER_ADMIN' && employeeId && (
+        <AttendanceWidget checkIn={myToday?.checkIn?.toISOString() ?? null} checkOut={myToday?.checkOut?.toISOString() ?? null} canPunch={true} />
       )}
 
       {isAdmin && !isLatePunchTab && (

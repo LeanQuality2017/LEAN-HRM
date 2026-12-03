@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
-import { MANAGEMENT_ROLES, LEAVE_STATUS, ATTENDANCE_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
+import { HR_ROLES, LEAVE_STATUS, ATTENDANCE_STATUS, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, leavePatchSchema } from '@/lib/validation'
 import { sendLeaveStatusEmail } from '@/lib/mail'
@@ -16,10 +16,10 @@ import { resolveAttendanceCompanyId } from '@/lib/attendance'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
 
-// PATCH /api/leaves/:id - approve/reject/cancel (MANAGER of own reports, HR+)
+// PATCH /api/leaves/:id - approve/reject/cancel (HR/COMPANY_ADMIN for EMPLOYEE/MANAGER, SUPER_ADMIN for HR/COMPANY_ADMIN)
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const auth = await requireAuth(MANAGEMENT_ROLES)
+    const auth = await requireAuth(HR_ROLES)
     const { id } = await params
     if (!id) throw new ApiError(400, 'id required')
     const body = validateBody(leavePatchSchema, await req.json())
@@ -31,7 +31,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         employee: {
           include: {
             assignments: true,
-            user: { select: { name: true, email: true } },
+            user: { select: { name: true, email: true, role: true } },
           },
         },
         leaveType: { select: { name: true, isUnpaid: true, companyId: true } },
@@ -63,9 +63,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
     }
 
-    // Managers can only act on their direct reports
-    if (auth.role === 'MANAGER' && leave.employee.managerId !== auth.employeeId) {
-      throw new ApiError(403, 'You can only review leaves of your direct reports')
+    // Role-based leave approval routing:
+    // - HR and COMPANY_ADMIN requests -> SUPER_ADMIN only
+    // - EMPLOYEE and MANAGER requests -> HR or COMPANY_ADMIN only (never MANAGER or SUPER_ADMIN)
+    const requesterRole = leave.employee.user?.role ?? ROLES.EMPLOYEE
+    if (requesterRole === ROLES.HR || requesterRole === ROLES.COMPANY_ADMIN || requesterRole === ROLES.SUPER_ADMIN) {
+      if (auth.role !== ROLES.SUPER_ADMIN) {
+        throw new ApiError(403, 'Forbidden: HR and Company Admin leave requests can only be reviewed by Super Admin')
+      }
+    } else {
+      if (auth.role !== ROLES.HR && auth.role !== ROLES.COMPANY_ADMIN) {
+        throw new ApiError(403, 'Forbidden: Employee and Manager leave requests can only be reviewed by HR or Company Admin')
+      }
     }
 
     const updated = await db.$transaction(async (tx) => {

@@ -99,7 +99,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                   <th scope="col" className="p-3 font-medium text-right">Fees Paid</th>
                   <th scope="col" className="p-3 font-medium">Status</th>
                   <th scope="col" className="p-3 font-medium">Placement</th>
-                  <th scope="col" className="p-3 font-medium">Portal</th>
+                  <th scope="col" className="p-3 font-medium">Contact Email</th>
                   <th scope="col" className="p-3 font-medium text-right"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -119,7 +119,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                       <td className="p-3 text-right font-medium tabular-nums">{fmtMoney(totalPaid)}</td>
                       <td className="p-3">{statusText(s.status)}</td>
                       <td className="p-3 text-xs">{plc ? `${plc.companyName} (${plc.role})` : '—'}</td>
-                      <td className="p-3 text-xs">{s.user ? <span className="text-emerald-700">{s.user.email}</span> : <span className="text-muted-foreground">—</span>}</td>
+                      <td className="p-3 text-xs">{s.email || s.user?.email ? <span>{s.email || s.user?.email}</span> : <span className="text-muted-foreground">—</span>}</td>
                       <td className="p-3 text-right"><EditStudentButton student={{ id: s.id, name: s.name, status: s.status, phone: s.phone ?? '', qualification: s.qualification ?? '', batchId: enr?.batchId ?? null }} batches={batchOptions} /></td>
                     </tr>
                   )

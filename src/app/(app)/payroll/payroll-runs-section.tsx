@@ -45,7 +45,7 @@ export interface PayrollRunData {
 export function PayrollRunsSection({
   runs: initialRuns,
   isSuperAdmin,
-  isCompanyAdmin: _isCompanyAdmin,
+  isCompanyAdmin,
   userEmail = '',
 }: {
   runs: PayrollRunData[]
@@ -248,7 +248,7 @@ export function PayrollRunsSection({
           const isDraft = run.status === 'DRAFT'
           const isLocked = run.status === 'LOCKED'
           const isProcessed = run.status === 'PROCESSED'
-          const canRevert = isSuperAdmin && isProcessed
+          const canRevert = (isSuperAdmin || isCompanyAdmin) && (isLocked || isProcessed)
 
           return (
             <Card key={run.id} className="border">
