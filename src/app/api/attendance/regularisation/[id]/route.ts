@@ -128,15 +128,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             throw new ApiError(403, 'Forbidden: employee is not your direct report')
           }
         }
-      } else if (requesterRole === ROLES.MANAGER) {
-        // Manager's request -> approvable by HR of his company ONLY (or SUPER_ADMIN / ADMIN)
-        if (auth.role === ROLES.MANAGER) {
-          throw new ApiError(403, 'Forbidden: manager requests must be approved by HR or Super Admin')
-        }
-      } else if (requesterRole === ROLES.HR || requesterRole === ROLES.COMPANY_ADMIN) {
-        // HR's own request, and Manager/ADMIN's own request -> approvable by SUPER_ADMIN ONLY
+      } else if (
+        requesterRole === ROLES.MANAGER ||
+        requesterRole === ROLES.HR ||
+        requesterRole === ROLES.COMPANY_ADMIN
+      ) {
+        // Manager, HR, and Company Admin requests -> approvable by SUPER_ADMIN ONLY
         if (auth.role !== ROLES.SUPER_ADMIN) {
-          throw new ApiError(403, 'Forbidden: HR/Admin requests can only be approved by Super Admin')
+          throw new ApiError(403, 'Forbidden: Manager/HR/Admin requests can only be approved by Super Admin')
         }
       }
     }

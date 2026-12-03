@@ -298,6 +298,9 @@ export async function PATCH(req: Request) {
     }
 
     // Role changes & Scope Synchronization check:
+    if (auth.role === ROLES.HR && body.role !== undefined) {
+      throw new ApiError(403, 'Forbidden: HR cannot modify user roles')
+    }
     const currentRole = employee.user.role
     const newRole = body.role
     let syncAdminScopes: string[] | null = null

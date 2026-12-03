@@ -31,20 +31,20 @@ Operational rules documented in `AGENTS.md`, `docs/DEVELOPER-HANDOVER.md`, and `
 
 ## 4. Current technical state
 
-Verified on branch `feat/p7-ui-ux` (head commit `0d94a87`, with local uncommitted skill churn in `my-ai-skills/**`, `skills-lock.json`, and `.agents/skills/improve-ui/`):
+Verified on branch `feat/phase12-access-workflow-hardening` (branched from `main` at `2ad1b14`, with local uncommitted skill churn in `my-ai-skills/**`, `skills-lock.json`, and `.agents/skills/improve-ui/`):
 
 - **Migrations**: `17` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
 - **App pages**: `23` `page.tsx` files under `src/app/(app)`.
 - **API routes**: `55` `route.ts` files under `src/app/api`.
-- **Unit tests**: `76` files / `501` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/`.
-- **Integration tests**: `10` files / `64` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester`.
-- **Playwright E2E**: `12` `.spec.ts` files + `auth.setup.ts` (`13` files / `33` tests via `npx playwright test --list`), `33/33` passed in the Phase 9 run (`ENABLE_DEMO_MODULES=true`).
+- **Unit tests**: `78` files (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), including `tests/app/api/phase12-access-workflow.test.ts` and `tests/lib/leave/approved-leave-payroll.test.ts` — all passed.
+- **Integration tests**: `10` files / `64` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
+- **Playwright E2E**: `13` `.spec.ts` files + `auth.setup.ts` (`35` tests): `35/35` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
 - **Preflight gates** (`npm run preflight` with `TEST_DATABASE_URL` set, cold cache wipe):
-  - `route types` (`npx next typegen`): PASS (exit=0, 1.1s)
-  - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 31.2s)
-  - `lint` (`npx eslint .`): PASS (exit=0, 18.6s)
-  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS (exit=0, 50.3s) — 76 files / 501 tests passed
-  - `integration tests` (`npx vitest run tests/integration`): PASS (exit=0, 10.2s) — 10 files / 64 tests passed
+  - `route types` (`npx next typegen`): PASS (exit=0, 1.0s)
+  - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 10.5s)
+  - `lint` (`npx eslint .`): PASS (exit=0, 9.0s)
+  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS (exit=0, 47.2s)
+  - `integration tests` (`npx vitest run tests/integration`): PASS (exit=0, 13.6s) — 10 files / 64 tests passed
   - `ALL GATES PASSED`
 
 ## 5. What has been built in this phase, and why

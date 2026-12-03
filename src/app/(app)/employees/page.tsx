@@ -87,7 +87,13 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
           <h1 className="text-xl font-bold">Employees</h1>
           <p className="text-sm text-muted-foreground">{employees.length} employees · shared employees work across companies</p>
         </div>
-        <AddEmployeeButton companies={companies} managers={managers} canManageSalary={canSeeSalaries} />
+        <AddEmployeeButton
+          companies={companies}
+          managers={managers}
+          canManageSalary={canSeeSalaries}
+          canManageRole={role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN'}
+          canAssignSuperAdmin={isSuperAdmin}
+        />
       </div>
 
       <Card>
@@ -165,6 +171,8 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
                         <EditEmployeeButton
                           companies={companies}
                           canManageSalary={rowSalaryAllowed}
+                          canManageRole={role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN'}
+                          canAssignSuperAdmin={isSuperAdmin}
                           employee={{
                             id: e.id,
                             name: e.user.name,

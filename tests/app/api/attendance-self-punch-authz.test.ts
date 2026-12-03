@@ -104,14 +104,13 @@ describe('Self-punch authorization: POST /api/attendance', () => {
     mockDb.attendance.create.mockResolvedValue({ id: 'att_1', checkIn: new Date(), checkOut: null })
   })
 
-  it('rejects EMPLOYEE with 403 and performs no attendance write', async () => {
+  it('allows EMPLOYEE to punch (check-in)', async () => {
     setAuthContext({ role: ROLES.EMPLOYEE })
     const res = await punchAttendance()
-    expect(res.status).toBe(403)
+    expect(res.status).toBe(200)
     const json = await res.json()
-    expect(json.error).toMatch(/Forbidden/i)
-    expect(mockDb.attendance.create).not.toHaveBeenCalled()
-    expect(mockDb.attendance.update).not.toHaveBeenCalled()
+    expect(json.action).toBe('CHECK_IN')
+    expect(mockDb.attendance.create).toHaveBeenCalled()
   })
 
   it('rejects STUDENT with 403 and performs no attendance write', async () => {
@@ -144,10 +143,13 @@ describe('Self-punch authorization: POST /api/attendance', () => {
     expect(mockDb.attendance.create).toHaveBeenCalled()
   })
 
-  it('allows SUPER_ADMIN to punch (check-in)', async () => {
+  it('rejects SUPER_ADMIN with 403 and performs no attendance write', async () => {
     setAuthContext({ role: ROLES.SUPER_ADMIN })
     const res = await punchAttendance()
-    expect(res.status).toBe(200)
-    expect(mockDb.attendance.create).toHaveBeenCalled()
+    expect(res.status).toBe(403)
+    const json = await res.json()
+    expect(json.error).toMatch(/Forbidden/i)
+    expect(mockDb.attendance.create).not.toHaveBeenCalled()
+    expect(mockDb.attendance.update).not.toHaveBeenCalled()
   })
 })

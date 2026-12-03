@@ -12,7 +12,7 @@ import { fmtDate } from '@/lib/constants'
 import { Building2, Users, CalendarCheck, GraduationCap, ArrowRight } from 'lucide-react'
 
 export default async function CompaniesPage() {
-  const auth = await requirePageAuth()
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
   const isSuperAdmin = auth.role === 'SUPER_ADMIN'
   const scopedIds = await getScopedCompanyIds({
     role: auth.role,

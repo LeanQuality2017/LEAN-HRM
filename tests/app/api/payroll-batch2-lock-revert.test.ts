@@ -198,18 +198,43 @@ describe('2.4 Attendance Lock at PROCESSED + Super Admin Revert (Spec 4.e)', () 
     expect(res.status).toBe(400)
   })
 
-  it('rejects revert if caller is not SUPER_ADMIN (e.g. HR or COMPANY_ADMIN)', async () => {
+  it('allows COMPANY_ADMIN in scope to revert PROCESSED run before PAID, and rejects HR with 403', async () => {
     const { POST } = await import('@/app/api/payroll/[id]/revert/route')
-    setAuthContext({ userId: 'usr_cadmin', role: ROLES.COMPANY_ADMIN, employeeId: null, name: 'Admin' })
+    setAuthContext({ userId: 'usr_hr', role: ROLES.HR, employeeId: null, name: 'HR' })
 
-    const req = new Request('http://localhost:3001/api/payroll/run_proc/revert', {
+    const reqHr = new Request('http://localhost:3001/api/payroll/run_proc/revert', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: 'Attempted revert by company admin' }),
+      body: JSON.stringify({ reason: 'Attempted revert by HR' }),
     })
+    const resHr = await POST(reqHr, { params: Promise.resolve({ id: 'run_proc' }) })
+    expect(resHr.status).toBe(403)
 
-    const res = await POST(req, { params: Promise.resolve({ id: 'run_proc' }) })
-    expect(res.status).toBe(403)
+    setAuthContext({ userId: 'usr_cadmin', role: ROLES.COMPANY_ADMIN, employeeId: null, name: 'Admin' })
+    mockDb.payrollRun.findUnique.mockResolvedValue({
+      id: 'run_proc',
+      companyId: 'comp_1',
+      month: 11,
+      year: 2026,
+      status: PAYROLL_STATUS.PROCESSED,
+    })
+    mockDb.payrollRun.update.mockResolvedValue({
+      id: 'run_proc',
+      companyId: 'comp_1',
+      month: 11,
+      year: 2026,
+      status: PAYROLL_STATUS.DRAFT,
+      processedAt: null,
+    })
+    mockDb.payrollAdjustment.findMany.mockResolvedValue([])
+
+    const reqAdmin = new Request('http://localhost:3001/api/payroll/run_proc/revert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Company Admin pre-paid revert' }),
+    })
+    const resAdmin = await POST(reqAdmin, { params: Promise.resolve({ id: 'run_proc' }) })
+    expect(resAdmin.status).toBe(200)
   })
 
   it('unlocks attendance mutation once reverted to DRAFT', async () => {

@@ -18,10 +18,14 @@ export function AddEmployeeButton({
   companies,
   managers,
   canManageSalary = false,
+  canManageRole = false,
+  canAssignSuperAdmin = false,
 }: {
   companies: CompanyOpt[]
   managers: EmpOpt[]
   canManageSalary?: boolean
+  canManageRole?: boolean
+  canAssignSuperAdmin?: boolean
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -65,9 +69,10 @@ export function AddEmployeeButton({
       return toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
     setLoading(true)
-    const { baseSalary: _ignoredSalary, ...restForm } = form
+    const { baseSalary: _ignoredSalary, role: _ignoredRole, ...restForm } = form
     const payload = {
       ...restForm,
+      ...(canManageRole ? { role: form.role } : {}),
       ...(canManageSalary ? { baseSalary: Number(form.baseSalary) || 0 } : {}),
       companyId: companyIds[0],
       companyIds,
@@ -138,16 +143,20 @@ export function AddEmployeeButton({
               <Input id="add-emp-password" name="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="min 8 chars" className="min-h-11" />
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="add-emp-role">Role</Label>
-              <Select name="role" value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
-                <SelectTrigger id="add-emp-role" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {Object.values(ROLES).filter((r) => r !== 'SUPER_ADMIN').map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className={`grid grid-cols-1 ${canManageRole ? 'sm:grid-cols-2' : ''} gap-3`}>
+            {canManageRole && (
+              <div className="space-y-1.5">
+                <Label htmlFor="add-emp-role">Role</Label>
+                <Select name="role" value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
+                  <SelectTrigger id="add-emp-role" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.values(ROLES)
+                      .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
+                      .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-phone">Phone</Label>
               <Input id="add-emp-phone" name="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="min-h-11" />
@@ -212,6 +221,8 @@ export function EditEmployeeButton({
   employee,
   companies,
   canManageSalary = false,
+  canManageRole = false,
+  canAssignSuperAdmin = false,
 }: {
   employee: {
     id: string; name: string; phone: string | null; role: string; designation: string;
@@ -219,6 +230,8 @@ export function EditEmployeeButton({
   }
   companies: CompanyOpt[]
   canManageSalary?: boolean
+  canManageRole?: boolean
+  canAssignSuperAdmin?: boolean
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -261,9 +274,10 @@ export function EditEmployeeButton({
       return toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
     setLoading(true)
-    const { baseSalary: _ignoredSalary, ...restForm } = form
+    const { baseSalary: _ignoredSalary, role: _ignoredRole, ...restForm } = form
     const payload = {
       ...restForm,
+      ...(canManageRole ? { role: form.role } : {}),
       ...(canManageSalary ? { baseSalary: Number(form.baseSalary) || 0 } : {}),
       companyIds,
     }
@@ -320,16 +334,20 @@ export function EditEmployeeButton({
               <Input id={`edit-emp-phone-${employee.id}`} name="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="min-h-11" />
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor={`edit-emp-role-${employee.id}`}>Role</Label>
-              <Select name="role" value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
-                <SelectTrigger id={`edit-emp-role-${employee.id}`} className="min-h-11 w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {Object.values(ROLES).filter((r) => r !== 'SUPER_ADMIN').map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className={`grid grid-cols-1 ${canManageRole ? 'sm:grid-cols-2' : ''} gap-3`}>
+            {canManageRole && (
+              <div className="space-y-1.5">
+                <Label htmlFor={`edit-emp-role-${employee.id}`}>Role</Label>
+                <Select name="role" value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
+                  <SelectTrigger id={`edit-emp-role-${employee.id}`} className="min-h-11 w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.values(ROLES)
+                      .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
+                      .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor={`edit-emp-status-${employee.id}`}>Status</Label>
               <Select name="status" value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>

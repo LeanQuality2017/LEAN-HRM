@@ -6,7 +6,7 @@ import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
 import { AttendanceWidget } from '@/components/attendance-widget'
 import { NotificationsCard } from '@/components/notifications-card'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
-import { resolveAttendanceCompanyId } from '@/lib/attendance'
+import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips'
 
 function startOfToday() {
@@ -135,7 +135,7 @@ export default async function DashboardPage() {
       const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, sCount, plCount] = await Promise.all([
         db.employee.count({ where: { status: 'ACTIVE' } }),
         db.attendance.count({ where: { date: today, checkIn: { not: null } } }),
-        db.leaveRequest.count({ where: { status: 'PENDING' } }),
+        db.leaveRequest.count({ where: { status: 'PENDING', employee: { user: { role: { in: ['HR', 'COMPANY_ADMIN'] } } } } }),
         db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today } } }),
         db.jobOpening.count({ where: { status: 'OPEN' } }),
         db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] } } }),
@@ -160,7 +160,7 @@ export default async function DashboardPage() {
         const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, sCount, plCount] = await Promise.all([
           db.employee.count({ where: { status: 'ACTIVE', assignments: { some: { companyId: { in: administeredCids } } } } }),
           db.attendance.count({ where: { date: today, checkIn: { not: null }, companyId: { in: administeredCids } } }),
-          db.leaveRequest.count({ where: { status: 'PENDING', employee: { assignments: { some: { companyId: { in: administeredCids } } } } } }),
+          db.leaveRequest.count({ where: { status: 'PENDING', employee: { user: { role: { in: ['EMPLOYEE', 'MANAGER'] } }, assignments: { some: { companyId: { in: administeredCids } } } } } }),
           db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, companyId: { in: administeredCids } } }),
           db.jobOpening.count({ where: { status: 'OPEN', companyId: { in: administeredCids } } }),
           db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] }, jobOpening: { companyId: { in: administeredCids } } } }),
@@ -200,7 +200,7 @@ export default async function DashboardPage() {
         : 'Your team at a glance'
 
     const actionRows: ActionRow[] = [
-      { label: 'Leave approvals', count: pendingLeaves, href: '/leaves/approvals' },
+      ...(!isManager ? [{ label: 'Leave approvals', count: pendingLeaves, href: '/leaves/approvals' }] : []),
       { label: 'Work reports to review', count: reportsToReview, href: '/work-reports' },
       ...(!isManager ? [{ label: 'Candidates to screen', count: pendingApps, href: '/recruitment' }] : []),
     ].sort((a, b) => b.count - a.count)
@@ -274,8 +274,10 @@ export default async function DashboardPage() {
     ? await (async () => {
         try {
           const companyId = await resolveAttendanceCompanyId(employeeId)
+          const comp = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } })
+          const zonedToday = startOfZonedDay(new Date(), comp?.timezone || 'Asia/Kolkata')
           return await db.attendance.findUnique({
-            where: { employeeId_companyId_date: { employeeId, companyId, date: today } },
+            where: { employeeId_companyId_date: { employeeId, companyId, date: zonedToday } },
           })
         } catch (err) {
           console.error('[attendance-scope]', err)
@@ -312,11 +314,11 @@ export default async function DashboardPage() {
         </p>
       </div>
 
-      {employeeId && (
+      {role !== 'SUPER_ADMIN' && employeeId && (
         <AttendanceWidget
           checkIn={todayAtt?.checkIn?.toISOString() ?? null}
           checkOut={todayAtt?.checkOut?.toISOString() ?? null}
-          canPunch={role !== 'EMPLOYEE'}
+          canPunch={true}
         />
       )}
 

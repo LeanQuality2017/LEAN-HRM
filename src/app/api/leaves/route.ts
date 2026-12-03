@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
-import { HR_ROLES, LEAVE_STATUS } from '@/lib/constants'
+import { HR_ROLES, LEAVE_STATUS, ROLES } from '@/lib/constants'
 import { validateBody, leaveCreateSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
 import {
@@ -178,17 +178,21 @@ export async function GET(req: Request) {
     if (scope === 'mine') {
       if (!auth.employeeId) return Response.json({ ok: true, data: [], page: 1, pageSize: 25, total: 0 })
       where.employeeId = auth.employeeId
-    } else if (auth.employeeId || ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(auth.role)) {
-      if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(auth.role)) {
-        where.employee = { managerId: auth.employeeId }
+    } else if (HR_ROLES.includes(auth.role)) {
+      const empFilter: Prisma.EmployeeWhereInput = {}
+      if (auth.role === ROLES.SUPER_ADMIN) {
+        empFilter.user = { role: { in: [ROLES.HR, ROLES.COMPANY_ADMIN] } }
+      } else {
+        empFilter.user = { role: { in: [ROLES.EMPLOYEE, ROLES.MANAGER] } }
       }
       if (companyId) {
-        where.employee = { ...(where.employee as Prisma.EmployeeWhereInput || {}), assignments: { some: { companyId } } }
+        empFilter.assignments = { some: { companyId } }
       } else if (scopedIds) {
-        where.employee = { ...(where.employee as Prisma.EmployeeWhereInput || {}), assignments: { some: { companyId: { in: scopedIds } } } }
+        empFilter.assignments = { some: { companyId: { in: scopedIds } } }
       }
+      where.employee = empFilter
     } else {
-      return Response.json({ ok: true, data: [], page: 1, pageSize: 25, total: 0 })
+      throw new ApiError(403, 'Forbidden: insufficient permissions')
     }
     if (status) where.status = status
 

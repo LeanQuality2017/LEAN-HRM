@@ -62,7 +62,7 @@ export function AddStudentButton({ batches }: { batches: { id: string; name: str
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="add-student-email">Email</Label>
+              <Label htmlFor="add-student-email">Contact Email</Label>
               <Input id="add-student-email" name="email" type="email" className="min-h-11" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </div>
             <div className="space-y-1.5">

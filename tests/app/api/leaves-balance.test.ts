@@ -298,9 +298,9 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
 
   it('5.d: Approve increments used; reject of pending does not touch used', async () => {
     setAuthContext({
-      userId: 'user_mgr_1',
-      role: ROLES.MANAGER,
-      employeeId: 'mgr_1',
+      userId: 'user_hr_1',
+      role: ROLES.HR,
+      employeeId: 'hr_1',
     })
 
     // 1. Approval Case
@@ -772,7 +772,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
   it('5.i: Leave approval where employee has zero company assignments -> route returns 4xx and NO attendance row is created', async () => {
     setAuthContext({
       userId: 'user_admin_1',
-      role: ROLES.SUPER_ADMIN,
+      role: ROLES.COMPANY_ADMIN,
       employeeId: 'admin_1',
     })
 
