@@ -170,7 +170,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const exportUrl = `/api/export/attendance?from=${exportFrom}&to=${exportTo}`
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h1 className="text-xl font-bold">Attendance</h1>
         {HR_ROLES.includes(role) && !isLatePunchTab && (
@@ -183,7 +183,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       </div>
 
       {canManageLatePunches && (
-        <div className="flex border-b text-sm">
+        <div className="flex flex-wrap border-b text-sm">
           <Link
             href="/attendance"
             className={`px-4 py-2 font-medium border-b-2 -mb-px transition-colors ${
@@ -217,9 +217,9 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       )}
 
       {isAdmin && !isLatePunchTab && (
-        <form className="flex flex-wrap items-center gap-2">
+        <form className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           <Label htmlFor="attendance-filter-date" className="sr-only">Filter by date</Label>
-          <Input id="attendance-filter-date" type="date" name="date" defaultValue={sp.date ?? ''} className="w-40 min-h-11" />
+          <Input id="attendance-filter-date" type="date" name="date" defaultValue={sp.date ?? ''} className="w-40 max-w-full min-h-11" />
           {(isSuperAdmin || isCompanyAdminOrHr) && companies.length > 0 && (
             <>
               <Label htmlFor="attendance-filter-company" className="sr-only">Filter by company</Label>
@@ -227,7 +227,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
                 id="attendance-filter-company"
                 name="companyId"
                 defaultValue={sp.companyId ?? ''}
-                className="h-11 rounded-md border border-input bg-background px-3 text-sm"
+                className="h-11 w-full sm:w-auto max-w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">{isSuperAdmin ? 'All companies' : 'All assigned companies'}</option>
                 {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -240,8 +240,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       )}
 
       {isLatePunchTab ? (
-        <Card>
-          <CardContent className="p-0">
+        <Card className="min-w-0">
+          <CardContent className="p-0 min-w-0">
             <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
@@ -297,8 +297,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           </CardContent>
         </Card>
       ) : (
-        <Card>
-          <CardContent className="p-0">
+        <Card className="min-w-0">
+          <CardContent className="p-0 min-w-0">
             <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">

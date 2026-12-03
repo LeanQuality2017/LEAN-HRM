@@ -33,7 +33,7 @@ export function AddEmployeeButton({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [companyIds, setCompanyIds] = useState<string[]>([])
   const [form, setForm] = useState({
-    name: '', email: '', password: '', employeeCode: '', role: 'EMPLOYEE',
+    name: '', email: '', employeeCode: '', role: 'EMPLOYEE',
     designation: '', baseSalary: '', managerId: '', joinedAt: new Date().toISOString().slice(0, 10), phone: '',
   })
 
@@ -43,8 +43,8 @@ export function AddEmployeeButton({
 
   async function submit() {
     setErrorMsg(null)
-    if (!form.name || !form.email || !form.password || !form.employeeCode || !companyIds.length) {
-      const msg = 'Name, email, password, employee code and at least one company are required.'
+    if (!form.name || !form.email || !form.employeeCode || !companyIds.length) {
+      const msg = 'Name, email, employee code and at least one company are required.'
       setErrorMsg(msg)
       return toast({ title: 'Missing fields', description: msg, variant: 'destructive' })
     }
@@ -55,11 +55,6 @@ export function AddEmployeeButton({
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       const msg = 'Enter a valid email address.'
-      setErrorMsg(msg)
-      return toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    if (form.password.length < 8 || !/[a-zA-Z]/.test(form.password) || !/\d/.test(form.password)) {
-      const msg = 'Password must be 8+ characters with at least one letter and one digit.'
       setErrorMsg(msg)
       return toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
@@ -89,11 +84,11 @@ export function AddEmployeeButton({
       setErrorMsg(msg)
       return toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
-    toast({ title: 'Employee created', description: `${form.name} can now log in with ${form.email}` })
+    toast({ title: 'Employee profile created', description: 'The Super Admin can provision a login from Accounts.' })
     setOpen(false)
     setErrorMsg(null)
     setCompanyIds([])
-    setForm({ ...form, name: '', email: '', password: '', employeeCode: '', designation: '', baseSalary: '', phone: '' })
+    setForm({ ...form, name: '', email: '', employeeCode: '', designation: '', baseSalary: '', phone: '' })
     router.refresh()
   }
 
@@ -111,8 +106,11 @@ export function AddEmployeeButton({
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>Add Employee (with login)</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Add Employee</DialogTitle></DialogHeader>
         <div className="space-y-3">
+          <p className="text-xs text-muted-foreground">
+            This creates an employee profile. A login account is provisioned separately by the Super Admin.
+          </p>
           {errorMsg && (
             <div
               role="alert"
@@ -135,33 +133,27 @@ export function AddEmployeeButton({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="add-emp-email">Email (login) *</Label>
+              <Label htmlFor="add-emp-email">Email *</Label>
               <Input id="add-emp-email" name="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="min-h-11" />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="add-emp-password">Password *</Label>
-              <Input id="add-emp-password" name="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="min 8 chars" className="min-h-11" />
-            </div>
-          </div>
-          <div className={`grid grid-cols-1 ${canManageRole ? 'sm:grid-cols-2' : ''} gap-3`}>
-            {canManageRole && (
-              <div className="space-y-1.5">
-                <Label htmlFor="add-emp-role">Role</Label>
-                <Select name="role" value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
-                  <SelectTrigger id="add-emp-role" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {Object.values(ROLES)
-                      .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
-                      .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-phone">Phone</Label>
               <Input id="add-emp-phone" name="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="min-h-11" />
             </div>
           </div>
+          {canManageRole && (
+            <div className="space-y-1.5">
+              <Label htmlFor="add-emp-role">Role</Label>
+              <Select name="role" value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
+                <SelectTrigger id="add-emp-role" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.values(ROLES)
+                    .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
+                    .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className={`grid grid-cols-1 ${canManageSalary ? 'sm:grid-cols-2' : ''} gap-3`}>
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-designation">Designation</Label>

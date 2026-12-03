@@ -11,10 +11,10 @@ import { AppShell } from '@/components/app-shell'
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSession(authOptions)
-  if (!session?.user?.id) redirect('/login')
+  if (!session?.user?.id) redirect('/api/auth/clear-session')
 
   const live = await getLiveUser(session.user.id)
-  if (!live || !live.isActive) redirect('/login')
+  if (!live || !live.isActive) redirect('/api/auth/clear-session')
 
   const headersList = await headers()
   const pathname = headersList.get('x-pathname') || ''

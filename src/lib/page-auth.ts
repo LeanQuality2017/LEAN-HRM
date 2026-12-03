@@ -15,12 +15,12 @@ export interface PageAuthContext {
 export async function requirePageAuth(allowedRoles?: string[]): Promise<PageAuthContext> {
   const session = await getServerSession(authOptions)
   if (!session?.user?.id) {
-    redirect('/login')
+    redirect('/api/auth/clear-session')
   }
 
   const live = await getLiveUser(session.user.id)
   if (!live || !live.isActive) {
-    redirect('/login')
+    redirect('/api/auth/clear-session')
   }
 
   const role = live.role

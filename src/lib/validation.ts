@@ -424,8 +424,6 @@ export const employeeCreateSchema = z.object({
 
   email: emailSchema,
 
-  password: passwordSchema,
-
   companyId: shortString.min(1, 'companyId required'),
 
   employeeCode: shortString.min(1, 'employeeCode required'),
@@ -736,17 +734,12 @@ export const placementUpdateSchema = z.object({
 
 // 19. Profile
 
-export const profileUpdateSchema = z.object({
-
-  name: shortString.optional(),
-
-  phone: shortString.nullish(),
-
-  currentPassword: z.string().optional(),
-
-  newPassword: passwordSchema.optional(),
-
-})
+export const profileUpdateSchema = z
+  .object({
+    name: shortString.optional(),
+    phone: shortString.nullish(),
+  })
+  .strict()
 
 
 
@@ -825,27 +818,18 @@ export const studentUpdateSchema = z.object({
 
 // 22. Users
 
+// Provisioning links login credentials to an EXISTING employee profile.
+// It never creates an Employee and never accepts identity fields, so a login
+// account and an employee profile stay separate concerns.
 export const userCreateSchema = z.object({
 
-  name: nameSchema,
-
-  email: emailSchema,
-
-  role: roleEnum,
+  employeeId: shortString.min(1, 'employeeId required'),
 
   password: passwordSchema,
 
-  companyId: shortString.min(1, 'companyId required'),
+  role: roleEnum.optional(),
 
-  companyIds: z.array(shortString).optional(),
-
-  employeeCode: shortString.optional(),
-
-  designation: shortString.min(1, 'Designation is required.').optional(),
-
-  baseSalary: salarySchema.optional(),
-
-  phone: shortString.nullish(),
+  administeredCompanyIds: z.array(shortString).optional(),
 
 })
 
@@ -856,6 +840,8 @@ export const userResetPasswordSchema = z.object({
   userId: shortString.min(1, 'userId required'),
 
   newPassword: passwordSchema,
+
+  currentPassword: z.string().max(120).optional(),
 
 })
 

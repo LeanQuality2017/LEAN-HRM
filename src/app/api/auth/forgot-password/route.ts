@@ -5,6 +5,7 @@ import { validateBody, forgotPasswordSchema } from '@/lib/validation'
 import { buildRateLimitKey, isLoginRateLimited, recordFailedLogin, getClientIp } from '@/lib/rate-limit'
 import { sendPasswordResetEmail } from '@/lib/mail'
 import { logAudit } from '@/lib/audit'
+import { ROLES } from '@/lib/constants'
 
 // POST /api/auth/forgot-password
 // Generic success response to prevent account enumeration
@@ -28,11 +29,12 @@ export async function POST(req: Request) {
 
     const user = await db.user.findUnique({
       where: { email },
-      select: { id: true, name: true, email: true, isActive: true },
+      select: { id: true, name: true, email: true, role: true, isActive: true },
     })
 
-    // If user does not exist or is inactive, record attempt and return generic success
-    if (!user || !user.isActive) {
+    // Only the Super Admin may reset a password. Every other outcome returns the
+    // same generic message so the response cannot be used to enumerate accounts.
+    if (!user || !user.isActive || user.role !== ROLES.SUPER_ADMIN) {
       recordFailedLogin(rateKey)
       return Response.json(genericSuccess)
     }

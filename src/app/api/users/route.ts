@@ -4,101 +4,76 @@ import { hashPassword } from '@/lib/password'
 import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, userCreateSchema } from '@/lib/validation'
+import { isProvisionableRole } from '@/lib/account'
 
-// POST /api/users - credential provisioning (SUPER_ADMIN only)
+// POST /api/users - provision login credentials for an existing employee (SUPER_ADMIN only).
+// This never creates an Employee: profiles are created by HR/COMPANY_ADMIN; only the
+// Super Admin turns a profile into a usable login account.
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN])
     const body = validateBody(userCreateSchema, await req.json())
-    const { name, email, role, password, companyId, companyIds, employeeCode, designation, baseSalary, phone } = body
 
-    const targetAdminCompanyIds: string[] = Array.isArray(companyIds) && companyIds.length > 0 ? companyIds : [companyId]
+    const employee = await db.employee.findUnique({
+      where: { id: body.employeeId },
+      include: { user: true, assignments: true },
+    })
+    if (!employee) throw new ApiError(404, 'Employee not found')
 
-    const cleanEmail = email.toLowerCase().trim()
-    const existingUser = await db.user.findUnique({ where: { email: cleanEmail } })
-    if (existingUser) {
-      throw new ApiError(409, 'A user with this email already exists')
+    if (employee.user.passwordHash.length > 0) {
+      throw new ApiError(409, 'This employee already has a login account. Use password reset instead.')
     }
 
-    if (phone && String(phone).trim()) {
-      const phoneExists = await db.user.findFirst({ where: { phone: String(phone).trim() } })
-      if (phoneExists) throw new ApiError(409, 'Phone number already exists.')
+    const role = body.role ?? employee.user.role
+    if (!isProvisionableRole(role)) {
+      throw new ApiError(403, 'Forbidden: student login accounts are disabled')
     }
 
-    const company = await db.company.findUnique({ where: { id: companyId } })
-    if (!company) throw new ApiError(404, 'Company not found')
-
-    // Verify all target admin companies exist
-    for (const cid of targetAdminCompanyIds) {
-      const targetCo = await db.company.findUnique({ where: { id: cid } })
-      if (!targetCo) throw new ApiError(404, `Company not found: ${cid}`)
+    const adminScopes = Array.from(new Set(body.administeredCompanyIds ?? []))
+    for (const cid of adminScopes) {
+      const company = await db.company.findUnique({ where: { id: cid }, select: { id: true } })
+      if (!company) throw new ApiError(404, `Company not found: ${cid}`)
     }
 
-    let code = employeeCode?.trim()
-    if (!code) {
-      code = `${company.code}-${Math.floor(1000 + Math.random() * 9000)}`
-    }
-
-    if (role !== 'STUDENT') {
-      const existingEmp = await db.employee.findUnique({ where: { employeeCode: code } })
-      if (existingEmp) {
-        throw new ApiError(409, `Employee code ${code} is already in use`)
+    const isAdminRole = role === ROLES.COMPANY_ADMIN || role === ROLES.HR
+    if (isAdminRole && adminScopes.length === 0) {
+      const existingScopes = await db.userCompanyScope.findMany({
+        where: { userId: employee.userId },
+        select: { companyId: true },
+      })
+      if (existingScopes.length === 0) {
+        throw new ApiError(400, 'administeredCompanyIds array is required when provisioning an administrative role')
       }
     }
 
-    const passwordHash = hashPassword(password)
+    const passwordHash = hashPassword(body.password)
 
-    // Execute all in one transaction
     const result = await db.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          email: cleanEmail,
-          name: name.trim(),
-          role,
-          passwordHash,
-          phone: phone ? String(phone).trim() : null,
-        },
+      const user = await tx.user.update({
+        where: { id: employee.userId },
+        data: { passwordHash, isActive: true, role },
       })
 
-      // If Admin or HR, populate UserCompanyScope transactionally for all authorized companies
-      if (role === 'COMPANY_ADMIN' || role === 'HR') {
-        await tx.userCompanyScope.createMany({
-          data: targetAdminCompanyIds.map((cid: string) => ({
-            userId: user.id,
-            companyId: cid,
-          })),
-        })
+      if (isAdminRole) {
+        if (adminScopes.length > 0) {
+          await tx.userCompanyScope.deleteMany({ where: { userId: user.id } })
+          await tx.userCompanyScope.createMany({
+            data: adminScopes.map((cid) => ({ userId: user.id, companyId: cid })),
+          })
+        }
+      } else {
+        await tx.userCompanyScope.deleteMany({ where: { userId: user.id } })
       }
 
-      let employee: any = null
-      if (role !== 'STUDENT') {
-        employee = await tx.employee.create({
-          data: {
-            userId: user.id,
-            employeeCode: code,
-            designation: designation?.trim() || role,
-            baseSalary: Number(baseSalary) || 0,
-          },
-        })
-
-        await tx.employeeCompanyAssignment.create({
-          data: {
-            employeeId: employee.id,
-            companyId,
-            isPrimary: true,
-            designation: designation?.trim() || role,
-          },
-        })
-      }
-
-      const { passwordHash: _hash, ...safeUser } = user
       await logAudit(tx, auth.userId, AUDIT_ACTIONS.USER_CREATE, 'User', user.id, {
-        email: cleanEmail,
+        email: user.email,
         role,
-        companyId,
-        companyIds: targetAdminCompanyIds,
+        employeeId: employee.id,
+        method: 'SUPER_ADMIN_PROVISION',
       })
-      return { user: safeUser, employee }
+
+      const { passwordHash: _passwordHash, ...safeUser } = user
+      return { user: safeUser, employeeId: employee.id }
     })
 
     return Response.json({ ok: true, data: result }, { status: 201 })

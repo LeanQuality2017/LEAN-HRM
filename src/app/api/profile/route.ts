@@ -1,9 +1,9 @@
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
-import { hashPassword, verifyPassword } from '@/lib/password'
 import { validateBody, profileUpdateSchema } from '@/lib/validation'
 
-// PATCH /api/profile - self-service: update own name/phone/password
+// PATCH /api/profile - self-service profile details only.
+// Password changes are managed exclusively by the Super Admin (see /accounts).
 export async function PATCH(req: Request) {
   return handle(async () => {
     const auth = await requireAuth()
@@ -14,12 +14,6 @@ export async function PATCH(req: Request) {
     const data: Record<string, unknown> = {}
     if (body.name) data.name = body.name
     if (body.phone !== undefined) data.phone = body.phone
-    if (body.newPassword) {
-      if (!body.currentPassword || !verifyPassword(body.currentPassword, user.passwordHash)) {
-        throw new ApiError(400, 'Current password is incorrect')
-      }
-      data.passwordHash = hashPassword(body.newPassword)
-    }
     if (!Object.keys(data).length) throw new ApiError(400, 'Nothing to update')
 
     await db.user.update({ where: { id: auth.userId }, data })

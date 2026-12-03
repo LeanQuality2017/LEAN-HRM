@@ -2,7 +2,6 @@ import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getAdministeredCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
 import { HR_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
-import { hashPassword } from '@/lib/password'
 import { logAudit } from '@/lib/audit'
 import { validateBody, employeeCreateSchema, employeeUpdateSchema } from '@/lib/validation'
 import { canReadEmployeeSalary, stripSalaryFields } from '@/lib/payroll/salary-visibility'
@@ -61,17 +60,21 @@ export async function GET(req: Request) {
   })
 }
 
-// POST /api/employees - create employee with login (HR+)
+// POST /api/employees - create an employee profile without a login.
+// Login credentials are provisioned only by SUPER_ADMIN via /api/users.
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(HR_ROLES)
     const body = validateBody(employeeCreateSchema, await req.json())
 
     // Role assignment rules:
-    // SUPER_ADMIN may assign any role.
+    // SUPER_ADMIN may assign any staff role.
     // COMPANY_ADMIN may create only HR/MANAGER/EMPLOYEE within own scope.
     // Any attempt by HR or lower to specify role -> 403.
     const targetRole = body.role ?? 'EMPLOYEE'
+    if (targetRole === ROLES.STUDENT) {
+      throw new ApiError(403, 'Forbidden: student login accounts are disabled')
+    }
     if (auth.role === 'SUPER_ADMIN') {
       // Allowed
     } else if (auth.role === 'COMPANY_ADMIN') {
@@ -84,8 +87,8 @@ export async function POST(req: Request) {
       }
     }
 
-    if (!body.name || !body.email || !body.password || !body.companyId || !body.employeeCode) {
-      throw new ApiError(400, 'name, email, password, companyId, employeeCode required')
+    if (!body.name || !body.email || !body.companyId || !body.employeeCode) {
+      throw new ApiError(400, 'name, email, companyId, employeeCode required')
     }
 
     if (auth.role === ROLES.HR && body.baseSalary !== undefined) {
@@ -130,13 +133,16 @@ export async function POST(req: Request) {
 
     // Wrapped in transaction
     const result = await db.$transaction(async (tx) => {
+      // Unprovisioned identity: no usable password and inactive login.
+      // It keeps the employee profile addressable without granting access.
       const user = await tx.user.create({
         data: {
           email,
           name: body.name,
-          passwordHash: hashPassword(body.password),
+          passwordHash: '',
           role: targetRole,
           phone: body.phone ?? null,
+          isActive: false,
         },
       })
 
@@ -170,6 +176,7 @@ export async function POST(req: Request) {
         role: targetRole,
         companyIds,
         administeredCompanyIds: adminScopes.length > 0 ? adminScopes : undefined,
+        loginProvisioned: false,
       })
 
       return { userId: user.id, employeeId: employee.id }
