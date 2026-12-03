@@ -1,4 +1,12 @@
 import crypto from 'node:crypto'
+import {
+  MAX_DOCUMENT_SIZE,
+  ALLOWED_MIME_TYPES,
+  DOCUMENT_OWNER_TYPES,
+  DOCUMENT_TYPES,
+  type DocumentOwnerType,
+  type DocumentType,
+} from '@/lib/documents/constants'
 
 /**
  * Enterprise S3-Compatible Object Storage & Presigned Upload Utility.
@@ -7,32 +15,14 @@ import crypto from 'node:crypto'
  * ensuring file bytes are NEVER proxied through the Next.js application server.
  */
 
-export const MAX_DOCUMENT_SIZE = 15 * 1024 * 1024 // 15 Megabytes
-
-export const ALLOWED_MIME_TYPES = [
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/msword',
-  'text/csv',
-  'application/zip',
-] as const
-
-export const DOCUMENT_OWNER_TYPES = ['COMPANY', 'EMPLOYEE', 'AUDIT', 'STUDENT'] as const
-export type DocumentOwnerType = (typeof DOCUMENT_OWNER_TYPES)[number]
-
-export const DOCUMENT_TYPES = [
-  'CONTRACT',
-  'POLICY',
-  'ID_PROOF',
-  'RESUME',
-  'PAYSLIP',
-  'AUDIT_REPORT',
-  'OTHER',
-] as const
-export type DocumentType = (typeof DOCUMENT_TYPES)[number]
+export {
+  MAX_DOCUMENT_SIZE,
+  ALLOWED_MIME_TYPES,
+  DOCUMENT_OWNER_TYPES,
+  DOCUMENT_TYPES,
+  type DocumentOwnerType,
+  type DocumentType,
+}
 
 export interface DocumentUploadValidationInput {
   ownerType: string

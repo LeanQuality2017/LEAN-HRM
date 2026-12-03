@@ -36,15 +36,15 @@ Verified on branch `feat/phase12-access-workflow-hardening` (branched from `main
 - **Migrations**: `17` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
 - **App pages**: `23` `page.tsx` files under `src/app/(app)`.
 - **API routes**: `56` `route.ts` files under `src/app/api`.
-- **Unit tests**: `78` files / `510` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/` — all passed.
-- **Integration tests**: `11` files / `68` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
-- **Playwright E2E**: `14` `.spec.ts` files + `auth.setup.ts` (`39` tests): `39/39` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
+- **Unit tests**: `79` files / `522` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/` — all passed.
+- **Integration tests**: `12` files / `72` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
+- **Playwright E2E**: `15` `.spec.ts` files + `auth.setup.ts` (`44` tests): `44/44` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
 - **Preflight gates** (`npm run preflight` with `TEST_DATABASE_URL` set, cold cache wipe):
-  - `route types` (`npx next typegen`): PASS (exit=0, 1.0s)
-  - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 10.5s)
-  - `lint` (`npx eslint .`): PASS (exit=0, 9.0s)
-  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS (exit=0, 47.2s)
-  - `integration tests` (`npx vitest run tests/integration`): PASS (exit=0, 13.6s) — 10 files / 64 tests passed
+  - `route types` (`npx next typegen`): PASS (exit=0, 1.2s)
+  - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 28.6s)
+  - `lint` (`npx eslint .`): PASS (exit=0, 31.7s)
+  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS (exit=0, 35.9s)
+  - `integration tests` (`npx vitest run tests/integration`): PASS (exit=0, 15.4s) — 12 files / 72 tests passed
   - `ALL GATES PASSED`
 
 ## 5. What has been built in this phase, and why
@@ -58,6 +58,7 @@ Completed P7 Operations Ledger UI phases (Phases 1–9, `docs/ui/DESIGN.md` lock
 5. **Payroll & Institute (Phases 7–8, `fef34e5`, `e0dd1e8`)**: Payroll run/payslip ledger polish and Institute ledger polish across students, courses, fees, placements, and assessments.
 6. **Remaining Modules (Phase 9, `0d94a87`)**: Ledger polish across work reports, announcements, recruitment, performance, companies (`isActive`-only toggle preserved), audit log, and profile.
 7. **Super-Admin Account & Password Control (`feat/superadmin-account-control`)**: Restricted login account provisioning (`POST /api/users`), password resets (`POST /api/users/reset-password`, `POST /api/auth/change-password`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`), and the dedicated `/accounts` Operations Ledger UI strictly to `SUPER_ADMIN`. Employee creation by `HR`/`COMPANY_ADMIN` creates unprovisioned profiles (`passwordHash: ''`, `isActive: false`) without password fields; self-service password change/reset UI was removed from `/profile` and `/login`. Password resets atomically increment `User.tokenVersion` (`20261203170000_add_user_token_version`), immediately revoking all existing sessions for the target user across protected APIs and pages without affecting other users or exposing `tokenVersion` in the client session.
+8. **Employee Documents UI (`feat/employee-documents-ui`)**: Added Operations Ledger employee document list and upload UI (`src/components/employee-documents.tsx`) reusing `GET /api/documents` and `POST /api/documents/presign` (no storage keys/private URLs exposed; no download or edit/delete actions since the existing backend does not provide presigned GET or PATCH/DELETE endpoints). Wired into `/employees` (per-row `Documents` dialog for `SUPER_ADMIN`, `COMPANY_ADMIN`, `HR` within company scope) and `/profile` (`My Documents` self-service card for staff with an employee record). Verified with `npm run preflight` (79 unit files / 522 tests, 12 integration files / 72 tests), `npx prisma validate`, `npm run build`, and `44/44` Playwright E2E tests.
 
 ## 6. Known open items, in priority order
 

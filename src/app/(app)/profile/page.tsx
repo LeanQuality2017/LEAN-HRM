@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ProfileForms } from './profile-forms'
+import { EmployeeDocumentsPanel } from '@/components/employee-documents'
 import { ROLE_LABELS, fmtDate } from '@/lib/constants'
 
 export default async function ProfilePage() {
@@ -21,6 +22,7 @@ export default async function ProfilePage() {
       createdAt: true,
       employee: {
         select: {
+          id: true,
           employeeCode: true,
           designation: true,
           joinedAt: true,
@@ -105,6 +107,19 @@ export default async function ProfilePage() {
       )}
 
       <ProfileForms name={user.name} phone={user.phone ?? ''} email={user.email} />
+
+      {user.employee && (
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-sm">My Documents</CardTitle></CardHeader>
+          <CardContent>
+            <EmployeeDocumentsPanel
+              employeeId={user.employee.id}
+              employeeName={user.name}
+              employeeCode={user.employee.employeeCode}
+            />
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

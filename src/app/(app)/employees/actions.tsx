@@ -3,13 +3,14 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
-import { Loader2, Plus, Pencil, AlertCircle } from 'lucide-react'
+import { Loader2, Plus, Pencil, AlertCircle, FileText } from 'lucide-react'
 import { ROLES, ROLE_LABELS } from '@/lib/constants'
+import { EmployeeDocumentsPanel } from '@/components/employee-documents'
 
 interface CompanyOpt { id: string; name: string; code: string }
 interface EmpOpt { id: string; name: string; code: string }
@@ -382,6 +383,46 @@ export function EditEmployeeButton({
             </Button>
           </div>
         </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function EmployeeDocumentsButton({
+  employee,
+}: {
+  employee: { id: string; name: string; employeeCode: string }
+}) {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Documents for ${employee.name}`}
+          title="Documents"
+          className="min-h-11 min-w-11"
+        >
+          <FileText className="h-3.5 w-3.5" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Employee Documents</DialogTitle>
+          <DialogDescription>
+            View and upload documents attached to this employee record.
+          </DialogDescription>
+        </DialogHeader>
+        {open && (
+          <EmployeeDocumentsPanel
+            employeeId={employee.id}
+            employeeName={employee.name}
+            employeeCode={employee.employeeCode}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )
