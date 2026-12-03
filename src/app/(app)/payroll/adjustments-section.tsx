@@ -74,7 +74,6 @@ export function PayrollAdjustmentsSection({
   employees: AdjustmentEmployeeOption[]
 }) {
   const router = useRouter()
-  const now = new Date()
   const defaultCompanyId = companies[0]?.id ?? ''
 
   // Create dialog state
@@ -84,8 +83,6 @@ export function PayrollAdjustmentsSection({
   const [type, setType] = useState<'ADDITION' | 'DEDUCTION'>('ADDITION')
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
-  const [targetMonth, setTargetMonth] = useState(now.getMonth() + 1)
-  const [targetYear, setTargetYear] = useState(now.getFullYear())
   const [createLoading, setCreateLoading] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
 
@@ -103,8 +100,6 @@ export function PayrollAdjustmentsSection({
     setType('ADDITION')
     setAmount('')
     setReason('')
-    setTargetMonth(now.getMonth() + 1)
-    setTargetYear(now.getFullYear())
     setCreateError(null)
   }
 
@@ -141,8 +136,6 @@ export function PayrollAdjustmentsSection({
           type,
           amount: cleanAmount,
           reason: reason.trim(),
-          targetMonth,
-          targetYear,
         }),
       })
       const json = await res.json()
@@ -321,39 +314,6 @@ export function PayrollAdjustmentsSection({
                     }}
                     aria-invalid={Boolean(createError)}
                     aria-describedby={createError ? 'adj-create-error' : undefined}
-                    className="min-h-11 tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="adj-month">Target Month</Label>
-                  <select
-                    id="adj-month"
-                    name="targetMonth"
-                    value={targetMonth}
-                    onChange={(e) => setTargetMonth(Number(e.target.value))}
-                    className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    {MONTHS.map((m, idx) => (
-                      <option key={m} value={idx + 1}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="adj-year">Target Year</Label>
-                  <Input
-                    id="adj-year"
-                    name="targetYear"
-                    type="number"
-                    min={2000}
-                    max={2100}
-                    value={targetYear}
-                    onChange={(e) => setTargetYear(Number(e.target.value))}
                     className="min-h-11 tabular-nums"
                   />
                 </div>

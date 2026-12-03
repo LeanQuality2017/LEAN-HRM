@@ -26,6 +26,8 @@ test.describe('Phase 12 Payroll Adjustments (#42)', () => {
       await section.getByRole('button', { name: /Add Adjustment/i }).click()
       const createDialog = page.getByRole('dialog', { name: 'Add Manual Payroll Adjustment' })
       await expect(createDialog).toBeVisible()
+      await expect(createDialog.getByLabel('Target Month')).toHaveCount(0)
+      await expect(createDialog.getByLabel('Target Year')).toHaveCount(0)
 
       // Pick first real employee option
       const empSelect = createDialog.getByLabel('Employee *')

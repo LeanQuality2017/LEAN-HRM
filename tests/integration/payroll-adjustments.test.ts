@@ -118,11 +118,18 @@ describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
       ],
     })
 
-    // Seed attendance for Sep 2026 so payroll run can be created and processed cleanly
+    // Seed attendance for Sep 2026 and Dec 2026 so payroll runs can be created and processed cleanly
     const attRowsA: Array<{ employeeId: string; companyId: string; date: Date; status: string; isLop: boolean; source: string }> = []
     const attRowsB: Array<{ employeeId: string; companyId: string; date: Date; status: string; isLop: boolean; source: string }> = []
     for (let day = 1; day <= 30; day++) {
       const d = new Date(Date.UTC(2026, 8, day))
+      if (d.getUTCDay() !== 0) {
+        attRowsA.push({ employeeId: empAId, companyId: compAId, date: d, status: 'PRESENT', isLop: false, source: 'MANUAL' })
+        attRowsB.push({ employeeId: empBId, companyId: compBId, date: d, status: 'PRESENT', isLop: false, source: 'MANUAL' })
+      }
+    }
+    for (let day = 1; day <= 31; day++) {
+      const d = new Date(Date.UTC(2026, 11, day))
       if (d.getUTCDay() !== 0) {
         attRowsA.push({ employeeId: empAId, companyId: compAId, date: d, status: 'PRESENT', isLop: false, source: 'MANUAL' })
         attRowsB.push({ employeeId: empBId, companyId: compBId, date: d, status: 'PRESENT', isLop: false, source: 'MANUAL' })
@@ -196,6 +203,7 @@ describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
       { companyId: compAId, employeeId: empAId, type: 'ADDITION', amount: '0', reason: 'Zero amount' },
       { companyId: compAId, employeeId: empAId, type: 'DEDUCTION', amount: '-100.00', reason: 'Negative amount' },
       { companyId: compAId, employeeId: empAId, type: 'ADDITION', amount: 'abc', reason: 'Non numeric' },
+      { companyId: compAId, employeeId: empAId, type: 'ADDITION', amount: '500.00', reason: 'User target month rejected', targetMonth: 9, targetYear: 2026 },
     ]
     for (const payload of cases) {
       const res = await adjustmentsPOST(
@@ -254,8 +262,6 @@ describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
           type: 'ADDITION',
           amount: '1500.50',
           reason: 'Spot bonus for Q3',
-          targetMonth: 9,
-          targetYear: 2026,
         }),
       })
     )
@@ -263,6 +269,8 @@ describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
     const createJson = await createRes.json()
     expect(createJson.data.status).toBe('PENDING')
     expect(createJson.data.amount).toBe('1500.50')
+    expect(createJson.data.targetMonth).toBeGreaterThanOrEqual(1)
+    expect(createJson.data.targetYear).toBeGreaterThanOrEqual(2026)
     createdAdjId = createJson.data.id
 
     // Audit log written for creation
@@ -313,165 +321,185 @@ describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
     expect(dropAudit?.meta).toContain('Entered for wrong month')
   })
 
-  it('4. PENDING adjustment applies once to eligible run, does not leak to company B, cannot be cancelled once APPLIED, and revert releases cleanly without double-counting', async () => {
+  it('4. PENDING adjustment applies once to next eligible run, skips earlier/historical & other-company runs, and revert does not double-count', async () => {
     currentAuthUser = { id: saUserId, role: 'SUPER_ADMIN', employeeId: null }
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-03T10:00:00.000Z'))
 
-    // Create ADDITION (2000.00) and DEDUCTION (500.00) for empA in Sep 2026
-    const addRes = await adjustmentsPOST(
-      new Request('http://localhost:3001/api/payroll/adjustments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId: compAId,
-          employeeId: empAId,
-          type: 'ADDITION',
-          amount: '2000.00',
-          reason: 'Festival allowance',
-          targetMonth: 9,
-          targetYear: 2026,
+      // Create ADDITION (2000.00) and DEDUCTION (500.00) without targetMonth/targetYear -> server assigns 12/2026
+      const addRes = await adjustmentsPOST(
+        new Request('http://localhost:3001/api/payroll/adjustments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            companyId: compAId,
+            employeeId: empAId,
+            type: 'ADDITION',
+            amount: '2000.00',
+            reason: 'Festival allowance',
+          }),
+        })
+      )
+      expect(addRes.status).toBe(201)
+      const addJson = await addRes.json()
+      expect(addJson.data.targetMonth).toBe(12)
+      expect(addJson.data.targetYear).toBe(2026)
+      const addId = addJson.data.id
+
+      const dedRes = await adjustmentsPOST(
+        new Request('http://localhost:3001/api/payroll/adjustments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            companyId: compAId,
+            employeeId: empAId,
+            type: 'DEDUCTION',
+            amount: '500.00',
+            reason: 'Advance recovery',
+          }),
+        })
+      )
+      expect(dedRes.status).toBe(201)
+      const dedId = (await dedRes.json()).data.id
+
+      // Earlier/historical Sep 2026 run for Company A must NOT consume the Dec 2026 adjustments
+      const histRunRes = await payrollPOST(
+        new Request('http://localhost:3001/api/payroll', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ companyId: compAId, month: 9, year: 2026 }),
+        })
+      )
+      expect(histRunRes.status).toBe(200)
+      expect((await db.payrollAdjustment.findUnique({ where: { id: addId } }))?.status).toBe('PENDING')
+      expect((await db.payrollAdjustment.findUnique({ where: { id: dedId } }))?.status).toBe('PENDING')
+
+      // Advance clock past Dec 2026 end so Dec 2026 payroll is eligible
+      vi.setSystemTime(new Date('2027-01-05T10:00:00.000Z'))
+
+      // Generate Dec 2026 payroll for Company B -> must NOT consume Company A's adjustments
+      const runBRes = await payrollPOST(
+        new Request('http://localhost:3001/api/payroll', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ companyId: compBId, month: 12, year: 2026 }),
+        })
+      )
+      expect(runBRes.status).toBe(200)
+      const runBJson = await runBRes.json()
+      runBId = runBJson.data?.run?.id ?? runBJson.data?.runId ?? runBJson.data?.id
+      if (!runBId) {
+        const rB = await db.payrollRun.findUnique({ where: { companyId_month_year: { companyId: compBId, month: 12, year: 2026 } } })
+        runBId = rB!.id
+      }
+
+      const stillPendingAdd = await db.payrollAdjustment.findUnique({ where: { id: addId } })
+      expect(stillPendingAdd?.status).toBe('PENDING')
+
+      // Generate Dec 2026 payroll for Company A -> consumes both adjustments once
+      const runARes = await payrollPOST(
+        new Request('http://localhost:3001/api/payroll', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ companyId: compAId, month: 12, year: 2026 }),
+        })
+      )
+      expect(runARes.status).toBe(200)
+      const runAJson = await runARes.json()
+      runAId = runAJson.data?.run?.id ?? runAJson.data?.runId ?? runAJson.data?.id
+      if (!runAId) {
+        const rA = await db.payrollRun.findUnique({ where: { companyId_month_year: { companyId: compAId, month: 12, year: 2026 } } })
+        runAId = rA!.id
+      }
+
+      const lineA = await db.payrollLine.findUnique({
+        where: { runId_employeeId: { runId: runAId, employeeId: empAId } },
+      })
+      const lineB = await db.payrollLine.findUnique({
+        where: { runId_employeeId: { runId: runBId, employeeId: empBId } },
+      })
+      expect(lineA).not.toBeNull()
+      expect(lineB).not.toBeNull()
+
+      // Base salary 30000 for both; empA has +2000 gross, +500 deductions -> +1500 net vs empB
+      expect(lineA!.gross.sub(lineB!.gross).toFixed(2)).toBe('2000.00')
+      expect(lineA!.deductions.sub(lineB!.deductions).toFixed(2)).toBe('500.00')
+      expect(lineA!.net.sub(lineB!.net).toFixed(2)).toBe('1500.00')
+
+      const appliedAdd = await db.payrollAdjustment.findUnique({ where: { id: addId } })
+      expect(appliedAdd?.status).toBe('APPLIED')
+      expect(appliedAdd?.appliedRunId).toBe(runAId)
+
+      // Cannot cancel an APPLIED adjustment (400)
+      const cancelAppliedRes = await adjustmentDELETE(
+        new Request(`http://localhost:3001/api/payroll/adjustments/${addId}`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: 'Attempt cancel applied' }),
         }),
-      })
-    )
-    expect(addRes.status).toBe(201)
-    const addId = (await addRes.json()).data.id
+        { params: Promise.resolve({ id: addId }) }
+      )
+      expect(cancelAppliedRes.status).toBe(400)
 
-    const dedRes = await adjustmentsPOST(
-      new Request('http://localhost:3001/api/payroll/adjustments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId: compAId,
-          employeeId: empAId,
-          type: 'DEDUCTION',
-          amount: '500.00',
-          reason: 'Advance recovery',
-          targetMonth: 9,
-          targetYear: 2026,
+      // Advance runA DRAFT -> LOCKED -> PROCESSED
+      await payrollPATCH(
+        new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'LOCKED' }),
+        })
+      )
+      await payrollPATCH(
+        new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'PROCESSED' }),
+        })
+      )
+
+      // Revert runA -> returns adjustments to PENDING with appliedRunId=null
+      const revertRes = await payrollRevertPOST(
+        new Request(`http://localhost:3001/api/payroll/${runAId}/revert`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: 'Reverting to verify single-application on rerun' }),
         }),
-      })
-    )
-    expect(dedRes.status).toBe(201)
-    const dedId = (await dedRes.json()).data.id
+        { params: Promise.resolve({ id: runAId }) }
+      )
+      expect(revertRes.status).toBe(200)
 
-    // Generate payroll for Company B first -> must NOT consume Company A's adjustments
-    const runBRes = await payrollPOST(
-      new Request('http://localhost:3001/api/payroll', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ companyId: compBId, month: 9, year: 2026 }),
+      const releasedAdd = await db.payrollAdjustment.findUnique({ where: { id: addId } })
+      expect(releasedAdd?.status).toBe('PENDING')
+      expect(releasedAdd?.appliedRunId).toBeNull()
+
+      // Re-lock and re-process runA (recalculates from scratch) -> applies once, no double-counting
+      await payrollPATCH(
+        new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'LOCKED' }),
+        })
+      )
+      await payrollPATCH(
+        new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'PROCESSED' }),
+        })
+      )
+
+      const lineAAfterRerun = await db.payrollLine.findUnique({
+        where: { runId_employeeId: { runId: runAId, employeeId: empAId } },
       })
-    )
-    expect(runBRes.status).toBe(200)
-    const runBJson = await runBRes.json()
-    runBId = runBJson.data?.run?.id ?? runBJson.data?.runId ?? runBJson.data?.id
-    if (!runBId) {
-      const rB = await db.payrollRun.findUnique({ where: { companyId_month_year: { companyId: compBId, month: 9, year: 2026 } } })
-      runBId = rB!.id
+      expect(lineAAfterRerun!.gross.sub(lineB!.gross).toFixed(2)).toBe('2000.00')
+      expect(lineAAfterRerun!.deductions.sub(lineB!.deductions).toFixed(2)).toBe('500.00')
+      expect(lineAAfterRerun!.net.sub(lineB!.net).toFixed(2)).toBe('1500.00')
+
+      const reappliedDed = await db.payrollAdjustment.findUnique({ where: { id: dedId } })
+      expect(reappliedDed?.status).toBe('APPLIED')
+    } finally {
+      vi.useRealTimers()
     }
-
-    const stillPendingAdd = await db.payrollAdjustment.findUnique({ where: { id: addId } })
-    expect(stillPendingAdd?.status).toBe('PENDING')
-
-    // Generate payroll for Company A -> consumes both adjustments once
-    const runARes = await payrollPOST(
-      new Request('http://localhost:3001/api/payroll', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ companyId: compAId, month: 9, year: 2026 }),
-      })
-    )
-    expect(runARes.status).toBe(200)
-    const runAJson = await runARes.json()
-    runAId = runAJson.data?.run?.id ?? runAJson.data?.runId ?? runAJson.data?.id
-    if (!runAId) {
-      const rA = await db.payrollRun.findUnique({ where: { companyId_month_year: { companyId: compAId, month: 9, year: 2026 } } })
-      runAId = rA!.id
-    }
-
-    const lineA = await db.payrollLine.findUnique({
-      where: { runId_employeeId: { runId: runAId, employeeId: empAId } },
-    })
-    const lineB = await db.payrollLine.findUnique({
-      where: { runId_employeeId: { runId: runBId, employeeId: empBId } },
-    })
-    expect(lineA).not.toBeNull()
-    expect(lineB).not.toBeNull()
-
-    // Base salary 30000 for both; empA has +2000 gross, +500 deductions -> +1500 net vs empB
-    expect(lineA!.gross.sub(lineB!.gross).toFixed(2)).toBe('2000.00')
-    expect(lineA!.deductions.sub(lineB!.deductions).toFixed(2)).toBe('500.00')
-    expect(lineA!.net.sub(lineB!.net).toFixed(2)).toBe('1500.00')
-
-    const appliedAdd = await db.payrollAdjustment.findUnique({ where: { id: addId } })
-    expect(appliedAdd?.status).toBe('APPLIED')
-    expect(appliedAdd?.appliedRunId).toBe(runAId)
-
-    // Cannot cancel an APPLIED adjustment (400)
-    const cancelAppliedRes = await adjustmentDELETE(
-      new Request(`http://localhost:3001/api/payroll/adjustments/${addId}`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'Attempt cancel applied' }),
-      }),
-      { params: Promise.resolve({ id: addId }) }
-    )
-    expect(cancelAppliedRes.status).toBe(400)
-
-    // Advance runA DRAFT -> LOCKED -> PROCESSED
-    await payrollPATCH(
-      new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'LOCKED' }),
-      })
-    )
-    await payrollPATCH(
-      new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'PROCESSED' }),
-      })
-    )
-
-    // Revert runA -> returns adjustments to PENDING with appliedRunId=null
-    const revertRes = await payrollRevertPOST(
-      new Request(`http://localhost:3001/api/payroll/${runAId}/revert`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'Reverting to verify single-application on rerun' }),
-      }),
-      { params: Promise.resolve({ id: runAId }) }
-    )
-    expect(revertRes.status).toBe(200)
-
-    const releasedAdd = await db.payrollAdjustment.findUnique({ where: { id: addId } })
-    expect(releasedAdd?.status).toBe('PENDING')
-    expect(releasedAdd?.appliedRunId).toBeNull()
-
-    // Re-lock and re-process runA (recalculates from scratch) -> applies once, no double-counting
-    await payrollPATCH(
-      new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'LOCKED' }),
-      })
-    )
-    await payrollPATCH(
-      new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'PROCESSED' }),
-      })
-    )
-
-    const lineAAfterRerun = await db.payrollLine.findUnique({
-      where: { runId_employeeId: { runId: runAId, employeeId: empAId } },
-    })
-    expect(lineAAfterRerun!.gross.sub(lineB!.gross).toFixed(2)).toBe('2000.00')
-    expect(lineAAfterRerun!.deductions.sub(lineB!.deductions).toFixed(2)).toBe('500.00')
-    expect(lineAAfterRerun!.net.sub(lineB!.net).toFixed(2)).toBe('1500.00')
-
-    const reappliedDed = await db.payrollAdjustment.findUnique({ where: { id: dedId } })
-    expect(reappliedDed?.status).toBe('APPLIED')
   })
 })

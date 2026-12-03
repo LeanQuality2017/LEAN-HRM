@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
 import { isPayrollEnabled } from '@/lib/feature-gates'
-import { ROLES, AUDIT_ACTIONS } from '@/lib/constants'
+import { ROLES, AUDIT_ACTIONS, PAYROLL_STATUS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, payrollAdjustmentCreateSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
@@ -111,8 +111,26 @@ export async function POST(req: Request) {
 
     const tz = company.timezone || DEFAULT_TIMEZONE
     const nowParts = toZonedParts(new Date().toISOString(), tz)
-    const targetMonth = body.targetMonth ?? nowParts.month
-    const targetYear = body.targetYear ?? nowParts.year
+    let targetMonth = nowParts.month
+    let targetYear = nowParts.year
+
+    const nonDraftRuns = await db.payrollRun.findMany({
+      where: {
+        companyId: body.companyId,
+        status: { in: [PAYROLL_STATUS.LOCKED, PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] },
+        OR: [
+          { year: { gt: nowParts.year } },
+          { year: nowParts.year, month: { gte: nowParts.month } },
+        ],
+      },
+      select: { month: true, year: true },
+    })
+    const lockedKeys = new Set(nonDraftRuns.map((r) => `${r.year}-${r.month}`))
+    while (lockedKeys.has(`${targetYear}-${targetMonth}`)) {
+      targetMonth = (targetMonth % 12) + 1
+      if (targetMonth === 1) targetYear += 1
+    }
+
     const amountDec = new Prisma.Decimal(body.amount)
 
     const created = await db.$transaction(async (tx) => {
