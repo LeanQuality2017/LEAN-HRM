@@ -1,7 +1,7 @@
 /**
  * Feature gates for UniHR modules.
- * Payroll and Institute modules are gated OFF by default outside approved demo environments
- * until durable legal-entity, pay rule reconciliation, and tenant isolation models are implemented.
+ * Payroll and Institute modules are gated OFF by default in production and
+ * require explicit environment opt-in (`ENABLE_PAYROLL="true"` / `ENABLE_INSTITUTE="true"`).
  */
 
 export function isDemoModulesEnabled(): boolean {
@@ -13,7 +13,7 @@ export function isDemoModulesEnabled(): boolean {
 
 export function isPayrollEnabled(): boolean {
   if (process.env.NODE_ENV === 'production') {
-    return false
+    return process.env.ENABLE_PAYROLL === 'true'
   }
   return isDemoModulesEnabled()
 }

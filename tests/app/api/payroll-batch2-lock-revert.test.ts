@@ -39,6 +39,10 @@ vi.mock('@/lib/api-auth', async (importOriginal) => {
   }
 })
 
+vi.mock('@/lib/feature-gates', () => ({
+  isPayrollEnabled: () => true,
+}))
+
 describe('2.4 Attendance Lock at PROCESSED + Super Admin Revert (Spec 4.e)', () => {
   beforeEach(() => {
     vi.clearAllMocks()

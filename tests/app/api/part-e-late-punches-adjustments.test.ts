@@ -6,6 +6,10 @@ import { ROLES, PAYROLL_STATUS } from '@/lib/constants'
 import type { AuthContext } from '@/lib/api-auth'
 import { Prisma } from '@prisma/client'
 
+vi.mock('@/lib/feature-gates', () => ({
+  isPayrollEnabled: () => true,
+}))
+
 const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
   let currentAuth: AuthContext | null = null
 

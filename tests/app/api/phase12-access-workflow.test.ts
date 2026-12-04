@@ -38,6 +38,10 @@ vi.mock('@/lib/mail', () => ({
   sendLeaveStatusEmail: vi.fn(async () => {}),
 }))
 
+vi.mock('@/lib/feature-gates', () => ({
+  isPayrollEnabled: () => true,
+}))
+
 const mockDb = {
   company: {
     findMany: vi.fn(),

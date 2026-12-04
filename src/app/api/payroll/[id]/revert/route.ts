@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, assertCompanyInScope, getScopedCompanyIds } from '@/lib/api-auth'
+import { isPayrollEnabled } from '@/lib/feature-gates'
 import { ROLES, PAYROLL_STATUS, PAYROLL_REASON_MIN } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { logAudit } from '@/lib/audit'
@@ -13,6 +14,9 @@ const revertSchema = z.object({
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const { id } = await params
 
     const run = await db.payrollRun.findUnique({
