@@ -233,6 +233,9 @@ export async function PATCH(req: Request) {
 export async function DELETE(_req: Request) {
   return handle(async () => {
     await requireAuth()
+    if (!isInstituteEnabled()) {
+      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+    }
     throw new ApiError(405, 'Fee payments cannot be deleted')
   })
 }

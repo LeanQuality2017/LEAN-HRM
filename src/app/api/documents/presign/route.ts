@@ -8,6 +8,7 @@ import {
   assertCompanyInScope,
 } from '@/lib/api-auth'
 import { getInstituteScope, assertRecordInInstituteScope } from '@/lib/institute/scope'
+import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES, HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import {
@@ -100,6 +101,9 @@ export async function POST(req: Request) {
         throw new ApiError(404, 'Audit record not found')
       }
     } else if (validated.ownerType === 'STUDENT') {
+      if (!isInstituteEnabled()) {
+        throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+      }
       if (auth.role === ROLES.STUDENT) {
         const student = await db.student.findFirst({
           where: { userId: auth.userId },

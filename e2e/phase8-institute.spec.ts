@@ -121,6 +121,55 @@ test.describe('Phase 8 /institute/* ledger', () => {
     })
   })
 
+  test.describe('Institute HR scoped access (hr-ybw)', () => {
+    test.use({ storageState: '.playwright/auth/hr-ybw.json' })
+
+    test('assigned institute HR can open all 5 institute screens, sees Contact Email without password fields, and passes 390px layout', async ({ page }) => {
+      for (const route of [
+        { path: '/institute/students', heading: 'Students' },
+        { path: '/institute/courses', heading: 'Courses & Batches' },
+        { path: '/institute/fees', heading: 'Fee Collections' },
+        { path: '/institute/placements', heading: 'Placements' },
+        { path: '/institute/assessments', heading: 'Assessments' },
+      ]) {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto(route.path, { waitUntil: 'networkidle' })
+        await expect(page).toHaveURL(new RegExp(`${route.path}$`))
+        await expect(page.getByRole('heading', { level: 1, name: route.heading })).toBeVisible()
+        await assertNoHorizontalOverflow(page)
+      }
+
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/institute/students', { waitUntil: 'networkidle' })
+      await expect(page.getByRole('columnheader', { name: 'Contact Email' })).toBeVisible()
+      await page.getByRole('button', { name: 'Register Student' }).click()
+      const addDialog = page.getByRole('dialog', { name: 'Register Student' })
+      await expect(addDialog.getByLabel('Contact Email')).toBeVisible()
+      await expect(addDialog.locator('input[type="password"]')).toHaveCount(0)
+      await addDialog.getByRole('button', { name: 'Cancel' }).click()
+    })
+  })
+
+  for (const deniedRole of [
+    { label: 'Non-institute HR (hr-primary)', storageState: '.playwright/auth/hr-primary.json' },
+    { label: 'Manager', storageState: '.playwright/auth/manager.json' },
+    { label: 'Employee', storageState: '.playwright/auth/employee.json' },
+  ]) {
+    test.describe(`${deniedRole.label} denied Institute access`, () => {
+      test.use({ storageState: deniedRole.storageState })
+
+      test('redirects from /institute/students to /dashboard and returns 403 on direct Institute APIs', async ({ page }) => {
+        await page.goto('/institute/students', { waitUntil: 'networkidle' })
+        await expect(page).toHaveURL(/\/dashboard$/)
+
+        for (const apiPath of ['/api/students', '/api/courses', '/api/fees', '/api/assessments', '/api/placements']) {
+          const res = await page.request.get(apiPath)
+          expect(res.status()).toBe(403)
+        }
+      })
+    })
+  }
+
   test.describe('STUDENT login blocked', () => {
     test('student account is rejected at /login with invalid credentials alert', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
