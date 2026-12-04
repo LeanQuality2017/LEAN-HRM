@@ -54,6 +54,7 @@ model Company {
   assessments       Assessment[]
   assessmentResults AssessmentResult[]
   placements        Placement[]
+  fullAndFinalCases FullAndFinalCase[]
 }
 
 model Department {
@@ -101,6 +102,12 @@ model User {
   documentsUploaded  Document[]                @relation("DocumentUploader")
   regularisationsReviewed AttendanceRegularisation[] @relation("RegReviewer")
   latePunchesResolved LatePunchQueue[]         @relation("LatePunchResolver")
+  fullAndFinalCasesCreated FullAndFinalCase[]  @relation("FullAndFinalCreator")
+  fullAndFinalCasesPrepared FullAndFinalCase[] @relation("FullAndFinalPreparer")
+  fullAndFinalCasesApproved FullAndFinalCase[] @relation("FullAndFinalApprover")
+  fullAndFinalCasesPaid     FullAndFinalCase[] @relation("FullAndFinalPayer")
+  fullAndFinalOverlapReviews FullAndFinalCase[] @relation("FullAndFinalOverlapReviewer")
+  fullAndFinalLinesCreated  FullAndFinalLineItem[] @relation("FullAndFinalLineCreator")
 }
 
 model Employee {
@@ -137,6 +144,7 @@ model Employee {
   regularisations     AttendanceRegularisation[]
   latePunchQueues     LatePunchQueue[]
   payrollAdjustments  PayrollAdjustment[]
+  fullAndFinalCases   FullAndFinalCase[]
 }
 
 // Shared employees: one person can work for multiple companies; single login
@@ -406,6 +414,7 @@ model PayrollRun {
   preparedBy  User?               @relation("PayrollPreparer", fields: [preparedById], references: [id])
   lines       PayrollLine[]
   adjustments PayrollAdjustment[]
+  fullAndFinalOverlapCases FullAndFinalCase[]
 
   @@unique([companyId, month, year])
   @@index([companyId, status])
@@ -980,6 +989,99 @@ model PayrollAdjustment {
   sourceLatePunch LatePunchQueue? @relation(fields: [sourceLatePunchId], references: [id], onDelete: SetNull)
 
   @@index([companyId, employeeId, status])
+}
+
+// ============ FULL & FINAL SETTLEMENT (P9) ============
+
+// One settlement case per employee exit within a company. Financial values are
+// Prisma.Decimal and leave the API only through serializeMoney(). HR prepares the
+// case and never sees amounts; SUPER_ADMIN owns computation, approval, and payment.
+model FullAndFinalCase {
+  id                  String    @id @default(cuid())
+  companyId           String
+  employeeId          String
+  exitDate            DateTime
+  status              String    @default("DRAFT") // DRAFT | PREPARED | APPROVED | PAID
+
+  // Final-period salary snapshot produced by the existing payroll engine
+  // (CompanyPayRule + computePayslip). Null until SUPER_ADMIN computes it.
+  finalGross          Decimal?  @db.Decimal(14, 2)
+  finalDeductions     Decimal?  @db.Decimal(14, 2)
+  finalStatutory      Decimal?  @db.Decimal(14, 2)
+  finalTds            Decimal?  @db.Decimal(14, 2)
+  finalNet            Decimal?  @db.Decimal(14, 2)
+  daysPaid            Decimal?  @db.Decimal(5, 2)
+  lopDays             Decimal?  @db.Decimal(5, 2)
+  componentBreakdown  String?   // JSON snapshot from computePayslip
+  salaryMonth         Int?
+  salaryYear          Int?
+  salaryComputedAt    DateTime?
+  // Safe, amount-free explanation when the final-period salary cannot be
+  // computed from the configured rules. A non-null blockReason stops all
+  // approval and payment transitions until a successful recompute.
+  blockReason         String?
+
+  // Totals derived from final salary + manual line items (see src/lib/settlement/totals.ts)
+  totalAdditions      Decimal   @default(0) @db.Decimal(14, 2)
+  totalDeductions     Decimal   @default(0) @db.Decimal(14, 2)
+  netPayable          Decimal   @default(0) @db.Decimal(14, 2)
+  recoverableBalance  Decimal   @default(0) @db.Decimal(14, 2)
+  // True only when the exit month has no PayrollRun. When a run exists the
+  // final salary is paid by payroll and is therefore excluded from F&F totals.
+  finalSalaryIncluded Boolean   @default(false)
+
+  // Exit-month PayrollRun overlap review (blocks approval/payment until reviewed)
+  overlapReviewRequired Boolean  @default(false)
+  overlapPayrollRunId   String?
+  overlapReviewNote     String?
+  overlapReviewedAt     DateTime?
+  overlapReviewedById   String?
+
+  preparedById        String?
+  preparedAt          DateTime?
+  approvedById        String?
+  approvedAt          DateTime?
+  paidById            String?
+  paidAt              DateTime?
+  paymentNote         String?
+  createdById         String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee          Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  overlapPayrollRun PayrollRun? @relation(fields: [overlapPayrollRunId], references: [id], onDelete: SetNull)
+  createdBy         User     @relation("FullAndFinalCreator", fields: [createdById], references: [id])
+  preparedBy        User?    @relation("FullAndFinalPreparer", fields: [preparedById], references: [id])
+  approvedBy        User?    @relation("FullAndFinalApprover", fields: [approvedById], references: [id])
+  paidBy            User?    @relation("FullAndFinalPayer", fields: [paidById], references: [id])
+  overlapReviewedBy User?    @relation("FullAndFinalOverlapReviewer", fields: [overlapReviewedById], references: [id])
+  lineItems         FullAndFinalLineItem[]
+
+  @@unique([employeeId, companyId, exitDate])
+  @@index([companyId, status])
+  @@index([employeeId])
+}
+
+// Manual settlement components entered exclusively by SUPER_ADMIN. `type` is the
+// direction (ADDITION | DEDUCTION); `reason` is mandatory and every mutation is
+// written to AuditLog.
+model FullAndFinalLineItem {
+  id          String   @id @default(cuid())
+  caseId      String
+  type        String   // ADDITION | DEDUCTION
+  category    String   // LEAVE_ENCASHMENT | GRATUITY | BONUS | NOTICE_PERIOD_RECOVERY | ASSET_RECOVERY | LOAN_RECOVERY | OTHER
+  label       String
+  amount      Decimal  @db.Decimal(14, 2)
+  reason      String
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  case      FullAndFinalCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  createdBy User             @relation("FullAndFinalLineCreator", fields: [createdById], references: [id])
+
+  @@index([caseId, type])
 }
 
 

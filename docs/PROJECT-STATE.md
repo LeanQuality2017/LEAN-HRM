@@ -31,20 +31,20 @@ Operational rules documented in `AGENTS.md`, `docs/DEVELOPER-HANDOVER.md`, and `
 
 ## 4. Current technical state
 
-Verified on branch `feat/phase12-access-workflow-hardening` (branched from `main` at `2ad1b14`, with local uncommitted skill churn in `my-ai-skills/**`, `skills-lock.json`, and `.agents/skills/improve-ui/`):
+Verified on branch `feat/full-and-final-settlement` (branched from `1210e87`, with local uncommitted skill churn in `my-ai-skills/**`, `skills-lock.json`, and `.agents/skills/improve-ui/`):
 
-- **Migrations**: `19` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
-- **App pages**: `24` `page.tsx` files under `src/app/(app)`.
-- **API routes**: `61` `route.ts` files under `src/app/api`.
-- **Unit tests**: `81` files / `535` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/` — all passed.
-- **Integration tests**: `14` files / `87` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
-- **Playwright E2E**: `17` `.spec.ts` files + `auth.setup.ts` (`48` tests): `48/48` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
+- **Migrations**: `20` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
+- **App pages**: `26` `page.tsx` files under `src/app/(app)`.
+- **API routes**: `69` `route.ts` files under `src/app/api`.
+- **Unit tests**: `90` files / `579` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/` — all passed.
+- **Integration tests**: `15` files / `96` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
+- **Playwright E2E**: `18` `.spec.ts` files + `auth.setup.ts` (`56` tests): `56/56` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
 - **Preflight gates** (`npm run preflight` with `TEST_DATABASE_URL` set, cold cache wipe):
   - `route types` (`npx next typegen`): PASS
   - `typecheck` (`npx tsc --noEmit`): PASS
   - `lint` (`npx eslint .`): PASS
-  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS — 81 files / 535 tests passed
-  - `integration tests` (`npx vitest run tests/integration`): PASS — 14 files / 87 tests passed
+  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS — 90 files / 579 tests passed
+  - `integration tests` (`npx vitest run tests/integration`): PASS — 15 files / 96 tests passed
   - `ALL GATES PASSED`
 
 ## 5. What has been built in this phase, and why
@@ -61,6 +61,7 @@ Completed P7 Operations Ledger UI phases (Phases 1–9, `docs/ui/DESIGN.md` lock
 8. **Employee Documents UI & Secure Download (`feat/employee-documents-ui`)**: Added Operations Ledger employee document list and upload UI (`src/components/employee-documents.tsx`) reusing `GET /api/documents` (now omitting `fileKey` from list responses) and `POST /api/documents/presign`, plus secure document-ID-based retrieval via `GET /api/documents/[id]/download` (`src/lib/documents/access.ts`, `src/lib/s3.ts`, local signed mock storage in `src/lib/documents/mock-storage.ts` + `PUT /api/documents/mock-upload` for dev/CI/Playwright without S3 credentials). Enforces `assertDocumentReadable`, `MAX_DOCUMENT_SIZE`, MIME allowlist, sanitized `Content-Disposition` (`inline` for safe PDF/image types, `attachment` for others), `Cache-Control: private, no-store, max-age=0`, `X-Content-Type-Options: nosniff`, and `DOCUMENT_DOWNLOAD` audit logging without recording `fileKey` or signed URLs. Wired into `/employees` and `/profile` with per-row `View` / `Download` actions. Verified with `npm run preflight` (80 unit files / 530 tests, 13 integration files / 82 tests), `npx prisma validate`, `npm run build`, and `45/45` Playwright E2E tests (`ENABLE_DEMO_MODULES=true`).
 9. **Super-Admin Announcement Edit & Archive (`feat/announcement-edit-archive`)**: Added `SUPER_ADMIN`-only announcement editing (`PATCH /api/announcements/[id]`) and archiving (`POST /api/announcements/[id]/archive`) with additive Prisma migration (`20261204133000_add_announcement_archive` adding `updatedAt`, `archivedAt`, `archivedById`, and `@@index([archivedAt, createdAt])`). Preserves archived records and writes `ANNOUNCEMENT_UPDATE` / `ANNOUNCEMENT_ARCHIVE` audit events inside `db.$transaction()`, hides archived announcements (`archivedAt: null`) from `GET /api/announcements`, `/announcements`, and `/dashboard` feeds, and renders labelled `Edit` / `Archive` dialogs in `src/app/(app)/announcements/row-actions.tsx` strictly for `SUPER_ADMIN`. Verified with `npm run preflight` (80 unit files / 530 tests, 14 integration files / 87 tests), `npx prisma validate`, `npm run build`, and `48/48` Playwright E2E tests (`ENABLE_DEMO_MODULES=true`).
 10. **Payroll Production Enablement Gate (`feat/payroll-production-readiness`)**: Audited payroll company scoping (`PayrollRun.companyId`, `CompanyPayRule`, `getScopedCompanyIds`, `assertCompanyInScope`), role permissions (`SUPER_ADMIN`/`COMPANY_ADMIN` admin actions, `SUPER_ADMIN` step-up for `PAID`, paid-payslip-only for `HR`/`MANAGER`/`EMPLOYEE`), `Prisma.Decimal` + `serializeMoney()`, audit trail, and confirmed zero external bank transfer, PF ECR, or Form 24Q code paths. Closed production-gate consistency gaps by adding `isPayrollEnabled()` fail-closed checks to `/api/payroll/[id]/exceptions`, `/api/payroll/[id]/revert`, and `/api/payroll/adjustments/[id]`, and added explicit production opt-in `ENABLE_PAYROLL="true"` in `src/lib/feature-gates.ts` (default OFF in production; `ENABLE_DEMO_MODULES` ignored in production; `ENABLE_INSTITUTE` untouched). Verified with `npm run preflight` (81 unit files / 535 tests including `tests/app/api/payroll-production-gate.test.ts`, 14 integration files / 87 tests), `npx prisma validate`, `npm run build`, and `48/48` Playwright E2E tests (`ENABLE_DEMO_MODULES=true`).
+11. **Full & Final Settlement (`feat/full-and-final-settlement`)**: Added additive `FullAndFinalCase` and `FullAndFinalLineItem` models (`20261204160000_add_full_and_final_settlement`), scoped APIs (`/api/payroll/settlement/**`), and Operations Ledger UI (`/payroll/settlement`, `/payroll/settlement/[id]`) inside the existing `ENABLE_PAYROLL` gate. Scoped `HR` prepares cases for in-scope employees without receiving or viewing any salary/settlement amounts or F&F audit entries; `SUPER_ADMIN` computes final-period salary via the existing `computePayslip` engine (shared attendance/TDS loaders in `src/lib/payroll/inputs.ts`), enters manual `Prisma.Decimal` line items with direction/category/reason validation, reviews exit-month `PayrollRun` overlaps (preventing double payment and blocking approval/payment on unreviewed or replacement runs), approves, records external payment with password step-up, and downloads PAID-only statements for manual delivery. Verified with `npm run preflight` (90 unit files / 579 tests, 15 integration files / 96 tests including `tests/integration/full-and-final-settlement.test.ts`), `npx prisma validate`, `npm run build`, and `56/56` Playwright E2E tests (`ENABLE_DEMO_MODULES=true`, including `e2e/full-and-final-settlement.spec.ts` and `390px` layout checks).
 
 ## 6. Known open items, in priority order
 

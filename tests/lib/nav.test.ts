@@ -30,5 +30,32 @@ describe('Sidebar Navigation Visibility (Batch 3A.4 3.d)', () => {
       expect(hrefs).not.toContain('/institute/courses')
     }
   })
+
+  it('shows Full & Final only to SUPER_ADMIN and HR while payroll is enabled', () => {
+    for (const role of ['SUPER_ADMIN', 'HR']) {
+      const hrefs = getVisibleNavItems(role, { payroll: true })
+        .map((i) => i.href)
+        .filter(Boolean)
+      expect(hrefs).toContain('/payroll/settlement')
+    }
+
+    for (const role of ['COMPANY_ADMIN', 'MANAGER', 'EMPLOYEE', 'STUDENT']) {
+      const hrefs = getVisibleNavItems(role, { payroll: true })
+        .map((i) => i.href)
+        .filter(Boolean)
+      expect(hrefs).not.toContain('/payroll/settlement')
+    }
+  })
+
+  it('hides payroll and settlement navigation when the payroll gate is off', () => {
+    for (const role of ['SUPER_ADMIN', 'HR']) {
+      const hrefs = getVisibleNavItems(role, { payroll: false })
+        .map((i) => i.href)
+        .filter(Boolean)
+      expect(hrefs).not.toContain('/payroll')
+      expect(hrefs).not.toContain('/payroll/settlement')
+      expect(hrefs.some((href) => href?.startsWith('/payroll'))).toBe(false)
+    }
+  })
 })
 

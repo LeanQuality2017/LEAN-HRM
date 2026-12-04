@@ -1,0 +1,139 @@
+import { Prisma } from '@prisma/client'
+import { getWorkingDaysInRange } from '@/lib/calendar'
+import { computePayslip, PayrollCalculationError, type PayrollLineDraft } from '@/lib/payroll/engine'
+import { isEmployedDuring } from '@/lib/payroll/eligibility'
+import { loadAttendanceSummary, loadTdsContext } from '@/lib/payroll/inputs'
+import { toDecimal } from '@/lib/payroll/money'
+import { resolveStructure } from '@/lib/payroll/salary'
+import { exitMonthPayrollPeriod } from './period'
+
+/**
+ * Raised when the final-period salary cannot be derived from the configured
+ * payroll rules. Messages are deliberately amount-free so they can be stored on
+ * the case and shown to HR.
+ */
+export class SettlementBlockedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'SettlementBlockedError'
+  }
+}
+
+export type FinalSalaryEmployee = Prisma.EmployeeGetPayload<{
+  include: {
+    salaryStructures: { include: { components: true } }
+    salaryRevisions: true
+    statutoryProfile: true
+  }
+}>
+
+export interface FinalSalaryResult {
+  draft: PayrollLineDraft
+  month: number
+  year: number
+}
+
+/**
+ * Computes the exit-month salary snapshot using ONLY the existing payroll engine
+ * (CompanyPayRule + computePayslip). There is no second salary formula and no
+ * automatic notice pay, gratuity, bonus, loan/asset recovery or tax logic.
+ */
+export async function computeFinalPeriodSalary(
+  tx: Prisma.TransactionClient,
+  params: {
+    caseId: string
+    company: { id: string; timezone: string }
+    employee: FinalSalaryEmployee
+    exitDate: Date
+  }
+): Promise<FinalSalaryResult> {
+  const { caseId, company, employee, exitDate } = params
+  const period = exitMonthPayrollPeriod(exitDate, company.timezone || 'Asia/Kolkata')
+  const { month, year } = period
+
+  const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
+  const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
+  const monthEndDay = new Date(Date.UTC(year, month, 0, 0, 0, 0, 0))
+
+  if (
+    !isEmployedDuring(
+      { joinedAt: employee.joinedAt, exitDate, status: employee.status },
+      monthStart,
+      monthEnd
+    )
+  ) {
+    throw new SettlementBlockedError('Employee was not employed during the exit month')
+  }
+
+  const payRule = await tx.companyPayRule.findUnique({
+    where: { companyId: company.id },
+  })
+  if (!payRule) {
+    throw new SettlementBlockedError('Company pay rule is not configured')
+  }
+
+  const hasStructure = employee.salaryStructures.length > 0
+  if (!hasStructure && toDecimal(employee.baseSalary).lessThanOrEqualTo(0)) {
+    throw new SettlementBlockedError('Salary structure is not configured for this employee')
+  }
+
+  // Never let a missing/zero-effective structure silently settle as zero.
+  const resolved = resolveStructure(employee, month, year)
+  if (resolved.gross.isZero()) {
+    throw new SettlementBlockedError('Salary structure is not configured for this employee')
+  }
+
+  const summary = await loadAttendanceSummary(tx, {
+    employeeId: employee.id,
+    companyId: company.id,
+    monthStart,
+    monthEnd,
+  })
+
+  const { previousTdsDeducted, declaredDeductions } = await loadTdsContext(tx, {
+    employeeId: employee.id,
+    companyId: company.id,
+    month,
+    year,
+    declarations: employee.statutoryProfile?.declarations,
+  })
+
+  const workingDaysRes = await getWorkingDaysInRange(company.id, monthStart, monthEndDay, tx)
+
+  try {
+    const draft = computePayslip({
+      runId: `full-and-final:${caseId}`,
+      companyId: company.id,
+      month,
+      year,
+      employee: {
+        ...employee,
+        // The exit month is prorated from the settlement's last working date.
+        exitDate,
+      },
+      payRule,
+      summary,
+      previousTdsDeducted,
+      declaredDeductions,
+      totalWorkingDays: workingDaysRes.totalWorkingDays,
+    })
+
+    return { draft, month, year }
+  } catch (err) {
+    if (err instanceof PayrollCalculationError) {
+      const message = err.message.toLowerCase()
+      if (message.includes('tds regime')) {
+        throw new SettlementBlockedError('TDS regime is not configured for this employee')
+      }
+      if (message.includes('negative net')) {
+        throw new SettlementBlockedError(
+          'Final-period salary could not be computed because deductions exceed earnings'
+        )
+      }
+      throw new SettlementBlockedError(
+        'Final-period salary could not be computed with the configured pay rules'
+      )
+    }
+    throw err
+  }
+}
