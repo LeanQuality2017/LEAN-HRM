@@ -67,7 +67,7 @@ examples/
 !scripts/tests/
 !scripts/tests/probe-test-db.mjs
 tool-results/
-download/
+/download/
 bun.lock
 Caddyfile
 scripts/hrms_plan_*
