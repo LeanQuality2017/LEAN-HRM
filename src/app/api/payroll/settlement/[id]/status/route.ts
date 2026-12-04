@@ -74,6 +74,8 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
         company: row.company,
         finalNet: row.finalNet,
         salaryComputedAt: row.salaryComputedAt,
+        status: row.status,
+        finalSalaryIncluded: row.finalSalaryIncluded,
       })
 
       assertFullAndFinalTransition(row.status, body.status, {

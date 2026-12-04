@@ -22,6 +22,8 @@ import {
   ROLES,
 } from '@/lib/constants'
 import { GET as listGET, POST as casePOST } from '@/app/api/payroll/settlement/route'
+import { POST as payrollPOST, PATCH as payrollPATCH } from '@/app/api/payroll/route'
+import { POST as payrollRevertPOST } from '@/app/api/payroll/[id]/revert/route'
 import { GET as caseGET } from '@/app/api/payroll/settlement/[id]/route'
 import { POST as computePOST } from '@/app/api/payroll/settlement/[id]/compute-salary/route'
 import { POST as linePOST } from '@/app/api/payroll/settlement/[id]/line-items/route'
@@ -100,8 +102,11 @@ describe('Full and final settlement integration (secured workflow)', () => {
   const disabledUserId = `ff_disabled_u_${suffix}`
 
   const empAId = `ff_e_a_${suffix}`
+  const empA2Id = `ff_e_a2_${suffix}`
   const empBId = `ff_e_b_${suffix}`
   const empDisabledId = `ff_e_disabled_${suffix}`
+  const empA2UserId = `ff_empa2_u_${suffix}`
+  const empA2Email = `ff_empa2_${suffix}@unihr.test`
 
   const password = 'TestPass@123'
   let caseAId = ''
@@ -225,20 +230,23 @@ describe('Full and final settlement integration (secured workflow)', () => {
     await db.auditLog.deleteMany({
       where: {
         OR: [
-          { userId: { in: [saUserId, hrAUserId, hrBUserId, adminAUserId, managerAUserId, employeeAUserId, studentUserId, disabledUserId] } },
-          { entityId: { in: [...caseIds, ...lineItemIds, empAId, empBId, empDisabledId] } },
+          { userId: { in: [saUserId, hrAUserId, hrBUserId, adminAUserId, managerAUserId, employeeAUserId, empA2UserId, studentUserId, disabledUserId] } },
+          { entityId: { in: [...caseIds, ...lineItemIds, empAId, empA2Id, empBId, empDisabledId] } },
         ],
       },
     })
     await db.fullAndFinalLineItem.deleteMany({ where: { caseId: { in: caseIds } } })
     await db.fullAndFinalCase.deleteMany({ where: { id: { in: caseIds } } })
+    await db.payrollLine.deleteMany({ where: { run: { companyId: { in: [compAId, compBId] } } } })
+    await db.attendanceSummary.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
+    await db.payroll.deleteMany({ where: { employeeId: { in: [empAId, empA2Id, empBId] } } })
     await db.payrollRun.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
     await db.employeeCompanyAssignment.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
-    await db.statutoryProfile.deleteMany({ where: { employeeId: { in: [empAId, empBId] } } })
-    await db.employee.deleteMany({ where: { id: { in: [empAId, empBId, empDisabledId] } } })
+    await db.statutoryProfile.deleteMany({ where: { employeeId: { in: [empAId, empA2Id, empBId] } } })
+    await db.employee.deleteMany({ where: { id: { in: [empAId, empA2Id, empBId, empDisabledId] } } })
     await db.userCompanyScope.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
     await db.user.deleteMany({
-      where: { id: { in: [saUserId, hrAUserId, hrBUserId, adminAUserId, managerAUserId, employeeAUserId, studentUserId, disabledUserId] } },
+      where: { id: { in: [saUserId, hrAUserId, hrBUserId, adminAUserId, managerAUserId, employeeAUserId, empA2UserId, studentUserId, disabledUserId] } },
     })
     await db.companyPayRule.deleteMany({ where: { companyId: { in: [compAId, compBId] } } })
     await db.company.deleteMany({ where: { id: { in: [compAId, compBId] } } })
@@ -780,4 +788,172 @@ describe('Full and final settlement integration (secured workflow)', () => {
     const disabled = await db.user.findUniqueOrThrow({ where: { id: disabledUserId } })
     expect(disabled.isActive).toBe(false)
   })
+
+  it('10. Order A: PayrollRun created or recalculated after F&F PAID never double-pays the settled employee', async () => {
+    as(saUserId, ROLES.SUPER_ADMIN)
+
+    // Create a second employee in compAId exiting in Nov 2026 (a completed month)
+    // and settle + pay their Nov 2026 F&F first.
+    const pwdHash = hashPassword(password)
+    await db.user.create({
+      data: { id: empA2UserId, email: empA2Email, name: 'FF Employee A2', passwordHash: pwdHash, role: ROLES.EMPLOYEE, isActive: true },
+    })
+    await db.employee.create({
+      data: {
+        id: empA2Id,
+        userId: empA2UserId,
+        employeeCode: `FF-A2-${suffix}`,
+        designation: 'Analyst',
+        baseSalary: new Prisma.Decimal('50000.00'),
+        joinedAt: new Date('2025-01-01T00:00:00.000Z'),
+        status: 'ACTIVE',
+      },
+    })
+    await db.statutoryProfile.create({ data: { employeeId: empA2Id, tdsRegime: 'NEW' } })
+    await db.employeeCompanyAssignment.create({ data: { employeeId: empA2Id, companyId: compAId, isPrimary: true } })
+
+    as(hrAUserId, ROLES.HR)
+    const createdA2 = await body(
+      await casePOST(
+        jsonRequest('/api/payroll/settlement', 'POST', {
+          companyId: compAId,
+          employeeId: empA2Id,
+          exitDate: '2026-11-15',
+        })
+      )
+    )
+    expect(createdA2.ok).toBe(true)
+    const caseA2Id = String(caseData(createdA2).id)
+
+    try {
+      as(saUserId, ROLES.SUPER_ADMIN)
+      const compA2 = await body(
+        await computePOST(
+          plainRequest(`/api/payroll/settlement/${caseA2Id}/compute-salary`),
+          caseParams(caseA2Id)
+        )
+      )
+      expect(compA2.ok).toBe(true)
+      expect(caseData(compA2).finalSalaryIncluded).toBe(true)
+
+      as(hrAUserId, ROLES.HR)
+      expect(
+        (
+          await statusPATCH(
+            jsonRequest(`/api/payroll/settlement/${caseA2Id}/status`, 'PATCH', {
+              status: FULL_AND_FINAL_STATUS.PREPARED,
+            }),
+            caseParams(caseA2Id)
+          )
+        ).status
+      ).toBe(200)
+
+      as(saUserId, ROLES.SUPER_ADMIN)
+      expect(
+        (
+          await statusPATCH(
+            jsonRequest(`/api/payroll/settlement/${caseA2Id}/status`, 'PATCH', {
+              status: FULL_AND_FINAL_STATUS.APPROVED,
+            }),
+            caseParams(caseA2Id)
+          )
+        ).status
+      ).toBe(200)
+      expect(
+        (
+          await statusPATCH(
+            jsonRequest(`/api/payroll/settlement/${caseA2Id}/status`, 'PATCH', {
+              status: FULL_AND_FINAL_STATUS.PAID,
+              email: saEmail,
+              password,
+              paymentNote: 'NEFT Nov 2026 F&F',
+            }),
+            caseParams(caseA2Id)
+          )
+        ).status
+      ).toBe(200)
+
+      // Now create a Nov 2026 PayrollRun in compAId: empAId is paid by payroll,
+      // while empA2Id (already settled via F&F) must be skipped and never double-paid.
+      const rawRunRes = await payrollPOST(
+        jsonRequest('/api/payroll', 'POST', { companyId: compAId, month: 11, year: 2026 })
+      )
+      const runRes = await body(rawRunRes)
+      expect(runRes).toMatchObject({ ok: true })
+      const runData = caseData(runRes)
+      const createdRunId = String(runData.id)
+      const skipped = runData.skipped as Array<{ employeeId: string; reason: string }>
+      expect(skipped.some((s) => s.employeeId === empA2Id && s.reason.includes('Full & Final'))).toBe(true)
+
+      const linesAfterCreate = await db.payrollLine.findMany({ where: { runId: createdRunId } })
+      expect(linesAfterCreate.some((l) => l.employeeId === empA2Id)).toBe(false)
+      expect(linesAfterCreate.some((l) => l.employeeId === empAId)).toBe(true)
+
+      // Recalculating the PayrollRun must also keep empA2Id excluded.
+      const recalcRes = await payrollPATCH(
+        jsonRequest(`/api/payroll?runId=${createdRunId}&action=recalculate`, 'PATCH', {})
+      )
+      expect(recalcRes.status).toBe(200)
+      const linesAfterRecalc = await db.payrollLine.findMany({ where: { runId: createdRunId } })
+      expect(linesAfterRecalc.some((l) => l.employeeId === empA2Id)).toBe(false)
+      expect(linesAfterRecalc.some((l) => l.employeeId === empAId)).toBe(true)
+    } finally {
+      await db.auditLog.deleteMany({ where: { entityId: caseA2Id } })
+      await db.fullAndFinalLineItem.deleteMany({ where: { caseId: caseA2Id } })
+      await db.fullAndFinalCase.deleteMany({ where: { id: caseA2Id } })
+    }
+  }, 30_000)
+
+  it('11. Order B rerun/revert/post-approval deletion never double-pays or alters approved netPayable', async () => {
+    as(saUserId, ROLES.SUPER_ADMIN)
+
+    // Revert LOCKED runBId -> DRAFT and verify F&F remains excluded.
+    await db.payrollRun.update({
+      where: { id: runBId },
+      data: { status: 'LOCKED', lockedAt: new Date() },
+    })
+    const revertRes = await payrollRevertPOST(
+      jsonRequest(`/api/payroll/${runBId}/revert`, 'POST', {
+        reason: 'Testing revert with F&F overlap active',
+      }),
+      caseParams(runBId)
+    )
+    expect(revertRes.status).toBe(200)
+
+    // Replacing the run after APPROVED must block PAID until re-reviewed.
+    await db.payrollRun.delete({ where: { id: runBId } })
+    const replacement2 = await db.payrollRun.create({
+      data: { companyId: compBId, month: 12, year: 2026, status: 'DRAFT' },
+    })
+    runBId = replacement2.id
+
+    const blockedPaid = await statusPATCH(
+      jsonRequest(`/api/payroll/settlement/${caseBId}/status`, 'PATCH', {
+        status: FULL_AND_FINAL_STATUS.PAID,
+        email: saEmail,
+        password,
+      }),
+      caseParams(caseBId)
+    )
+    expect(blockedPaid.status).toBe(400)
+
+    // Even if the overlapping run is deleted after APPROVED without replacement,
+    // marking PAID must preserve finalSalaryIncluded=false and netPayable=2000.00.
+    await db.payrollRun.delete({ where: { id: runBId } })
+    const paidRes = await body(
+      await statusPATCH(
+        jsonRequest(`/api/payroll/settlement/${caseBId}/status`, 'PATCH', {
+          status: FULL_AND_FINAL_STATUS.PAID,
+          email: saEmail,
+          password,
+          paymentNote: 'NEFT overlap settled',
+        }),
+        caseParams(caseBId)
+      )
+    )
+    expect(paidRes.ok).toBe(true)
+    const paidCase = caseData(paidRes)
+    expect(paidCase.finalSalaryIncluded).toBe(false)
+    expect(paidCase.netPayable).toBe('2000.00')
+  }, 30_000)
 })

@@ -12,6 +12,7 @@ import { isPayrollEnabled } from '@/lib/feature-gates'
 import {
   PAYROLL_STATUS,
   PAYROLL_STATUSES,
+  FULL_AND_FINAL_STATUS,
   AUDIT_ACTIONS,
   ROLES,
 } from '@/lib/constants'
@@ -345,7 +346,26 @@ export async function POST(req: Request) {
         throw new ApiError(400, 'Company pay rule is not configured')
       }
 
-      // 2. Create PayrollRun header in DRAFT status
+      // 2. Exclude employees whose exit-month salary is already settled via Full & Final
+      const settledCases = tx.fullAndFinalCase
+        ? await tx.fullAndFinalCase.findMany({
+            where: {
+              companyId: targetCompanyId,
+              salaryMonth: month,
+              salaryYear: year,
+              finalSalaryIncluded: true,
+              status: { in: [FULL_AND_FINAL_STATUS.APPROVED, FULL_AND_FINAL_STATUS.PAID] },
+            },
+            select: { employeeId: true },
+          })
+        : []
+      const settledEmployeeIds = new Set(settledCases.map((c) => c.employeeId))
+      const eligibleEmployees = employees.filter((e) => !settledEmployeeIds.has(e.id))
+      if (!eligibleEmployees.length) {
+        throw new ApiError(400, 'No unsettled active employees in scope for this payroll period')
+      }
+
+      // 3. Create PayrollRun header in DRAFT status
       const payrollRun = await tx.payrollRun.create({
         data: {
           companyId: targetCompanyId,
@@ -373,7 +393,14 @@ export async function POST(req: Request) {
         employeeCode: string
         employeeName: string
         reason: string
-      }> = []
+      }> = employees
+        .filter((e) => settledEmployeeIds.has(e.id))
+        .map((e) => ({
+          employeeId: e.id,
+          employeeCode: e.employeeCode,
+          employeeName: e.user?.name || e.employeeCode,
+          reason: 'Exit-month salary already settled via Full & Final',
+        }))
       const negativeNetErrors: Array<{
         employeeId: string
         employeeCode: string
@@ -381,8 +408,8 @@ export async function POST(req: Request) {
       }> = []
       let createdLinesCount = 0
 
-      // 3. Process each employee through the pure calculation engine
-      for (const emp of employees) {
+      // 4. Process each eligible employee through the pure calculation engine
+      for (const emp of eligibleEmployees) {
         const attendanceCounts = await loadAttendanceSummary(tx, {
           employeeId: emp.id,
           companyId: targetCompanyId,
@@ -870,8 +897,33 @@ export async function PATCH(req: Request) {
           const monthStart = new Date(Date.UTC(existingRun.year, existingRun.month - 1, 1, 0, 0, 0, 0))
           const monthEnd = new Date(Date.UTC(existingRun.year, existingRun.month, 0, 23, 59, 59, 999))
 
+          const settledCases = tx.fullAndFinalCase
+            ? await tx.fullAndFinalCase.findMany({
+                where: {
+                  companyId: existingRun.companyId,
+                  salaryMonth: existingRun.month,
+                  salaryYear: existingRun.year,
+                  finalSalaryIncluded: true,
+                  status: { in: [FULL_AND_FINAL_STATUS.APPROVED, FULL_AND_FINAL_STATUS.PAID] },
+                },
+                select: { employeeId: true },
+              })
+            : []
+          const settledEmployeeIds = new Set(settledCases.map((c) => c.employeeId))
+
+          if (settledEmployeeIds.size > 0) {
+            await tx.payrollLine.deleteMany({
+              where: {
+                runId: existingRun.id,
+                employeeId: { in: Array.from(settledEmployeeIds) },
+              },
+            })
+          }
+
           const calcErrors: Array<{ employeeId: string; employeeCode: string; error: string }> = []
-          const activeEmployees = employees.filter((e) => isEmployedDuring(e, monthStart, monthEnd))
+          const activeEmployees = employees.filter(
+            (e) => isEmployedDuring(e, monthStart, monthEnd) && !settledEmployeeIds.has(e.id)
+          )
 
           for (const emp of activeEmployees) {
             const existingLine = existingRun.lines.find((l) => l.employeeId === emp.id)

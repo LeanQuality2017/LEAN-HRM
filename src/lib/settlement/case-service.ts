@@ -79,6 +79,8 @@ export async function recalculateCaseTotals(
   row: OverlapCaseRecord & {
     finalNet: Prisma.Decimal | null
     salaryComputedAt: Date | null
+    status?: string
+    finalSalaryIncluded?: boolean
   }
 ): Promise<{
   totalAdditions: Prisma.Decimal
@@ -97,10 +99,16 @@ export async function recalculateCaseTotals(
     select: { type: true, amount: true },
   })
 
-  const finalSalaryIncluded = isFinalSalaryIncludedByOverlap({
-    salaryComputedAt: row.salaryComputedAt,
-    overlapReviewRequired: overlap.reviewRequired,
-  })
+  // Once a case is APPROVED with finalSalaryIncluded=false, deleting the
+  // overlapping PayrollRun before PAID must not silently inflate netPayable.
+  const lockFinalSalaryExclusion =
+    row.status === FULL_AND_FINAL_STATUS.APPROVED && row.finalSalaryIncluded === false
+  const finalSalaryIncluded = lockFinalSalaryExclusion
+    ? false
+    : isFinalSalaryIncludedByOverlap({
+        salaryComputedAt: row.salaryComputedAt,
+        overlapReviewRequired: overlap.reviewRequired,
+      })
 
   const totals = computeFullAndFinalTotals(
     finalSalaryIncluded ? row.finalNet : null,
