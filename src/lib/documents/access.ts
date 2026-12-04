@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { ApiError, type AuthContext, getAdministeredCompanyIds } from '@/lib/api-auth'
 import { getInstituteScope, assertRecordInInstituteScope } from '@/lib/institute/scope'
+import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES, HR_ROLES } from '@/lib/constants'
 
 /**
@@ -75,6 +76,9 @@ export async function assertDocumentReadable(
   }
 
   if (document.ownerType === 'STUDENT') {
+    if (!isInstituteEnabled()) {
+      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+    }
     if (!HR_ROLES.includes(auth.role)) return notFound()
     const scopeIds = await getInstituteScope(auth)
     const student = await db.student.findUnique({

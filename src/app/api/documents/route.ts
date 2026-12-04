@@ -7,6 +7,7 @@ import {
   assertCompanyInScope,
 } from '@/lib/api-auth'
 import { getInstituteScope, assertRecordInInstituteScope } from '@/lib/institute/scope'
+import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES } from '@/lib/constants'
 import { parsePaginationParams } from '@/lib/pagination'
 import type { Prisma } from '@prisma/client'
@@ -66,6 +67,9 @@ export async function GET(req: Request) {
           }
         }
       } else if (ownerType === 'STUDENT') {
+        if (!isInstituteEnabled()) {
+          throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+        }
         if (auth.role === ROLES.STUDENT) {
           const student = await db.student.findFirst({ where: { userId: auth.userId } })
           if (!student || student.id !== ownerId) {
