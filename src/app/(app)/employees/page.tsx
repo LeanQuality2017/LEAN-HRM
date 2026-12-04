@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent } from '@/components/ui/card'
-import { AddEmployeeButton, EditEmployeeButton } from './actions'
+import { AddEmployeeButton, EditEmployeeButton, EmployeeDocumentsButton } from './actions'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
 import { canReadEmployeeSalary } from '@/lib/payroll/salary-visibility'
 import { serializeMoney } from '@/lib/payroll/money'
@@ -179,22 +179,31 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
                         </span>
                       </td>
                       <td className="p-3">
-                        <EditEmployeeButton
-                          companies={companies}
-                          canManageSalary={rowSalaryAllowed}
-                          canManageRole={role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN'}
-                          canAssignSuperAdmin={isSuperAdmin}
-                          employee={{
-                            id: e.id,
-                            name: e.user.name,
-                            phone: e.user.phone,
-                            role: e.user.role,
-                            designation: e.designation,
-                            ...(rowSalaryAllowed ? { baseSalary: Number(e.baseSalary) } : {}),
-                            status: e.status,
-                            companyIds: empCompanyIds,
-                          }}
-                        />
+                        <div className="flex items-center justify-end gap-1">
+                          <EmployeeDocumentsButton
+                            employee={{
+                              id: e.id,
+                              name: e.user.name,
+                              employeeCode: e.employeeCode,
+                            }}
+                          />
+                          <EditEmployeeButton
+                            companies={companies}
+                            canManageSalary={rowSalaryAllowed}
+                            canManageRole={role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN'}
+                            canAssignSuperAdmin={isSuperAdmin}
+                            employee={{
+                              id: e.id,
+                              name: e.user.name,
+                              phone: e.user.phone,
+                              role: e.user.role,
+                              designation: e.designation,
+                              ...(rowSalaryAllowed ? { baseSalary: Number(e.baseSalary) } : {}),
+                              status: e.status,
+                              companyIds: empCompanyIds,
+                            }}
+                          />
+                        </div>
                       </td>
                     </tr>
                   )
