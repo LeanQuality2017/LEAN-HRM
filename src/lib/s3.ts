@@ -4,9 +4,15 @@ import {
   ALLOWED_MIME_TYPES,
   DOCUMENT_OWNER_TYPES,
   DOCUMENT_TYPES,
+  sanitizeDocumentFileName,
   type DocumentOwnerType,
   type DocumentType,
 } from '@/lib/documents/constants'
+import {
+  buildMockUploadUrl,
+  isMockStorageEnabled,
+  readMockObject,
+} from '@/lib/documents/mock-storage'
 
 /**
  * Enterprise S3-Compatible Object Storage & Presigned Upload Utility.
@@ -97,8 +103,7 @@ export function validateDocumentUpload(
   }
 
   // 6. Sanitize File Name (extract basename, strip path traversals and illegal characters)
-  const baseName = (input.fileName || 'document').split(/[/\\]/).pop() || 'document'
-  const fileName = baseName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '') || 'document'
+  const fileName = sanitizeDocumentFileName(input.fileName)
 
   // 7. Expiry Date
   let expiryDate: Date | null = null
@@ -174,6 +179,17 @@ export function generatePresignedPutUrl(
 
   // If live credentials are not present, return simulated URL (local dev / CI testing)
   if (!accessKeyId || !secretAccessKey) {
+    // When the local mock object store is active, the upload target is the app's own
+    // signed mock-upload endpoint so the bytes are really persisted for later reads.
+    if (isMockStorageEnabled()) {
+      return {
+        uploadUrl: buildMockUploadUrl(fileKey, expiresInSeconds),
+        fileKey,
+        expiresInSeconds,
+        headers,
+        isSimulated: true,
+      }
+    }
     const baseUrl = endpoint ? `${endpoint.replace(/\/$/, '')}/${bucket}` : `https://${bucket}.s3.${region}.amazonaws.com`
     const mockUrl = `${baseUrl}/${fileKey}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=${expiresInSeconds}&mock=true`
     return {
@@ -232,4 +248,77 @@ export function generatePresignedPutUrl(
     headers,
     isSimulated: false,
   }
+}
+
+// ---------------------------------------------------------------------------
+// Server-side object read (used by the secure document download endpoint)
+// ---------------------------------------------------------------------------
+
+const EMPTY_PAYLOAD_SHA256 =
+  'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+
+/**
+ * Downloads an object straight from S3-compatible storage using a server-side
+ * SigV4 signed GET. The object URL is never returned to any client.
+ */
+export async function fetchS3Object(fileKey: string): Promise<Uint8Array | null> {
+  const bucket = process.env.S3_BUCKET || 'unihr-documents'
+  const region = process.env.S3_REGION || 'ap-south-1'
+  const endpoint = process.env.S3_ENDPOINT
+  const accessKeyId = process.env.S3_ACCESS_KEY_ID
+  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY
+
+  if (!accessKeyId || !secretAccessKey) {
+    return null
+  }
+
+  const host = endpoint ? new URL(endpoint).host : `${bucket}.s3.${region}.amazonaws.com`
+  const canonicalUri = `/${fileKey.split('/').map(encodeURIComponent).join('/')}`
+
+  const now = new Date()
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '')
+  const dateStamp = amzDate.substring(0, 8)
+  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`
+  const signedHeaders = 'host;x-amz-content-sha256'
+  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${EMPTY_PAYLOAD_SHA256}\n`
+  const canonicalRequest = `GET\n${canonicalUri}\n\n${canonicalHeaders}\n${signedHeaders}\n${EMPTY_PAYLOAD_SHA256}`
+  const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${credentialScope}\n${sha256Hex(canonicalRequest)}`
+
+  const kDate = hmacSha256(`AWS4${secretAccessKey}`, dateStamp)
+  const kRegion = hmacSha256(kDate, region)
+  const kService = hmacSha256(kRegion, 's3')
+  const kSigning = hmacSha256(kService, 'aws4_request')
+  const signature = hmacSha256(kSigning, stringToSign).toString('hex')
+
+  const authorization =
+    `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, ` +
+    `SignedHeaders=${signedHeaders}, Signature=${signature}`
+
+  const protocol = endpoint && endpoint.startsWith('http://') ? 'http' : 'https'
+  const response = await fetch(`${protocol}://${host}${canonicalUri}`, {
+    method: 'GET',
+    headers: {
+      Authorization: authorization,
+      'x-amz-content-sha256': EMPTY_PAYLOAD_SHA256,
+    },
+  })
+
+  if (response.status === 404) return null
+  if (!response.ok) {
+    throw new Error(`Object storage read failed with status ${response.status}`)
+  }
+
+  return new Uint8Array(await response.arrayBuffer())
+}
+
+/**
+ * Reads a stored document object through the configured backend.
+ * Uses the local mock object store when object storage is not configured
+ * (development / CI / Playwright), otherwise a server-side signed S3 GET.
+ */
+export async function readDocumentObject(fileKey: string): Promise<Uint8Array | null> {
+  if (isMockStorageEnabled()) {
+    return readMockObject(fileKey)
+  }
+  return fetchS3Object(fileKey)
 }

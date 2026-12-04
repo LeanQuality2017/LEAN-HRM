@@ -33,18 +33,18 @@ Operational rules documented in `AGENTS.md`, `docs/DEVELOPER-HANDOVER.md`, and `
 
 Verified on branch `feat/phase12-access-workflow-hardening` (branched from `main` at `2ad1b14`, with local uncommitted skill churn in `my-ai-skills/**`, `skills-lock.json`, and `.agents/skills/improve-ui/`):
 
-- **Migrations**: `17` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
-- **App pages**: `23` `page.tsx` files under `src/app/(app)`.
-- **API routes**: `56` `route.ts` files under `src/app/api`.
-- **Unit tests**: `79` files / `522` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/` — all passed.
-- **Integration tests**: `12` files / `72` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
-- **Playwright E2E**: `15` `.spec.ts` files + `auth.setup.ts` (`44` tests): `44/44` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
+- **Migrations**: `18` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
+- **App pages**: `24` `page.tsx` files under `src/app/(app)`.
+- **API routes**: `59` `route.ts` files under `src/app/api`.
+- **Unit tests**: `80` files / `530` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/` — all passed.
+- **Integration tests**: `13` files / `82` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
+- **Playwright E2E**: `16` `.spec.ts` files + `auth.setup.ts` (`45` tests): `45/45` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
 - **Preflight gates** (`npm run preflight` with `TEST_DATABASE_URL` set, cold cache wipe):
-  - `route types` (`npx next typegen`): PASS (exit=0, 1.2s)
-  - `typecheck` (`npx tsc --noEmit`): PASS (exit=0, 28.6s)
-  - `lint` (`npx eslint .`): PASS (exit=0, 31.7s)
-  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS (exit=0, 35.9s)
-  - `integration tests` (`npx vitest run tests/integration`): PASS (exit=0, 15.4s) — 12 files / 72 tests passed
+  - `route types` (`npx next typegen`): PASS
+  - `typecheck` (`npx tsc --noEmit`): PASS
+  - `lint` (`npx eslint .`): PASS
+  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS — 80 files / 530 tests passed
+  - `integration tests` (`npx vitest run tests/integration`): PASS — 13 files / 82 tests passed
   - `ALL GATES PASSED`
 
 ## 5. What has been built in this phase, and why
@@ -58,7 +58,7 @@ Completed P7 Operations Ledger UI phases (Phases 1–9, `docs/ui/DESIGN.md` lock
 5. **Payroll & Institute (Phases 7–8, `fef34e5`, `e0dd1e8`)**: Payroll run/payslip ledger polish and Institute ledger polish across students, courses, fees, placements, and assessments.
 6. **Remaining Modules (Phase 9, `0d94a87`)**: Ledger polish across work reports, announcements, recruitment, performance, companies (`isActive`-only toggle preserved), audit log, and profile.
 7. **Super-Admin Account & Password Control (`feat/superadmin-account-control`)**: Restricted login account provisioning (`POST /api/users`), password resets (`POST /api/users/reset-password`, `POST /api/auth/change-password`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`), and the dedicated `/accounts` Operations Ledger UI strictly to `SUPER_ADMIN`. Employee creation by `HR`/`COMPANY_ADMIN` creates unprovisioned profiles (`passwordHash: ''`, `isActive: false`) without password fields; self-service password change/reset UI was removed from `/profile` and `/login`. Password resets atomically increment `User.tokenVersion` (`20261203170000_add_user_token_version`), immediately revoking all existing sessions for the target user across protected APIs and pages without affecting other users or exposing `tokenVersion` in the client session.
-8. **Employee Documents UI (`feat/employee-documents-ui`)**: Added Operations Ledger employee document list and upload UI (`src/components/employee-documents.tsx`) reusing `GET /api/documents` and `POST /api/documents/presign` (no storage keys/private URLs exposed; no download or edit/delete actions since the existing backend does not provide presigned GET or PATCH/DELETE endpoints). Wired into `/employees` (per-row `Documents` dialog for `SUPER_ADMIN`, `COMPANY_ADMIN`, `HR` within company scope) and `/profile` (`My Documents` self-service card for staff with an employee record). Verified with `npm run preflight` (79 unit files / 522 tests, 12 integration files / 72 tests), `npx prisma validate`, `npm run build`, and `44/44` Playwright E2E tests.
+8. **Employee Documents UI & Secure Download (`feat/employee-documents-ui`)**: Added Operations Ledger employee document list and upload UI (`src/components/employee-documents.tsx`) reusing `GET /api/documents` (now omitting `fileKey` from list responses) and `POST /api/documents/presign`, plus secure document-ID-based retrieval via `GET /api/documents/[id]/download` (`src/lib/documents/access.ts`, `src/lib/s3.ts`, local signed mock storage in `src/lib/documents/mock-storage.ts` + `PUT /api/documents/mock-upload` for dev/CI/Playwright without S3 credentials). Enforces `assertDocumentReadable`, `MAX_DOCUMENT_SIZE`, MIME allowlist, sanitized `Content-Disposition` (`inline` for safe PDF/image types, `attachment` for others), `Cache-Control: private, no-store, max-age=0`, `X-Content-Type-Options: nosniff`, and `DOCUMENT_DOWNLOAD` audit logging without recording `fileKey` or signed URLs. Wired into `/employees` and `/profile` with per-row `View` / `Download` actions. Verified with `npm run preflight` (80 unit files / 530 tests, 13 integration files / 82 tests), `npx prisma validate`, `npm run build`, and `45/45` Playwright E2E tests (`ENABLE_DEMO_MODULES=true`).
 
 ## 6. Known open items, in priority order
 

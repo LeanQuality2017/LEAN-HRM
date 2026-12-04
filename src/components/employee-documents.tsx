@@ -7,7 +7,16 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
-import { AlertCircle, CheckCircle2, FileText, Loader2, RefreshCw, Upload } from 'lucide-react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Download as DownloadIcon,
+  Eye,
+  FileText,
+  Loader2,
+  RefreshCw,
+  Upload,
+} from 'lucide-react'
 import { fmtDate } from '@/lib/constants'
 import {
   ALLOWED_MIME_TYPES,
@@ -16,6 +25,7 @@ import {
   DOCUMENT_TYPES,
   MAX_DOCUMENT_SIZE,
   formatFileSize,
+  isInlineViewableMime,
   type DocumentType,
 } from '@/lib/documents/constants'
 
@@ -37,12 +47,33 @@ function isAllowedMime(mime: string): boolean {
   return (ALLOWED_MIME_TYPES as readonly string[]).includes(mime.trim().toLowerCase())
 }
 
-function isSimulatedPresignedUrl(uploadUrl: string): boolean {
+/**
+ * The upload target is either a real object-storage presigned URL or, when no
+ * credentials are configured, the app's own same-origin mock storage endpoint.
+ * Same-origin mock targets must actually receive the bytes so the document can
+ * be read back later; external simulated targets are skipped.
+ */
+function shouldUploadBytes(uploadUrl: string): boolean {
   try {
-    return new URL(uploadUrl).searchParams.get('mock') === 'true'
+    const url = new URL(uploadUrl, window.location.origin)
+    const isMock = url.searchParams.get('mock') === 'true'
+    if (!isMock) return true
+    return url.origin === window.location.origin
   } catch {
     return false
   }
+}
+
+/** Saves an already retrieved file to the user's device. */
+function triggerBlobDownload(objectUrl: string, fileName: string) {
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.download = fileName
+  anchor.rel = 'noopener noreferrer'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000)
 }
 
 export function EmployeeDocumentsPanel({
@@ -65,6 +96,8 @@ export function EmployeeDocumentsPanel({
   const [uploading, setUploading] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [busyDocId, setBusyDocId] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const loadDocuments = useCallback(async () => {
@@ -147,7 +180,7 @@ export function EmployeeDocumentsPanel({
 
       const uploadUrl: string | undefined = presignJson.data?.uploadUrl
       const headers: Record<string, string> | undefined = presignJson.data?.headers
-      if (uploadUrl && !isSimulatedPresignedUrl(uploadUrl)) {
+      if (uploadUrl && shouldUploadBytes(uploadUrl)) {
         const putRes = await fetch(uploadUrl, {
           method: 'PUT',
           headers: headers ?? { 'Content-Type': selectedFile.type },
@@ -179,10 +212,52 @@ export function EmployeeDocumentsPanel({
     }
   }
 
+  /**
+   * Retrieves a stored document through the secure, document-ID based endpoint.
+   * The storage location is never known to the browser: only the document ID is
+   * used, and the endpoint answers with the file bytes (or a safe error).
+   */
+  async function handleDocumentAction(doc: DocumentItem) {
+    setActionError(null)
+    setBusyDocId(doc.id)
+    const endpoint = `/api/documents/${encodeURIComponent(doc.id)}/download`
+    try {
+      const res = await fetch(endpoint, { cache: 'no-store' })
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}))
+        setActionError(json.error || 'Could not retrieve this document. Try again.')
+        return
+      }
+
+      const disposition = (res.headers.get('Content-Disposition') || '').toLowerCase()
+      const objectUrl = URL.createObjectURL(await res.blob())
+
+      if (disposition.startsWith('inline')) {
+        // Safe browser-viewable types are previewed in a separate tab.
+        const previewTab = window.open(objectUrl, '_blank')
+        if (!previewTab) {
+          triggerBlobDownload(objectUrl, doc.fileName || 'document')
+          setActionError('The preview tab was blocked, so the file was downloaded instead.')
+          return
+        }
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+        return
+      }
+
+      // Every other allowed type is forced to download.
+      triggerBlobDownload(objectUrl, doc.fileName || 'document')
+    } catch {
+      setActionError('Network error while retrieving the document. Try again.')
+    } finally {
+      setBusyDocId(null)
+    }
+  }
+
   const typeSelectId = `doc-type-${employeeId}`
   const fileInputId = `doc-file-${employeeId}`
   const expiryInputId = `doc-expiry-${employeeId}`
   const formErrorId = `doc-upload-error-${employeeId}`
+  const actionErrorId = `doc-action-error-${employeeId}`
 
   return (
     <div className="space-y-4">
@@ -239,6 +314,7 @@ export function EmployeeDocumentsPanel({
                     <th scope="col" className="px-3 py-2 font-medium text-right">Size</th>
                     <th scope="col" className="px-3 py-2 font-medium text-right">Uploaded</th>
                     <th scope="col" className="px-3 py-2 font-medium text-right">Expiry</th>
+                    <th scope="col" className="px-3 py-2 font-medium text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -263,6 +339,25 @@ export function EmployeeDocumentsPanel({
                       <td className="px-3 py-2 text-right text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                         {doc.expiryDate ? fmtDate(doc.expiryDate) : '-'}
                       </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-h-11 text-xs"
+                          disabled={busyDocId === doc.id}
+                          aria-label={`${isInlineViewableMime(doc.mime) ? 'View' : 'Download'} ${doc.fileName || 'document'}`}
+                          onClick={() => void handleDocumentAction(doc)}
+                        >
+                          {busyDocId === doc.id ? (
+                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                          ) : isInlineViewableMime(doc.mime) ? (
+                            <Eye className="h-3.5 w-3.5 mr-1.5" />
+                          ) : (
+                            <DownloadIcon className="h-3.5 w-3.5 mr-1.5" />
+                          )}
+                          {isInlineViewableMime(doc.mime) ? 'View' : 'Download'}
+                        </Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -272,13 +367,25 @@ export function EmployeeDocumentsPanel({
         </CardContent>
       </Card>
 
+      {actionError && (
+        <div
+          id={actionErrorId}
+          role="alert"
+          aria-live="polite"
+          className="flex items-center gap-1.5 text-xs text-destructive bg-destructive/10 p-2.5 rounded-lg border border-destructive"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
         <span>
           {documents.length === 0
             ? 'Showing 0 to 0 of 0 records'
             : `Showing 1 to ${documents.length} of ${total} records`}
         </span>
-        <span>File download and deletion are not enabled in the current document API.</span>
+        <span>Secure preview and download are enabled. Editing and deletion are not available.</span>
       </div>
 
       <form onSubmit={handleUpload} className="space-y-3 border-t border-border pt-4">

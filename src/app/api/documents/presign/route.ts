@@ -144,7 +144,7 @@ export async function POST(req: Request) {
       },
     })
 
-    // Audit log
+    // Audit log (never records the internal storage key or any signed URL)
     await logAudit(
       db,
       auth.userId,
@@ -158,7 +158,6 @@ export async function POST(req: Request) {
         fileName: validated.fileName,
         size: validated.size,
         mime: validated.mime,
-        fileKey,
       }
     )
 

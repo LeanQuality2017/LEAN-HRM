@@ -24,6 +24,17 @@ export const DOCUMENT_ACCEPT_STRING = [
   '.zip',
 ].join(',')
 
+/**
+ * MIME types that may be rendered inline by the browser.
+ * Everything else that is allowed by the upload policy MUST be served as a forced download.
+ */
+export const INLINE_VIEWABLE_MIME_TYPES = [
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+] as const
+
 export const DOCUMENT_OWNER_TYPES = ['COMPANY', 'EMPLOYEE', 'AUDIT', 'STUDENT'] as const
 export type DocumentOwnerType = (typeof DOCUMENT_OWNER_TYPES)[number]
 
@@ -53,4 +64,26 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+/** True when the MIME type is part of the upload allowlist. */
+export function isAllowedDocumentMime(mime: string | null | undefined): boolean {
+  if (!mime) return false
+  return (ALLOWED_MIME_TYPES as readonly string[]).includes(mime.trim().toLowerCase())
+}
+
+/** True when the MIME type may be previewed inline (safe browser-viewable types only). */
+export function isInlineViewableMime(mime: string | null | undefined): boolean {
+  if (!mime) return false
+  return (INLINE_VIEWABLE_MIME_TYPES as readonly string[]).includes(mime.trim().toLowerCase())
+}
+
+/**
+ * Sanitizes a stored file name for safe use in `Content-Disposition` headers:
+ * strips any directory component and every character outside `[A-Za-z0-9._-]`.
+ */
+export function sanitizeDocumentFileName(fileName: string | null | undefined): string {
+  const baseName = (fileName || 'document').split(/[/\\]/).pop() || 'document'
+  const safe = baseName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '')
+  return safe || 'document'
 }

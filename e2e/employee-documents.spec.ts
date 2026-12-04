@@ -38,15 +38,53 @@ test.describe('Employee Documents UI & Scope', () => {
       await dialog.getByRole('button', { name: /Upload Document/i }).click()
 
       await expect(dialog.getByRole('status')).toContainText(`Uploaded ${fileName}`)
-      await expect(dialog.getByRole('cell', { name: new RegExp(fileName) })).toBeVisible()
+      await expect(dialog.getByRole('cell', { name: new RegExp(fileName) }).first()).toBeVisible()
 
-      // Ensure no storage keys or unsupported edit/delete/download actions are exposed
+      // The row exposes a labelled retrieval action that calls the secure
+      // document-ID based endpoint (never a storage key or bucket URL).
+      const viewButton = dialog.getByRole('button', { name: `View ${fileName}` })
+      await expect(viewButton).toBeVisible()
+
+      const downloadResponsePromise = page.waitForResponse(
+        (res) =>
+          res.request().method() === 'GET' &&
+          /\/api\/documents\/[^/]+\/download$/.test(new URL(res.url()).pathname)
+      )
+      await viewButton.click()
+      const downloadResponse = await downloadResponsePromise
+      expect(downloadResponse.status()).toBe(200)
+      expect(downloadResponse.headers()['content-type']).toContain('application/pdf')
+      expect(downloadResponse.headers()['x-content-type-options']).toBe('nosniff')
+      expect(downloadResponse.headers()['cache-control']).toContain('no-store')
+      expect(downloadResponse.headers()['content-disposition']).toContain('inline')
+      const downloadedBytes = await downloadResponse.body()
+      expect(downloadedBytes.equals(SAMPLE_PDF)).toBe(true)
+
+      // The retrieval happens through the document-ID endpoint only.
+      const downloadPath = new URL(downloadResponse.url()).pathname
+      expect(downloadPath).toMatch(/^\/api\/documents\/[^/]+\/download$/)
+      expect(downloadPath).not.toContain('employees/')
+
+      // Ensure no storage keys or unsupported edit/delete actions are exposed
       await expect(dialog.getByText(/employees\//)).toHaveCount(0)
-      await expect(dialog.getByRole('button', { name: /Delete|Download/i })).toHaveCount(0)
+      await expect(dialog.getByRole('button', { name: /Delete/i })).toHaveCount(0)
+
+      // The rendered markup must not contain storage keys or signed/bucket URLs.
+      const dialogMarkup = await dialog.innerHTML()
+      expect(dialogMarkup).not.toContain('employees/')
+      expect(dialogMarkup).not.toContain('X-Amz-Signature')
+      expect(dialogMarkup).not.toContain('amazonaws')
+      expect(dialogMarkup).not.toContain('fileKey')
 
       // Out-of-scope employee document API request must return 403
       const forbiddenRes = await page.request.get('/api/documents?ownerType=EMPLOYEE&ownerId=nonexistent_out_of_scope_id')
       expect(forbiddenRes.status()).toBe(403)
+
+      // Direct download attempts must fail closed without disclosing anything.
+      const missingDocRes = await page.request.get('/api/documents/not_a_real_document_id/download')
+      expect(missingDocRes.status()).toBe(404)
+      const tamperedDocRes = await page.request.get('/api/documents/..%2F..%2Fetc%2Fpasswd/download')
+      expect([400, 404]).toContain(tamperedDocRes.status())
 
       // Close dialog via Escape (focus inside dialog) or Close button
       await dialog.getByRole('button', { name: 'Close' }).click()
@@ -54,6 +92,24 @@ test.describe('Employee Documents UI & Scope', () => {
 
       // Mobile 390px overflow check
       await page.setViewportSize({ width: 390, height: 780 })
+      const overflowOk = await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth
+      )
+      expect(overflowOk).toBe(true)
+    })
+
+    test('document panel fits 390px without horizontal overflow while open', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 780 })
+      await page.goto('/employees', { waitUntil: 'networkidle' })
+
+      const docsBtn = page.getByRole('button', { name: /^Documents for / }).first()
+      await expect(docsBtn).toBeVisible()
+      await docsBtn.click()
+
+      const dialog = page.getByRole('dialog', { name: 'Employee Documents' })
+      await expect(dialog).toBeVisible()
+      await expect(dialog.getByText(/Showing \d+ to \d+ of \d+ records/)).toBeVisible()
+
       const overflowOk = await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth
       )
@@ -85,11 +141,26 @@ test.describe('Employee Documents UI & Scope', () => {
 
       await page.getByRole('button', { name: /Upload Document/i }).click()
       await expect(page.getByRole('status').filter({ hasText: `Uploaded ${fileName}` })).toBeVisible()
-      await expect(page.getByRole('cell', { name: new RegExp(fileName) })).toBeVisible()
+      await expect(page.getByRole('cell', { name: new RegExp(fileName) }).first()).toBeVisible()
+
+      // The employee can retrieve their own document through the secure endpoint.
+      const selfDownloadPromise = page.waitForResponse(
+        (res) =>
+          res.request().method() === 'GET' &&
+          /\/api\/documents\/[^/]+\/download$/.test(new URL(res.url()).pathname)
+      )
+      await page.getByRole('button', { name: `View ${fileName}` }).click()
+      const selfDownload = await selfDownloadPromise
+      expect(selfDownload.status()).toBe(200)
+      expect((await selfDownload.body()).equals(SAMPLE_PDF)).toBe(true)
 
       // Direct API attempt for another employee must return 403
       const otherListRes = await page.request.get('/api/documents?ownerType=EMPLOYEE&ownerId=other_employee_id')
       expect(otherListRes.status()).toBe(403)
+
+      // Another employee's document cannot be fetched, not even by direct URL.
+      const otherDownloadRes = await page.request.get('/api/documents/other_employee_id/download')
+      expect([403, 404]).toContain(otherDownloadRes.status())
 
       const otherUploadRes = await page.request.post('/api/documents/presign', {
         data: {

@@ -132,7 +132,18 @@ export async function GET(req: Request) {
         skip,
         take: pageSize,
         orderBy: { createdAt: 'desc' },
-        include: {
+        select: {
+          id: true,
+          ownerType: true,
+          ownerId: true,
+          type: true,
+          expiryDate: true,
+          fileName: true,
+          mime: true,
+          size: true,
+          uploadedBy: true,
+          createdAt: true,
+          updatedAt: true,
           uploader: {
             select: {
               id: true,
