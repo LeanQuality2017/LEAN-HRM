@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
+import { isPayrollEnabled } from '@/lib/feature-gates'
 import { logAudit } from '@/lib/audit'
 import { loadFullAndFinalCaseForAuth, fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
 import { assertCaseFinanciallyEditable, recalculateCaseTotals } from '@/lib/settlement/case-service'
@@ -14,6 +15,9 @@ export async function DELETE(
 ) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const { id, lineItemId } = await props.params
     const scoped = await loadFullAndFinalCaseForAuth(auth, id)
 

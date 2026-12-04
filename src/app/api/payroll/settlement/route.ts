@@ -8,6 +8,7 @@ import {
   getScopedCompanyIds,
 } from '@/lib/api-auth'
 import { AUDIT_ACTIONS, FULL_AND_FINAL_STATUSES, ROLES } from '@/lib/constants'
+import { isPayrollEnabled } from '@/lib/feature-gates'
 import { logAudit } from '@/lib/audit'
 import { parsePaginationParams } from '@/lib/pagination'
 import { validateBody, fullAndFinalCaseCreateSchema } from '@/lib/validation'
@@ -20,6 +21,9 @@ import { fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.HR])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const url = new URL(req.url)
     const scopedIds = await getScopedCompanyIds(auth)
     const { page, pageSize, skip } = parsePaginationParams(url)
@@ -69,6 +73,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.HR])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const body = validateBody(fullAndFinalCaseCreateSchema, await req.json())
     const scopedIds = await getScopedCompanyIds(auth)
 

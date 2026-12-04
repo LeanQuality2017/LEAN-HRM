@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
+import { isPayrollEnabled } from '@/lib/feature-gates'
 import { logAudit } from '@/lib/audit'
 import { validateBody, fullAndFinalLineItemCreateSchema } from '@/lib/validation'
 import { loadFullAndFinalCaseForAuth, fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
@@ -12,6 +13,9 @@ import { serializeFullAndFinalCase } from '@/lib/settlement/view'
 export async function POST(req: Request, props: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const { id } = await props.params
     const body = validateBody(fullAndFinalLineItemCreateSchema, await req.json())
     const scoped = await loadFullAndFinalCaseForAuth(auth, id)

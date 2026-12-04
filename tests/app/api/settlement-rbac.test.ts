@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Prisma } from '@prisma/client'
 
 let currentAuth = {
@@ -111,7 +111,12 @@ function request(): Request {
 
 describe('GET /api/payroll/settlement RBAC and privacy', () => {
   beforeEach(() => {
+    vi.stubEnv('ENABLE_DEMO_MODULES', 'true')
     currentAuth = { userId: 'u-1', role: 'HR', employeeId: null, name: 'User' }
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   it('returns no salary or settlement amounts to HR', async () => {

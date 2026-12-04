@@ -6,6 +6,7 @@ import {
   verifySuperadminStepUp,
 } from '@/lib/api-auth'
 import { AUDIT_ACTIONS, FULL_AND_FINAL_STATUS, ROLES } from '@/lib/constants'
+import { isPayrollEnabled } from '@/lib/feature-gates'
 import { logAudit } from '@/lib/audit'
 import { validateBody, fullAndFinalStatusUpdateSchema } from '@/lib/validation'
 import { loadFullAndFinalCaseForAuth, fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
@@ -23,6 +24,9 @@ const TRANSITION_AUDIT: Record<string, string> = {
 export async function PATCH(req: Request, props: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.HR])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const { id } = await props.params
     const body = validateBody(fullAndFinalStatusUpdateSchema, await req.json())
 

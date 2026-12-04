@@ -1,5 +1,6 @@
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { FULL_AND_FINAL_STATUS, ROLES } from '@/lib/constants'
+import { isPayrollEnabled } from '@/lib/feature-gates'
 import { loadFullAndFinalCaseForAuth } from '@/lib/settlement/case-access'
 import { serializeFullAndFinalStatement } from '@/lib/settlement/view'
 
@@ -8,6 +9,9 @@ import { serializeFullAndFinalStatement } from '@/lib/settlement/view'
 export async function GET(req: Request, props: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const { id } = await props.params
     const row = await loadFullAndFinalCaseForAuth(auth, id)
 

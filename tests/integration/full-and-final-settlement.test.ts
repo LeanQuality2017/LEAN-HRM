@@ -956,4 +956,96 @@ describe('Full and final settlement integration (secured workflow)', () => {
     expect(paidCase.finalSalaryIncluded).toBe(false)
     expect(paidCase.netPayable).toBe('2000.00')
   }, 30_000)
+
+  it('10. denies all F&F API endpoints in production when ENABLE_PAYROLL is unset without revealing case existence', async () => {
+    currentAuthUser = { id: saUserId, role: ROLES.SUPER_ADMIN, employeeId: null }
+    const prevNodeEnv = process.env.NODE_ENV
+    const prevEnablePayroll = process.env.ENABLE_PAYROLL
+    const prevDemo = process.env.ENABLE_DEMO_MODULES
+
+    vi.stubEnv('NODE_ENV', 'production')
+    delete process.env.ENABLE_PAYROLL
+    vi.stubEnv('ENABLE_DEMO_MODULES', 'true')
+
+    try {
+      const listRes = await listGET(plainRequest('/api/payroll/settlement'))
+      expect(listRes.status).toBe(403)
+      expect(await body(listRes)).toEqual({
+        error: 'Payroll module is not enabled in this environment',
+      })
+
+      const createRes = await casePOST(
+        jsonRequest('/api/payroll/settlement', 'POST', {
+          employeeId: empAId,
+          exitDate: '2026-12-20',
+        })
+      )
+      expect(createRes.status).toBe(403)
+      expect(await body(createRes)).toEqual({
+        error: 'Payroll module is not enabled in this environment',
+      })
+
+      for (const targetCaseId of [caseBId, 'nonexistent-ff-case']) {
+        const resList = await Promise.all([
+          caseGET(plainRequest(`/api/payroll/settlement/${targetCaseId}`), caseParams(targetCaseId)),
+          computePOST(
+            plainRequest(`/api/payroll/settlement/${targetCaseId}/compute-salary`),
+            caseParams(targetCaseId)
+          ),
+          linePOST(
+            jsonRequest(`/api/payroll/settlement/${targetCaseId}/line-items`, 'POST', {
+              type: FULL_AND_FINAL_LINE_TYPE.ADDITION,
+              category: 'EX_GRATIA',
+              label: 'Disabled test',
+              amount: '100.00',
+              reason: 'Should be blocked by payroll gate',
+            }),
+            caseParams(targetCaseId)
+          ),
+          lineDELETE(
+            plainRequest(`/api/payroll/settlement/${targetCaseId}/line-items/nonexistent-line`),
+            lineParams(targetCaseId, 'nonexistent-line')
+          ),
+          overlapPOST(
+            jsonRequest(`/api/payroll/settlement/${targetCaseId}/overlap-review`, 'POST', {
+              note: 'Should be blocked by payroll gate',
+            }),
+            caseParams(targetCaseId)
+          ),
+          statementGET(
+            plainRequest(`/api/payroll/settlement/${targetCaseId}/statement`),
+            caseParams(targetCaseId)
+          ),
+          statusPATCH(
+            jsonRequest(`/api/payroll/settlement/${targetCaseId}/status`, 'PATCH', {
+              status: FULL_AND_FINAL_STATUS.PREPARED,
+            }),
+            caseParams(targetCaseId)
+          ),
+        ])
+
+        for (const res of resList) {
+          expect(res.status).toBe(403)
+          expect(await body(res)).toEqual({
+            error: 'Payroll module is not enabled in this environment',
+          })
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs()
+      if (prevNodeEnv !== undefined) {
+        vi.stubEnv('NODE_ENV', prevNodeEnv)
+      }
+      if (prevEnablePayroll !== undefined) {
+        process.env.ENABLE_PAYROLL = prevEnablePayroll
+      } else {
+        delete process.env.ENABLE_PAYROLL
+      }
+      if (prevDemo !== undefined) {
+        process.env.ENABLE_DEMO_MODULES = prevDemo
+      } else {
+        delete process.env.ENABLE_DEMO_MODULES
+      }
+    }
+  }, 30_000)
 })
