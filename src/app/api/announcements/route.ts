@@ -16,7 +16,7 @@ export async function GET(req: Request) {
       assertCompanyInScope(companyId, scopedIds)
     }
 
-    const where: Prisma.AnnouncementWhereInput = {}
+    const where: Prisma.AnnouncementWhereInput = { archivedAt: null }
     if (companyId) {
       where.companyId = companyId
     } else if (scopedIds) {

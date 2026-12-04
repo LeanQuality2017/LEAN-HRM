@@ -743,15 +743,20 @@ model Placement {
 // ============ COMMUNICATION ============
 
 model Announcement {
-  id          String   @id @default(cuid())
-  companyId   String?
-  title       String
-  content     String
-  createdById String
-  createdAt   DateTime @default(now())
+  id           String    @id @default(cuid())
+  companyId    String?
+  title        String
+  content      String
+  createdById  String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
+  archivedAt   DateTime?
+  archivedById String?
 
   company    Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
   createdBy  User     @relation(fields: [createdById], references: [id])
+
+  @@index([archivedAt, createdAt])
 }
 
 model Notification {

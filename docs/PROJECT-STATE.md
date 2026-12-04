@@ -33,18 +33,18 @@ Operational rules documented in `AGENTS.md`, `docs/DEVELOPER-HANDOVER.md`, and `
 
 Verified on branch `feat/phase12-access-workflow-hardening` (branched from `main` at `2ad1b14`, with local uncommitted skill churn in `my-ai-skills/**`, `skills-lock.json`, and `.agents/skills/improve-ui/`):
 
-- **Migrations**: `18` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
+- **Migrations**: `19` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
 - **App pages**: `24` `page.tsx` files under `src/app/(app)`.
-- **API routes**: `59` `route.ts` files under `src/app/api`.
+- **API routes**: `61` `route.ts` files under `src/app/api`.
 - **Unit tests**: `80` files / `530` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/` — all passed.
-- **Integration tests**: `13` files / `82` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
-- **Playwright E2E**: `16` `.spec.ts` files + `auth.setup.ts` (`45` tests): `45/45` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
+- **Integration tests**: `14` files / `87` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
+- **Playwright E2E**: `17` `.spec.ts` files + `auth.setup.ts` (`48` tests): `48/48` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
 - **Preflight gates** (`npm run preflight` with `TEST_DATABASE_URL` set, cold cache wipe):
   - `route types` (`npx next typegen`): PASS
   - `typecheck` (`npx tsc --noEmit`): PASS
   - `lint` (`npx eslint .`): PASS
   - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS — 80 files / 530 tests passed
-  - `integration tests` (`npx vitest run tests/integration`): PASS — 13 files / 82 tests passed
+  - `integration tests` (`npx vitest run tests/integration`): PASS — 14 files / 87 tests passed
   - `ALL GATES PASSED`
 
 ## 5. What has been built in this phase, and why
@@ -59,6 +59,7 @@ Completed P7 Operations Ledger UI phases (Phases 1–9, `docs/ui/DESIGN.md` lock
 6. **Remaining Modules (Phase 9, `0d94a87`)**: Ledger polish across work reports, announcements, recruitment, performance, companies (`isActive`-only toggle preserved), audit log, and profile.
 7. **Super-Admin Account & Password Control (`feat/superadmin-account-control`)**: Restricted login account provisioning (`POST /api/users`), password resets (`POST /api/users/reset-password`, `POST /api/auth/change-password`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`), and the dedicated `/accounts` Operations Ledger UI strictly to `SUPER_ADMIN`. Employee creation by `HR`/`COMPANY_ADMIN` creates unprovisioned profiles (`passwordHash: ''`, `isActive: false`) without password fields; self-service password change/reset UI was removed from `/profile` and `/login`. Password resets atomically increment `User.tokenVersion` (`20261203170000_add_user_token_version`), immediately revoking all existing sessions for the target user across protected APIs and pages without affecting other users or exposing `tokenVersion` in the client session.
 8. **Employee Documents UI & Secure Download (`feat/employee-documents-ui`)**: Added Operations Ledger employee document list and upload UI (`src/components/employee-documents.tsx`) reusing `GET /api/documents` (now omitting `fileKey` from list responses) and `POST /api/documents/presign`, plus secure document-ID-based retrieval via `GET /api/documents/[id]/download` (`src/lib/documents/access.ts`, `src/lib/s3.ts`, local signed mock storage in `src/lib/documents/mock-storage.ts` + `PUT /api/documents/mock-upload` for dev/CI/Playwright without S3 credentials). Enforces `assertDocumentReadable`, `MAX_DOCUMENT_SIZE`, MIME allowlist, sanitized `Content-Disposition` (`inline` for safe PDF/image types, `attachment` for others), `Cache-Control: private, no-store, max-age=0`, `X-Content-Type-Options: nosniff`, and `DOCUMENT_DOWNLOAD` audit logging without recording `fileKey` or signed URLs. Wired into `/employees` and `/profile` with per-row `View` / `Download` actions. Verified with `npm run preflight` (80 unit files / 530 tests, 13 integration files / 82 tests), `npx prisma validate`, `npm run build`, and `45/45` Playwright E2E tests (`ENABLE_DEMO_MODULES=true`).
+9. **Super-Admin Announcement Edit & Archive (`feat/announcement-edit-archive`)**: Added `SUPER_ADMIN`-only announcement editing (`PATCH /api/announcements/[id]`) and archiving (`POST /api/announcements/[id]/archive`) with additive Prisma migration (`20261204133000_add_announcement_archive` adding `updatedAt`, `archivedAt`, `archivedById`, and `@@index([archivedAt, createdAt])`). Preserves archived records and writes `ANNOUNCEMENT_UPDATE` / `ANNOUNCEMENT_ARCHIVE` audit events inside `db.$transaction()`, hides archived announcements (`archivedAt: null`) from `GET /api/announcements`, `/announcements`, and `/dashboard` feeds, and renders labelled `Edit` / `Archive` dialogs in `src/app/(app)/announcements/row-actions.tsx` strictly for `SUPER_ADMIN`. Verified with `npm run preflight` (80 unit files / 530 tests, 14 integration files / 87 tests), `npx prisma validate`, `npm run build`, and `48/48` Playwright E2E tests (`ENABLE_DEMO_MODULES=true`).
 
 ## 6. Known open items, in priority order
 

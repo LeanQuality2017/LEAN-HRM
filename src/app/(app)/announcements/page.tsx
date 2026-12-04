@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { Card, CardContent } from '@/components/ui/card'
 import { NewAnnouncementButton } from './new-button'
+import { AnnouncementRowActions } from './row-actions'
 import { fmtDate } from '@/lib/constants'
 import { Megaphone } from 'lucide-react'
 
@@ -12,16 +13,23 @@ export default async function AnnouncementsPage() {
   if (!session?.user?.id) redirect('/login')
   const role = session.user.role
   const employeeId = session.user.employeeId
+  const isSuperAdmin = role === 'SUPER_ADMIN'
   const canPost = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'].includes(role)
 
-  const companyScope = role === 'SUPER_ADMIN'
+  const companyScope = isSuperAdmin
     ? null
     : employeeId
       ? (await db.employeeCompanyAssignment.findMany({ where: { employeeId }, select: { companyId: true } })).map((a) => a.companyId)
       : []
 
+  const scopeWhere = isSuperAdmin
+    ? {}
+    : companyScope
+      ? { OR: [{ companyId: null }, { companyId: { in: companyScope } }] }
+      : {}
+
   const announcements = await db.announcement.findMany({
-    where: role === 'SUPER_ADMIN' ? {} : companyScope ? { OR: [{ companyId: null }, { companyId: { in: companyScope } }] } : {},
+    where: { ...scopeWhere, archivedAt: null },
     orderBy: { createdAt: 'desc' }, take: 50,
     include: { company: { select: { code: true } }, createdBy: { select: { name: true } } },
   })
@@ -57,6 +65,17 @@ export default async function AnnouncementsPage() {
                   <span className="text-xs text-muted-foreground tabular-nums sm:ml-auto">{a.createdBy.name} · {fmtDate(a.createdAt)}</span>
                 </div>
                 <p className="text-sm mt-2 whitespace-pre-line text-foreground/90">{a.content}</p>
+                {isSuperAdmin && (
+                  <AnnouncementRowActions
+                    announcement={{
+                      id: a.id,
+                      title: a.title,
+                      content: a.content,
+                      companyId: a.companyId,
+                    }}
+                    companies={companies}
+                  />
+                )}
               </div>
             ))}
             {!announcements.length && (

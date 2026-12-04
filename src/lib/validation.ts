@@ -197,6 +197,8 @@ export const announcementCreateSchema = z.object({
 
 })
 
+export const announcementUpdateSchema = announcementCreateSchema
+
 
 
 // 2. Applications
