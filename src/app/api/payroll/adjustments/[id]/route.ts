@@ -1,5 +1,6 @@
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
+import { isPayrollEnabled } from '@/lib/feature-gates'
 import { ROLES, PAYROLL_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { serializeMoney } from '@/lib/payroll/money'
@@ -11,6 +12,9 @@ export async function DELETE(
 ) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const { id } = await params
     if (!id) throw new ApiError(400, 'id is required')
 

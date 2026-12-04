@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, assertCompanyInScope, getScopedCompanyIds } from '@/lib/api-auth'
+import { isPayrollEnabled } from '@/lib/feature-gates'
 import { ROLES, STAFF_ROLES } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
@@ -18,6 +19,9 @@ const exceptionResolveSchema = z.object({
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const { id } = await params
 
     const run = await db.payrollRun.findUnique({
@@ -40,6 +44,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
     const { id } = await params
 
     const run = await db.payrollRun.findUnique({

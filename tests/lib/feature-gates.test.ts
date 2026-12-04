@@ -48,23 +48,47 @@ describe('feature gates', () => {
       vi.stubEnv('NODE_ENV', 'test')
       delete process.env.ENABLE_DEMO_MODULES
       vi.stubEnv('ENABLE_INSTITUTE', 'true')
+      vi.stubEnv('ENABLE_PAYROLL', 'true')
       expect(isInstituteEnabled()).toBe(false)
+      expect(isPayrollEnabled()).toBe(false)
     })
   })
 
-  describe('payroll gating regression guard', () => {
-    it('isPayrollEnabled stays false in production with every flag present', () => {
+  describe('isPayrollEnabled in production', () => {
+    it('returns false when ENABLE_PAYROLL is absent', () => {
       vi.stubEnv('NODE_ENV', 'production')
-      vi.stubEnv('ENABLE_DEMO_MODULES', 'true')
-      vi.stubEnv('ENABLE_PAYROLL', 'true')
-      vi.stubEnv('ENABLE_INSTITUTE', 'true')
+      delete process.env.ENABLE_PAYROLL
       expect(isPayrollEnabled()).toBe(false)
     })
 
-    it('isDemoModulesEnabled stays false in production even with the demo flag', () => {
+    it('returns true only when ENABLE_PAYROLL is exactly "true"', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      vi.stubEnv('ENABLE_PAYROLL', 'true')
+      expect(isPayrollEnabled()).toBe(true)
+    })
+
+    it('returns false when ENABLE_PAYROLL is present but not "true"', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      for (const value of ['1', 'TRUE', 'yes', '']) {
+        vi.stubEnv('ENABLE_PAYROLL', value)
+        expect(isPayrollEnabled()).toBe(false)
+      }
+    })
+
+    it('does not open Payroll from the demo flag alone in production', () => {
       vi.stubEnv('NODE_ENV', 'production')
       vi.stubEnv('ENABLE_DEMO_MODULES', 'true')
+      delete process.env.ENABLE_PAYROLL
       expect(isDemoModulesEnabled()).toBe(false)
+      expect(isPayrollEnabled()).toBe(false)
+    })
+
+    it('does not enable Institute when ENABLE_PAYROLL is "true"', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      vi.stubEnv('ENABLE_PAYROLL', 'true')
+      delete process.env.ENABLE_INSTITUTE
+      expect(isPayrollEnabled()).toBe(true)
+      expect(isInstituteEnabled()).toBe(false)
     })
   })
 })

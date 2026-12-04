@@ -40,6 +40,10 @@ vi.mock('@/lib/db', () => ({
   db: mockDb,
 }))
 
+vi.mock('@/lib/feature-gates', () => ({
+  isPayrollEnabled: () => true,
+}))
+
 vi.mock('@/lib/api-auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api-auth')>()
   return {
