@@ -103,7 +103,7 @@ export default async function DashboardPage() {
   const [notifs, announcements] = await Promise.all([
     db.notification.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 10 }),
     db.announcement.findMany({
-      where: announcementWhere,
+      where: { ...announcementWhere, archivedAt: null },
       orderBy: { createdAt: 'desc' },
       take: 4,
       include: { company: { select: { code: true } } },
