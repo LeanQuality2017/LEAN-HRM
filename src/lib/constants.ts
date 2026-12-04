@@ -24,6 +24,20 @@ export const ATTENDANCE_STATUSES = ['PRESENT', 'LATE', 'HALF_DAY', 'ABSENT', 'LE
 export const ATTENDANCE_SOURCES = ['WEB', 'BIOMETRIC', 'MANUAL'] as const
 export const LEAVE_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'] as const
 export const PAYROLL_STATUSES = ['DRAFT', 'LOCKED', 'PROCESSED', 'PAID'] as const
+export const FULL_AND_FINAL_STATUSES = ['DRAFT', 'PREPARED', 'APPROVED', 'PAID'] as const
+export type FullAndFinalStatus = (typeof FULL_AND_FINAL_STATUSES)[number]
+export const FULL_AND_FINAL_LINE_TYPES = ['ADDITION', 'DEDUCTION'] as const
+export type FullAndFinalLineType = (typeof FULL_AND_FINAL_LINE_TYPES)[number]
+export const FULL_AND_FINAL_LINE_CATEGORIES = [
+  'LEAVE_ENCASHMENT',
+  'GRATUITY',
+  'BONUS',
+  'NOTICE_PERIOD_RECOVERY',
+  'ASSET_RECOVERY',
+  'LOAN_RECOVERY',
+  'OTHER',
+] as const
+export type FullAndFinalLineCategory = (typeof FULL_AND_FINAL_LINE_CATEGORIES)[number]
 export const REPORT_STATUSES = ['SUBMITTED', 'REVIEWED'] as const
 export const JOB_STATUSES = ['OPEN', 'ON_HOLD', 'CLOSED'] as const
 export const APP_STATUSES = ['NEW', 'SCREENING', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED'] as const
@@ -41,6 +55,10 @@ export const FEE_REASON_MIN = 10
 // Minimum length for a free-text reason on a payroll revert. Enforced in the
 // revert dialog, the revert API schema, and covered by tests/lib/payroll/reason-min.test.ts.
 export const PAYROLL_REASON_MIN = 5
+
+// Minimum length for full & final settlement reasons (manual line items and
+// exit-month payroll overlap reviews). Amounts require a human explanation.
+export const FULL_AND_FINAL_REASON_MIN = 10
 
 export const FEE_KIND = {
   PAYMENT: 'PAYMENT',
@@ -79,6 +97,18 @@ export const PAYROLL_STATUS = {
   LOCKED: 'LOCKED',
   PROCESSED: 'PROCESSED',
   PAID: 'PAID',
+} as const
+
+export const FULL_AND_FINAL_STATUS = {
+  DRAFT: 'DRAFT',
+  PREPARED: 'PREPARED',
+  APPROVED: 'APPROVED',
+  PAID: 'PAID',
+} as const
+
+export const FULL_AND_FINAL_LINE_TYPE = {
+  ADDITION: 'ADDITION',
+  DEDUCTION: 'DEDUCTION',
 } as const
 
 export const REPORT_STATUS = {
@@ -165,6 +195,16 @@ export const AUDIT_ACTIONS = {
   REGULARISATION_REJECT: 'REGULARISATION_REJECT',
   ANNOUNCEMENT_UPDATE: 'ANNOUNCEMENT_UPDATE',
   ANNOUNCEMENT_ARCHIVE: 'ANNOUNCEMENT_ARCHIVE',
+  FULL_AND_FINAL_CASE_CREATE: 'FULL_AND_FINAL_CASE_CREATE',
+  FULL_AND_FINAL_EXIT_DATE_RECORDED: 'FULL_AND_FINAL_EXIT_DATE_RECORDED',
+  FULL_AND_FINAL_SALARY_COMPUTE: 'FULL_AND_FINAL_SALARY_COMPUTE',
+  FULL_AND_FINAL_LINE_CREATE: 'FULL_AND_FINAL_LINE_CREATE',
+  FULL_AND_FINAL_LINE_UPDATE: 'FULL_AND_FINAL_LINE_UPDATE',
+  FULL_AND_FINAL_LINE_DELETE: 'FULL_AND_FINAL_LINE_DELETE',
+  FULL_AND_FINAL_OVERLAP_REVIEW: 'FULL_AND_FINAL_OVERLAP_REVIEW',
+  FULL_AND_FINAL_PREPARE: 'FULL_AND_FINAL_PREPARE',
+  FULL_AND_FINAL_APPROVE: 'FULL_AND_FINAL_APPROVE',
+  FULL_AND_FINAL_PAY: 'FULL_AND_FINAL_PAY',
 } as const
 
 // Weekday names indexed by JS getUTCDay()/getDay() convention (0 = Sunday)

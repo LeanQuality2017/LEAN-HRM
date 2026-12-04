@@ -20,6 +20,7 @@ export const NAV_ITEMS: NavItemDef[] = [
   { href: '/leaves', label: 'Leaves', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/work-reports', label: 'Work Reports', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/payroll', label: 'Payroll', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
+  { href: '/payroll/settlement', label: 'Full & Final', roles: ['SUPER_ADMIN', 'HR'] },
   { href: '/recruitment', label: 'Recruitment', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/performance', label: 'Performance', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { label: 'Institute', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
@@ -49,6 +50,7 @@ export function getVisibleNavItems(role: string, enabledModules?: EnabledModules
   return NAV_ITEMS.filter((n) => {
     if (!n.roles.includes(role)) return false
     if (n.href === '/payroll' && !isPayrollActive) return false
+    if (n.href?.startsWith('/payroll/') && !isPayrollActive) return false
     if (n.href?.startsWith('/institute') && !isInstituteActive) return false
     if (!n.href && n.label === 'Institute' && !isInstituteActive) return false
     return true

@@ -9,7 +9,7 @@ import { ROLE_LABELS } from '@/lib/constants'
 import {
   LayoutDashboard, Building2, Users, CalendarCheck, CalendarX, FileText, Wallet,
   Briefcase, Target, GraduationCap, BookOpen, ReceiptIndianRupee, ClipboardCheck,
-  Handshake, Megaphone, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, type LucideIcon,
+  Handshake, Megaphone, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, type LucideIcon,
 } from 'lucide-react'
 import { getVisibleNavItems } from '@/lib/nav'
 import { Button } from '@/components/ui/button'
@@ -36,6 +36,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/leaves': CalendarX,
   '/work-reports': FileText,
   '/payroll': Wallet,
+  '/payroll/settlement': FileCheck2,
   '/recruitment': Briefcase,
   '/performance': Target,
   '/institute/students': GraduationCap,
@@ -91,6 +92,17 @@ export function AppShell({
 
   const items = getVisibleNavItems(user.role, enabledModules)
 
+  // Highlight the deepest matching route so /payroll does not stay active while
+  // the viewer is inside /payroll/settlement.
+  const activeHref = items.reduce<string | null>((best, candidate) => {
+    if (!candidate.href) return best
+    const matches =
+      pathname === candidate.href || Boolean(pathname?.startsWith(candidate.href + '/'))
+    if (!matches) return best
+    if (!best || candidate.href.length > best.length) return candidate.href
+    return best
+  }, null)
+
   const nav = (
     <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
       {items.map((item, i) => {
@@ -102,7 +114,7 @@ export function AppShell({
           )
         }
         const Icon = NAV_ICONS[item.href]
-        const isActive = pathname === item.href || pathname?.startsWith(item.href + '/')
+        const isActive = item.href === activeHref
         return (
           <Link
             key={item.href}

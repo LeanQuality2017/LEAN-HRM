@@ -1,0 +1,153 @@
+import { db } from '@/lib/db'
+import {
+  requireAuth,
+  handle,
+  ApiError,
+  verifySuperadminStepUp,
+} from '@/lib/api-auth'
+import { AUDIT_ACTIONS, FULL_AND_FINAL_STATUS, ROLES } from '@/lib/constants'
+import { isPayrollEnabled } from '@/lib/feature-gates'
+import { logAudit } from '@/lib/audit'
+import { validateBody, fullAndFinalStatusUpdateSchema } from '@/lib/validation'
+import { loadFullAndFinalCaseForAuth, fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
+import { recalculateCaseTotals } from '@/lib/settlement/case-service'
+import { assertFullAndFinalTransition } from '@/lib/settlement/state'
+import { serializeFullAndFinalCase } from '@/lib/settlement/view'
+
+const TRANSITION_AUDIT: Record<string, string> = {
+  [FULL_AND_FINAL_STATUS.PREPARED]: AUDIT_ACTIONS.FULL_AND_FINAL_PREPARE,
+  [FULL_AND_FINAL_STATUS.APPROVED]: AUDIT_ACTIONS.FULL_AND_FINAL_APPROVE,
+  [FULL_AND_FINAL_STATUS.PAID]: AUDIT_ACTIONS.FULL_AND_FINAL_PAY,
+}
+
+// PATCH /api/payroll/settlement/[id]/status - HR may PREPARE; SUPER_ADMIN approves and pays
+export async function PATCH(req: Request, props: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.HR])
+    if (!isPayrollEnabled()) {
+      throw new ApiError(403, 'Payroll module is not enabled in this environment')
+    }
+    const { id } = await props.params
+    const body = validateBody(fullAndFinalStatusUpdateSchema, await req.json())
+
+    if (auth.role === ROLES.HR && body.status !== FULL_AND_FINAL_STATUS.PREPARED) {
+      throw new ApiError(403, 'HR can only mark a settlement case as PREPARED')
+    }
+
+    // Marking PAID certifies an externally completed payment; require the same
+    // step-up credential proof used for payroll payment.
+    if (body.status === FULL_AND_FINAL_STATUS.PAID) {
+      if (auth.role !== ROLES.SUPER_ADMIN) {
+        throw new ApiError(403, 'Forbidden: only Super Admin can mark a settlement as PAID')
+      }
+      if (!body.email || !body.password) {
+        await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'FullAndFinalCase', id, {
+          reason: 'Missing step-up credentials in request body',
+        }).catch(() => {})
+        throw new ApiError(
+          403,
+          'Forbidden: step-up authentication required (email and password must be provided in request body)'
+        )
+      }
+      try {
+        await verifySuperadminStepUp(auth, body.email, body.password, req)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          throw new ApiError(403, err.message)
+        }
+        throw err
+      }
+    }
+
+    const scoped = await loadFullAndFinalCaseForAuth(auth, id)
+
+    const updated = await db.$transaction(async (tx) => {
+      const row = await tx.fullAndFinalCase.findUniqueOrThrow({
+        where: { id: scoped.id },
+        include: { company: { select: { timezone: true } } },
+      })
+
+      const totals = await recalculateCaseTotals(tx, {
+        id: row.id,
+        companyId: row.companyId,
+        exitDate: row.exitDate,
+        overlapPayrollRunId: row.overlapPayrollRunId,
+        overlapReviewNote: row.overlapReviewNote,
+        overlapReviewedAt: row.overlapReviewedAt,
+        overlapReviewedById: row.overlapReviewedById,
+        company: row.company,
+        finalNet: row.finalNet,
+        salaryComputedAt: row.salaryComputedAt,
+        status: row.status,
+        finalSalaryIncluded: row.finalSalaryIncluded,
+      })
+
+      assertFullAndFinalTransition(row.status, body.status, {
+        salaryComputed: row.salaryComputedAt !== null,
+        overlapReviewRequired: totals.overlapReviewRequired,
+        overlapReviewedAt: totals.overlapReviewedAt,
+        blockReason: row.blockReason,
+      })
+
+      if (row.status === body.status) {
+        return tx.fullAndFinalCase.findUniqueOrThrow({
+          where: { id: row.id },
+          include: fullAndFinalCaseViewInclude,
+        })
+      }
+
+      const now = new Date()
+      let data: {
+        status: string
+        preparedAt?: Date
+        preparedById?: string
+        approvedAt?: Date
+        approvedById?: string
+        paidAt?: Date
+        paidById?: string
+        paymentNote?: string | null
+      }
+      if (body.status === FULL_AND_FINAL_STATUS.PREPARED) {
+        data = { status: body.status, preparedAt: now, preparedById: auth.userId }
+      } else if (body.status === FULL_AND_FINAL_STATUS.APPROVED) {
+        data = { status: body.status, approvedAt: now, approvedById: auth.userId }
+      } else {
+        data = {
+          status: body.status,
+          paidAt: now,
+          paidById: auth.userId,
+          paymentNote: body.paymentNote ? body.paymentNote : null,
+        }
+      }
+
+      await tx.fullAndFinalCase.update({ where: { id: row.id }, data })
+
+      await logAudit(
+        tx,
+        auth.userId,
+        TRANSITION_AUDIT[body.status] ?? AUDIT_ACTIONS.FULL_AND_FINAL_PREPARE,
+        'FullAndFinalCase',
+        row.id,
+        {
+          companyId: row.companyId,
+          employeeId: row.employeeId,
+          from: row.status,
+          to: body.status,
+          totalAdditions: totals.totalAdditions.toString(),
+          totalDeductions: totals.totalDeductions.toString(),
+          netPayable: totals.netPayable.toString(),
+          recoverableBalance: totals.recoverableBalance.toString(),
+          overlapReviewRequired: totals.overlapReviewRequired,
+          ...(body.status === FULL_AND_FINAL_STATUS.PAID ? { paymentNote: body.paymentNote ?? null } : {}),
+        }
+      )
+
+      return tx.fullAndFinalCase.findUniqueOrThrow({
+        where: { id: row.id },
+        include: fullAndFinalCaseViewInclude,
+      })
+    })
+
+    return Response.json({ ok: true, data: serializeFullAndFinalCase(updated, auth.role) })
+  })
+}

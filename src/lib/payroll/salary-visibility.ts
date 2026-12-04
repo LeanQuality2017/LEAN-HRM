@@ -39,6 +39,8 @@ export const HIDDEN_SALARY_AUDIT_ENTITIES = [
   'PayrollAdjustment',
   'SalaryStructure',
   'SalaryRevision',
+  'FullAndFinalCase',
+  'FullAndFinalLineItem',
 ] as const
 
 export function isSalarySensitiveAuditKey(key: string): boolean {
@@ -51,7 +53,8 @@ export function isHiddenSalaryAuditAction(action: string): boolean {
   return (
     action.startsWith('PAYROLL_') ||
     action.startsWith('SALARY_') ||
-    action.startsWith('EMPLOYEE_SALARY_')
+    action.startsWith('EMPLOYEE_SALARY_') ||
+    action.startsWith('FULL_AND_FINAL_')
   )
 }
 

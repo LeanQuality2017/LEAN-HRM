@@ -18,6 +18,11 @@ import {
 
   PAYROLL_STATUSES,
 
+  FULL_AND_FINAL_STATUSES,
+  FULL_AND_FINAL_LINE_TYPES,
+  FULL_AND_FINAL_LINE_CATEGORIES,
+  FULL_AND_FINAL_REASON_MIN,
+
   REPORT_STATUSES,
 
   JOB_STATUSES,
@@ -697,7 +702,101 @@ export const payrollUpdateSchema = z.object({
   email: emailSchema.optional(),
 })
 
+// Full & final settlement (manual components are SUPER_ADMIN-only and always
+// carry an explicit direction plus a mandatory reason).
+const fullAndFinalMoneyInput = z
+  .union([z.string(), z.number()])
+  .transform((v) => String(v).trim())
+  .refine(
+    (v) => /^\d+(\.\d{1,2})?$/.test(v),
+    'Amount must be a positive number with up to 2 decimal places'
+  )
+  .refine((v) => {
+    try {
+      return new Prisma.Decimal(v).gt(0)
+    } catch {
+      return false
+    }
+  }, 'Amount must be greater than 0')
+  .refine((v) => {
+    try {
+      return new Prisma.Decimal(v).lte(new Prisma.Decimal('999999999999.99'))
+    } catch {
+      return false
+    }
+  }, 'Amount cannot exceed 999,999,999,999.99')
+  .transform((v) => new Prisma.Decimal(v))
 
+const fullAndFinalExitDate = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'exitDate must be in YYYY-MM-DD format')
+  .refine((v) => {
+    const [year, month, day] = v.split('-').map(Number)
+    const parsed = new Date(Date.UTC(year, month - 1, day))
+    return (
+      parsed.getUTCFullYear() === year &&
+      parsed.getUTCMonth() === month - 1 &&
+      parsed.getUTCDate() === day
+    )
+  }, 'exitDate is not a valid calendar date')
+
+export const fullAndFinalCaseCreateSchema = z
+  .object({
+    employeeId: z.string().trim().min(1, 'employeeId is required'),
+    companyId: z.string().trim().min(1).optional(),
+    exitDate: fullAndFinalExitDate,
+  })
+  .strict()
+
+export const fullAndFinalLineItemCreateSchema = z
+  .object({
+    type: z.enum([...FULL_AND_FINAL_LINE_TYPES], {
+      message: 'type must be ADDITION or DEDUCTION',
+    }),
+    category: z.enum([...FULL_AND_FINAL_LINE_CATEGORIES], {
+      message: 'category is not a valid settlement component',
+    }),
+    label: z
+      .string()
+      .trim()
+      .min(3, 'label must be at least 3 characters')
+      .max(120, 'label cannot exceed 120 characters'),
+    amount: fullAndFinalMoneyInput,
+    reason: z
+      .string()
+      .trim()
+      .min(
+        FULL_AND_FINAL_REASON_MIN,
+        `Reason must be at least ${FULL_AND_FINAL_REASON_MIN} characters`
+      )
+      .max(1000, 'Reason cannot exceed 1000 characters'),
+  })
+  .strict()
+
+export const fullAndFinalOverlapReviewSchema = z
+  .object({
+    note: z
+      .string()
+      .trim()
+      .min(
+        FULL_AND_FINAL_REASON_MIN,
+        `Review note must be at least ${FULL_AND_FINAL_REASON_MIN} characters`
+      )
+      .max(1000, 'Review note cannot exceed 1000 characters'),
+  })
+  .strict()
+
+export const fullAndFinalStatusUpdateSchema = z
+  .object({
+    status: z.enum([...FULL_AND_FINAL_STATUSES], {
+      message: 'status is not a valid settlement status',
+    }),
+    email: z.string().trim().optional(),
+    password: z.string().optional(),
+    paymentNote: z.string().trim().max(1000, 'Payment note cannot exceed 1000 characters').optional(),
+  })
+  .strict()
 
 // 18. Placements
 
