@@ -24,3 +24,7 @@ export function isInstituteEnabled(): boolean {
   }
   return isDemoModulesEnabled()
 }
+
+export function isCompanyMailEnabled(): boolean {
+  return process.env.ENABLE_COMPANY_MAIL === 'true'
+}

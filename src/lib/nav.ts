@@ -7,12 +7,15 @@ export interface NavItemDef {
 export interface EnabledModules {
   payroll?: boolean
   institute?: boolean
+  companyMail?: boolean
 }
 
 export const NAV_ITEMS: NavItemDef[] = [
   { href: '/dashboard', label: 'Dashboard', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/companies', label: 'Companies', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/employees', label: 'Employees', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
+  { href: '/assets', label: 'Assets', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
+  { href: '/training', label: 'Training', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/accounts', label: 'Accounts', roles: ['SUPER_ADMIN'] },
   { href: '/settings/shifts', label: 'Shifts & Holidays', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/settings/week-off', label: 'Week-Off Policy', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
@@ -31,6 +34,7 @@ export const NAV_ITEMS: NavItemDef[] = [
   { href: '/institute/placements', label: 'Placements', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { label: 'General', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/announcements', label: 'Announcements', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
+  { href: '/company-mail', label: 'Company Mail', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
   { href: '/audit', label: 'Audit Log', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'] },
   { href: '/profile', label: 'My Profile', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] },
 ]
@@ -46,6 +50,7 @@ export function isInstituteModuleVisible(
 export function getVisibleNavItems(role: string, enabledModules?: EnabledModules): NavItemDef[] {
   const isPayrollActive = enabledModules?.payroll ?? false
   const isInstituteActive = enabledModules?.institute ?? false
+  const isCompanyMailActive = enabledModules?.companyMail ?? false
 
   return NAV_ITEMS.filter((n) => {
     if (!n.roles.includes(role)) return false
@@ -53,6 +58,7 @@ export function getVisibleNavItems(role: string, enabledModules?: EnabledModules
     if (n.href?.startsWith('/payroll/') && !isPayrollActive) return false
     if (n.href?.startsWith('/institute') && !isInstituteActive) return false
     if (!n.href && n.label === 'Institute' && !isInstituteActive) return false
+    if (n.href === '/company-mail' && !isCompanyMailActive) return false
     return true
   })
 }

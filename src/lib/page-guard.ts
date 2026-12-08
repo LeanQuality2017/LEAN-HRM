@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
+import { isPayrollEnabled, isInstituteEnabled, isCompanyMailEnabled } from '@/lib/feature-gates'
 
 // Shared page access check returning redirect target or null if permitted
 export function checkPageAccess(role: string, pathname: string): string | null {
@@ -33,6 +33,22 @@ export function checkPageAccess(role: string, pathname: string): string | null {
 
   // /audit -> SUPER_ADMIN + COMPANY_ADMIN + HR
   if (path === '/audit' || path.startsWith('/audit/')) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) {
+      return '/dashboard'
+    }
+    return null
+  }
+
+  // /assets -> SUPER_ADMIN + COMPANY_ADMIN + HR
+  if (path === '/assets' || path.startsWith('/assets/')) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) {
+      return '/dashboard'
+    }
+    return null
+  }
+
+  // /training -> SUPER_ADMIN + COMPANY_ADMIN + HR (independent of Institute/Payroll gates)
+  if (path === '/training' || path.startsWith('/training/')) {
     if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) {
       return '/dashboard'
     }
@@ -75,6 +91,17 @@ export function checkPageAccess(role: string, pathname: string): string | null {
       return '/dashboard'
     }
     if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) {
+      return '/dashboard'
+    }
+    return null
+  }
+
+  // /company-mail -> gated unless enabled; staff roles only (never STUDENT)
+  if (path === '/company-mail' || path.startsWith('/company-mail/')) {
+    if (!isCompanyMailEnabled()) {
+      return '/dashboard'
+    }
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'].includes(role)) {
       return '/dashboard'
     }
     return null

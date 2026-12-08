@@ -5,6 +5,7 @@ import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent } from '@/components/ui/card'
 import { AddEmployeeButton, EditEmployeeButton, EmployeeDocumentsButton } from './actions'
+import { EmployeeQuickProfileButton } from '@/components/employee-quick-profile-dialog'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
 import { canReadEmployeeSalary } from '@/lib/payroll/salary-visibility'
 import { serializeMoney } from '@/lib/payroll/money'
@@ -180,6 +181,13 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
                       </td>
                       <td className="p-3">
                         <div className="flex items-center justify-end gap-1">
+                          <EmployeeQuickProfileButton
+                            employee={{
+                              id: e.id,
+                              name: e.user.name,
+                              employeeCode: e.employeeCode,
+                            }}
+                          />
                           <EmployeeDocumentsButton
                             employee={{
                               id: e.id,
