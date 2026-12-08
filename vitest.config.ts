@@ -7,6 +7,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./tests/vitest.setup.ts'],
     testTimeout: 15000,
+    maxWorkers: 2,
     include: ['tests/**/*.{test,spec}.ts'],
   },
   resolve: {
