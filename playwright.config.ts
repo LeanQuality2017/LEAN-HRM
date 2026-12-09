@@ -18,17 +18,18 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'warmup',
-      testMatch: /warmup\.setup\.ts/,
-    },
-    {
       name: 'setup',
       testMatch: /auth\.setup\.ts/,
     },
     {
+      name: 'warmup',
+      testMatch: /warmup\.setup\.ts/,
+      dependencies: ['setup'],
+    },
+    {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['warmup', 'setup'],
+      dependencies: ['setup', 'warmup'],
     },
   ],
   webServer: {
