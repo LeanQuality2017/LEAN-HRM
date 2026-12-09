@@ -27,7 +27,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: '.nvmrc'
           cache: 'npm'
 
       - name: Install dependencies
@@ -51,4 +51,40 @@ jobs:
 
       - name: Build Next.js
         run: npx next build
+
+  node-26-compat:
+    name: Node 26 forward-compat (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    env:
+      # No database is provisioned here; DB-backed suites live in playwright.yml.
+      # The schema still requires the env var for `prisma validate` and client init.
+      DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:5432/ci?schema=public'
+      NEXTAUTH_SECRET: ci-only-nextauth-secret-64-chars-minimum-0123456789abcdef01234567
+      NEXTAUTH_URL: http://localhost:3001
+      BIOMETRIC_API_KEY: ci-only-biometric-api-key-48-chars-0123456789abcdef
+      EMAIL_ENABLED: 'false'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prisma Generate
+        run: npx prisma generate
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Run Unit Tests
+        run: npx vitest run --exclude 'tests/integration/**'
 
