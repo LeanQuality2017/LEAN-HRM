@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   validateDocumentUpload,
   generateDocumentFileKey,
   generatePresignedPutUrl,
+  fetchS3Object,
   MAX_DOCUMENT_SIZE,
   ALLOWED_MIME_TYPES,
   DOCUMENT_OWNER_TYPES,
@@ -201,6 +202,8 @@ describe('S3 Key and Presigned URL Generation', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
     process.env = originalEnv
   })
 
@@ -244,5 +247,112 @@ describe('S3 Key and Presigned URL Generation', () => {
     expect(result.uploadUrl).toContain('X-Amz-Credential=TEST_AWS_KEY%2F')
     expect(result.uploadUrl).toContain('X-Amz-Signature=')
     expect(result.headers['Content-Type']).toBe('application/pdf')
+  })
+
+  it('uses path-style addressing by default when S3_ENDPOINT is set', () => {
+    vi.stubEnv('S3_ACCESS_KEY_ID', 'TEST_R2_KEY')
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', 'TEST_R2_SECRET')
+    vi.stubEnv('S3_BUCKET', 'unihr-vault')
+    vi.stubEnv('S3_REGION', 'auto')
+    vi.stubEnv('S3_ENDPOINT', 'https://acct.r2.cloudflarestorage.com')
+
+    const fileKey = 'companies/comp_1/contract/agreement.pdf'
+    const result = generatePresignedPutUrl(fileKey, 'application/pdf', 900)
+    const parsed = new URL(result.uploadUrl)
+
+    expect(result.isSimulated).toBe(false)
+    expect(parsed.host).toBe('acct.r2.cloudflarestorage.com')
+    expect(parsed.pathname).toBe(`/unihr-vault/${fileKey}`)
+  })
+
+  it('supports bucket-bound custom domain when S3_FORCE_PATH_STYLE is false', () => {
+    vi.stubEnv('S3_ACCESS_KEY_ID', 'TEST_R2_KEY')
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', 'TEST_R2_SECRET')
+    vi.stubEnv('S3_BUCKET', 'unihr-vault')
+    vi.stubEnv('S3_REGION', 'auto')
+    vi.stubEnv('S3_ENDPOINT', 'https://acct.r2.cloudflarestorage.com')
+    vi.stubEnv('S3_FORCE_PATH_STYLE', 'false')
+
+    const fileKey = 'companies/comp_1/contract/agreement.pdf'
+    const result = generatePresignedPutUrl(fileKey, 'application/pdf', 900)
+    const parsed = new URL(result.uploadUrl)
+
+    expect(result.isSimulated).toBe(false)
+    expect(parsed.host).toBe('acct.r2.cloudflarestorage.com')
+    expect(parsed.pathname).toBe(`/${fileKey}`)
+    expect(result.uploadUrl).not.toContain('/unihr-vault/')
+  })
+
+  it('keeps AWS virtual-hosted style when S3_ENDPOINT is unset', () => {
+    vi.stubEnv('S3_ACCESS_KEY_ID', 'TEST_AWS_KEY')
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', 'TEST_AWS_SECRET')
+    vi.stubEnv('S3_BUCKET', 'unihr-vault')
+    vi.stubEnv('S3_REGION', 'ap-south-1')
+    delete process.env.S3_ENDPOINT
+
+    const fileKey = 'companies/comp_1/contract/agreement.pdf'
+    const result = generatePresignedPutUrl(fileKey, 'application/pdf', 900)
+    const parsed = new URL(result.uploadUrl)
+
+    expect(parsed.host).toBe('unihr-vault.s3.ap-south-1.amazonaws.com')
+    expect(parsed.pathname).toBe(`/${fileKey}`)
+  })
+
+  it('encodes special characters identically in PUT and GET request URLs', async () => {
+    vi.stubEnv('S3_ACCESS_KEY_ID', 'TEST_R2_KEY')
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', 'TEST_R2_SECRET')
+    vi.stubEnv('S3_BUCKET', 'unihr-vault')
+    vi.stubEnv('S3_REGION', 'auto')
+    vi.stubEnv('S3_ENDPOINT', 'https://acct.r2.cloudflarestorage.com')
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { status: 200 }))
+
+    const fileKey = 'employees/emp_1/resume/résumé final.pdf'
+    const putResult = generatePresignedPutUrl(fileKey, 'application/pdf', 900)
+    await fetchS3Object(fileKey)
+
+    const putPath = new URL(putResult.uploadUrl).pathname
+    const getUrl = String(fetchSpy.mock.calls[0]?.[0])
+    const getPath = new URL(getUrl).pathname
+
+    expect(putPath).toBe('/unihr-vault/employees/emp_1/resume/r%C3%A9sum%C3%A9%20final.pdf')
+    expect(getPath).toBe(putPath)
+  })
+
+  it('fails closed in production when credentials are missing and mock storage is disabled', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('DISABLE_MOCK_STORAGE', 'true')
+    vi.stubEnv('S3_ACCESS_KEY_ID', '')
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', '')
+
+    expect(() =>
+      generatePresignedPutUrl('employees/emp_1/resume/test.pdf', 'application/pdf')
+    ).toThrow(/Object storage is not configured/)
+
+    await expect(
+      fetchS3Object('employees/emp_1/resume/test.pdf')
+    ).rejects.toThrow(/Object storage is not configured/)
+  })
+
+  it('allows signing in production when mock is disabled and credentials are present', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('DISABLE_MOCK_STORAGE', 'true')
+    vi.stubEnv('S3_ACCESS_KEY_ID', 'TEST_PROD_KEY')
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', 'TEST_PROD_SECRET')
+    vi.stubEnv('S3_BUCKET', 'unihr-vault')
+    vi.stubEnv('S3_REGION', 'ap-south-1')
+    delete process.env.S3_ENDPOINT
+
+    const result = generatePresignedPutUrl(
+      'companies/comp_1/contract/agreement.pdf',
+      'application/pdf',
+      900
+    )
+
+    expect(result.isSimulated).toBe(false)
+    expect(result.uploadUrl).toContain('https://unihr-vault.s3.ap-south-1.amazonaws.com/')
+    expect(result.uploadUrl).toContain('X-Amz-Signature=')
   })
 })
