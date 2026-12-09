@@ -88,3 +88,25 @@ jobs:
       - name: Run Unit Tests
         run: npx vitest run --exclude 'tests/integration/**'
 
+  docker-image:
+    name: Docker image builds (Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Proves the production image still builds and runs on Node 24.
+    # Runs on PRs and on main pushes only, to avoid burning minutes on every branch push.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build production image
+        run: docker build -t unihr:ci .
+
+      - name: Assert Node major version is 24
+        run: |
+          docker run --rm unihr:ci node -e "const v=process.versions.node.split('.')[0]; if(v!=='24'){console.error('Node major '+v+' is not 24');process.exit(1)}; console.log('node v'+process.versions.node)"
+
+      - name: Assert the image runs as non-root
+        run: |
+          docker run --rm unihr:ci node -e "if(process.getuid&&process.getuid()===0){console.error('image runs as root');process.exit(1)}; console.log('non-root uid '+process.getuid())"
+
