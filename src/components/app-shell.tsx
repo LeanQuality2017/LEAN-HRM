@@ -9,9 +9,9 @@ import { ROLE_LABELS } from '@/lib/constants'
 import {
   LayoutDashboard, Building2, Users, CalendarCheck, CalendarX, FileText, Wallet,
   Briefcase, Target, GraduationCap, BookOpen, ReceiptIndianRupee, ClipboardCheck,
-  Handshake, Megaphone, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, type LucideIcon,
+  Handshake, Megaphone, Mail, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, type LucideIcon,
 } from 'lucide-react'
-import { getVisibleNavItems } from '@/lib/nav'
+import { getVisibleNavItems, type EnabledModules } from '@/lib/nav'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { PwaRegister } from '@/components/pwa-register'
@@ -45,6 +45,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/institute/assessments': ClipboardCheck,
   '/institute/placements': Handshake,
   '/announcements': Megaphone,
+  '/company-mail': Mail,
   '/audit': ShieldCheck,
   '/profile': UserCircle,
 }
@@ -55,7 +56,7 @@ export function AppShell({
   user: ShellUser
   companies: ShellCompany[]
   unreadCount: number
-  enabledModules?: { payroll?: boolean; institute?: boolean }
+  enabledModules?: EnabledModules
   children: React.ReactNode
 }) {
   const pathname = usePathname()

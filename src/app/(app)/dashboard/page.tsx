@@ -5,7 +5,7 @@ import { getAuth, getAdministeredCompanyIds, getEmployedCompanyIds } from '@/lib
 import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
 import { AttendanceWidget } from '@/components/attendance-widget'
 import { NotificationsCard } from '@/components/notifications-card'
-import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
+import { fmtDate, fmtMoney, FULL_AND_FINAL_STATUS, ROLE_LABELS, ROLES } from '@/lib/constants'
 import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips'
 
@@ -117,6 +117,7 @@ export default async function DashboardPage() {
   const isManager = role === 'MANAGER'
   const payrollAllowed = isPayrollEnabled()
   const instituteAllowed = isInstituteEnabled()
+  const canViewSettlement = payrollAllowed && (isSuperAdmin || role === ROLES.HR)
 
   if (isSuperAdmin || isCompanyAdminOrHr || isManager) {
     let empCount = 0
@@ -125,6 +126,7 @@ export default async function DashboardPage() {
     let reportsToReview = 0
     let openJobs = 0
     let pendingApps = 0
+    let openExitCases = 0
     let students = 0
     let placed = 0
     let hasInstituteScope = false
@@ -132,13 +134,14 @@ export default async function DashboardPage() {
     if (isSuperAdmin) {
       // Group access across all companies
       hasInstituteScope = instituteAllowed
-      const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, sCount, plCount] = await Promise.all([
+      const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, oExit, sCount, plCount] = await Promise.all([
         db.employee.count({ where: { status: 'ACTIVE' } }),
         db.attendance.count({ where: { date: today, checkIn: { not: null } } }),
         db.leaveRequest.count({ where: { status: 'PENDING', employee: { user: { role: { in: ['HR', 'COMPANY_ADMIN'] } } } } }),
         db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today } } }),
         db.jobOpening.count({ where: { status: 'OPEN' } }),
         db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] } } }),
+        canViewSettlement ? db.fullAndFinalCase.count({ where: { status: { not: FULL_AND_FINAL_STATUS.PAID } } }) : 0,
         instituteAllowed ? db.student.count() : 0,
         instituteAllowed ? db.student.count({ where: { status: 'PLACED' } }) : 0,
       ])
@@ -148,6 +151,7 @@ export default async function DashboardPage() {
       reportsToReview = rReview
       openJobs = oJobs
       pendingApps = pApps
+      openExitCases = oExit
       students = sCount
       placed = plCount
     } else if (isCompanyAdminOrHr) {
@@ -157,13 +161,16 @@ export default async function DashboardPage() {
         const instCount = await db.company.count({ where: { id: { in: administeredCids }, type: 'INSTITUTE' } })
         hasInstituteScope = instituteAllowed && instCount > 0
 
-        const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, sCount, plCount] = await Promise.all([
+        const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, oExit, sCount, plCount] = await Promise.all([
           db.employee.count({ where: { status: 'ACTIVE', assignments: { some: { companyId: { in: administeredCids } } } } }),
           db.attendance.count({ where: { date: today, checkIn: { not: null }, companyId: { in: administeredCids } } }),
           db.leaveRequest.count({ where: { status: 'PENDING', employee: { user: { role: { in: ['EMPLOYEE', 'MANAGER'] } }, assignments: { some: { companyId: { in: administeredCids } } } } } }),
           db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, companyId: { in: administeredCids } } }),
           db.jobOpening.count({ where: { status: 'OPEN', companyId: { in: administeredCids } } }),
           db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] }, jobOpening: { companyId: { in: administeredCids } } } }),
+          canViewSettlement
+            ? db.fullAndFinalCase.count({ where: { status: { not: FULL_AND_FINAL_STATUS.PAID }, companyId: { in: administeredCids } } })
+            : 0,
           hasInstituteScope ? db.student.count({ where: { companyId: { in: administeredCids } } }) : 0,
           hasInstituteScope ? db.student.count({ where: { companyId: { in: administeredCids }, status: 'PLACED' } }) : 0,
         ])
@@ -173,6 +180,7 @@ export default async function DashboardPage() {
         reportsToReview = rReview
         openJobs = oJobs
         pendingApps = pApps
+        openExitCases = oExit
         students = sCount
         placed = plCount
       }
@@ -203,6 +211,7 @@ export default async function DashboardPage() {
       ...(!isManager ? [{ label: 'Leave approvals', count: pendingLeaves, href: '/leaves/approvals' }] : []),
       { label: 'Work reports to review', count: reportsToReview, href: '/work-reports' },
       ...(!isManager ? [{ label: 'Candidates to screen', count: pendingApps, href: '/recruitment' }] : []),
+      ...(canViewSettlement ? [{ label: 'Open exit / F&F cases', count: openExitCases, href: '/payroll/settlement' }] : []),
     ].sort((a, b) => b.count - a.count)
 
     return (

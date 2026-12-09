@@ -55,6 +55,11 @@ model Company {
   assessmentResults AssessmentResult[]
   placements        Placement[]
   fullAndFinalCases FullAndFinalCase[]
+  companyMailAccounts    CompanyMailAccount[]
+  companyMailMessages    CompanyMailMessage[]
+  companyMailOAuthStates CompanyMailOAuthState[]
+  assets                 Asset[]
+  employeeTrainings      EmployeeTraining[]
 }
 
 model Department {
@@ -108,6 +113,12 @@ model User {
   fullAndFinalCasesPaid     FullAndFinalCase[] @relation("FullAndFinalPayer")
   fullAndFinalOverlapReviews FullAndFinalCase[] @relation("FullAndFinalOverlapReviewer")
   fullAndFinalLinesCreated  FullAndFinalLineItem[] @relation("FullAndFinalLineCreator")
+  companyMailAccounts       CompanyMailAccount[]
+  companyMailOAuthStates    CompanyMailOAuthState[]
+  assetsIssued              AssetAssignment[] @relation("AssetIssuer")
+  assetsClosed              AssetAssignment[] @relation("AssetCloser")
+  trainingsCreated          EmployeeTraining[] @relation("TrainingCreator")
+  trainingsUpdated          EmployeeTraining[] @relation("TrainingUpdater")
 }
 
 model Employee {
@@ -145,6 +156,11 @@ model Employee {
   latePunchQueues     LatePunchQueue[]
   payrollAdjustments  PayrollAdjustment[]
   fullAndFinalCases   FullAndFinalCase[]
+  companyMailAccounts    CompanyMailAccount[]
+  companyMailMessages    CompanyMailMessage[]
+  companyMailOAuthStates CompanyMailOAuthState[]
+  assetAssignments       AssetAssignment[]
+  trainings              EmployeeTraining[]
 }
 
 // Shared employees: one person can work for multiple companies; single login
@@ -1082,6 +1098,171 @@ model FullAndFinalLineItem {
   createdBy User             @relation("FullAndFinalLineCreator", fields: [createdById], references: [id])
 
   @@index([caseId, type])
+}
+
+// ============ COMPANY MAIL (ZOHO OAUTH, METADATA ONLY) ============
+
+model CompanyMailOAuthState {
+  id                   String    @id @default(cuid())
+  stateHash            String    @unique
+  userId               String
+  employeeId           String
+  companyId            String
+  zohoRegion           String
+  disclosureAcceptedAt DateTime
+  expiresAt            DateTime
+  consumedAt           DateTime?
+  createdAt            DateTime  @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model CompanyMailAccount {
+  id                   String    @id @default(cuid())
+  companyId            String
+  employeeId           String
+  userId               String
+  zohoAccountId        String
+  zohoRegion           String
+  mailboxEmail         String
+  status               String    @default("CONNECTED") // CONNECTED | DISCONNECTED | REAUTH_REQUIRED
+  accessTokenEnc       String?
+  refreshTokenEnc      String?
+  tokenExpiresAt       DateTime?
+  scopes               String
+  disclosureAcceptedAt DateTime
+  connectedAt          DateTime
+  lastSyncedAt         DateTime?
+  lastSyncStatus       String    @default("IDLE") // IDLE | SUCCESS | FAILED
+  lastSyncError        String?
+  disconnectedAt       DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  company  Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages CompanyMailMessage[]
+
+  @@unique([employeeId, companyId])
+  @@index([companyId, status])
+  @@index([userId])
+  @@index([mailboxEmail])
+}
+
+model CompanyMailMessage {
+  id             String   @id @default(cuid())
+  mailAccountId  String
+  companyId      String
+  employeeId     String
+  zohoMessageId  String
+  zohoFolderId   String
+  folder         String   // INBOX | SENT
+  fromAddress    String
+  toAddresses    String[]
+  ccAddresses    String[] @default([])
+  subject        String
+  hasAttachments Boolean  @default(false)
+  messageDate    DateTime
+  syncStatus     String   @default("SYNCED") // SYNCED | SENT_VIA_HRMS
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  mailAccount CompanyMailAccount @relation(fields: [mailAccountId], references: [id], onDelete: Cascade)
+  company     Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([mailAccountId, zohoMessageId])
+  @@index([companyId, messageDate])
+  @@index([employeeId, messageDate])
+  @@index([mailAccountId, folder, messageDate])
+}
+
+// ============ ASSET REGISTER ============
+
+model Asset {
+  id           String   @id @default(cuid())
+  companyId    String
+  assetTag     String
+  category     String   // LAPTOP | MONITOR | MOBILE | ACCESS_CARD | VEHICLE | OTHER
+  make         String?
+  model        String
+  serialNumber String?
+  status       String   @default("AVAILABLE") // AVAILABLE | ISSUED | UNDER_REPAIR | LOST | RETIRED
+  condition    String   @default("GOOD")      // NEW | GOOD | FAIR | DAMAGED
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  assignments AssetAssignment[]
+
+  @@unique([companyId, assetTag])
+  @@index([companyId, status])
+  @@index([companyId, category])
+}
+
+model AssetAssignment {
+  id                 String    @id @default(cuid())
+  assetId            String
+  employeeId         String
+  outcome            String    @default("ACTIVE") // ACTIVE | RETURNED | LOST
+  issuedById         String
+  issuedAt           DateTime  @default(now())
+  issueCondition     String    // NEW | GOOD | FAIR | DAMAGED
+  issueNotes         String?
+  acknowledgementRef String?
+  returnedAt         DateTime?
+  lostAt             DateTime?
+  closedById         String?
+  returnCondition    String?   // NEW | GOOD | FAIR | DAMAGED (only when RETURNED)
+  closeNotes         String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  asset    Asset    @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  issuedBy User     @relation("AssetIssuer", fields: [issuedById], references: [id])
+  closedBy User?    @relation("AssetCloser", fields: [closedById], references: [id])
+
+  @@index([assetId, outcome])
+  @@index([employeeId, outcome])
+}
+
+// ============ EMPLOYEE TRAINING & COMPLIANCE TRACKER ============
+
+model EmployeeTraining {
+  id             String    @id @default(cuid())
+  companyId      String
+  employeeId     String
+  courseName     String
+  category       String    // COMPLIANCE | SAFETY | TECHNICAL | SOFT_SKILLS | ONBOARDING | OTHER
+  isMandatory    Boolean   @default(false)
+  status         String    @default("ASSIGNED") // ASSIGNED | IN_PROGRESS | COMPLETED | WAIVED
+  dueDate        DateTime?
+  completedAt    DateTime?
+  expiresAt      DateTime?
+  provider       String?
+  certificateRef String?
+  createdById    String
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee  Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  createdBy User     @relation("TrainingCreator", fields: [createdById], references: [id])
+  updatedBy User?    @relation("TrainingUpdater", fields: [updatedById], references: [id])
+
+  @@index([companyId, status])
+  @@index([employeeId, status])
+  @@index([companyId, expiresAt])
+  @@index([companyId, dueDate])
 }
 
 
