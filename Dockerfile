@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # Stage 1: Dependencies
-FROM node:22-slim AS deps
+ARG NODE_VERSION=24-slim
+FROM node:${NODE_VERSION} AS deps
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
@@ -9,7 +10,7 @@ COPY prisma/schema.prisma ./prisma/
 RUN npm ci
 
 # Stage 2: Builder & Migration runner
-FROM node:22-slim AS builder
+FROM node:${NODE_VERSION} AS builder
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=deps /app/node_modules ./node_modules
@@ -20,7 +21,7 @@ RUN npx prisma generate
 RUN npm run build
 
 # Stage 3: Minimal production runner
-FROM node:22-slim AS runner
+FROM node:${NODE_VERSION} AS runner
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production
