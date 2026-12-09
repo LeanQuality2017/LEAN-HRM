@@ -150,6 +150,92 @@ function sha256Hex(data: string): string {
   return crypto.createHash('sha256').update(data, 'utf-8').digest('hex')
 }
 
+export interface S3Target {
+  host: string
+  canonicalUri: string
+  baseUrl: string
+  pathStyle: boolean
+}
+
+function resolvePathStyle(): boolean {
+  const forcePathStyle = process.env.S3_FORCE_PATH_STYLE
+  if (forcePathStyle === 'true') return true
+  if (forcePathStyle === 'false') return false
+  return true
+}
+
+/**
+ * Resolves the S3 host, canonical URI, base URL, and addressing style for a given object key.
+ * Encodes each path segment once consistently for both PUT and GET SigV4 signing.
+ */
+export function resolveS3Target(fileKey: string): S3Target {
+  const bucket = process.env.S3_BUCKET || 'unihr-documents'
+  const region = process.env.S3_REGION || 'ap-south-1'
+  const endpoint = process.env.S3_ENDPOINT?.trim()
+  const encodedKey = fileKey.split('/').map(encodeURIComponent).join('/')
+
+  if (!endpoint) {
+    const host = `${bucket}.s3.${region}.amazonaws.com`
+    return {
+      host,
+      canonicalUri: `/${encodedKey}`,
+      baseUrl: `https://${host}`,
+      pathStyle: false,
+    }
+  }
+
+  const normalizedEndpoint = endpoint.replace(/\/+$/, '')
+  let url: URL
+  try {
+    url = new URL(normalizedEndpoint)
+  } catch {
+    throw new Error('Invalid S3_ENDPOINT URL')
+  }
+
+  const pathStyle = resolvePathStyle()
+  const host = url.host
+  const baseUrl = `${url.protocol}//${url.host}`
+  const endpointPath = url.pathname.replace(/\/+$/, '')
+
+  let canonicalUri: string
+  if (pathStyle) {
+    const hasBucketInPath =
+      endpointPath === `/${bucket}` ||
+      endpointPath.endsWith(`/${bucket}`) ||
+      endpointPath.includes(`/${bucket}/`)
+    canonicalUri = hasBucketInPath
+      ? `${endpointPath}/${encodedKey}`
+      : `${endpointPath}/${bucket}/${encodedKey}`
+  } else {
+    canonicalUri = `${endpointPath}/${encodedKey}`
+  }
+
+  return {
+    host,
+    canonicalUri,
+    baseUrl,
+    pathStyle,
+  }
+}
+
+/**
+ * Fails closed in production when object storage credentials are missing and mock storage is not enabled.
+ */
+export function assertObjectStorageConfigured(): void {
+  const accessKeyId = process.env.S3_ACCESS_KEY_ID
+  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY
+
+  if (
+    process.env.NODE_ENV === 'production' &&
+    (!accessKeyId || !secretAccessKey) &&
+    !isMockStorageEnabled()
+  ) {
+    throw new Error(
+      'Object storage is not configured: S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY are required in production'
+    )
+  }
+}
+
 export interface PresignedPutUrlResult {
   uploadUrl: string
   fileKey: string
@@ -167,6 +253,8 @@ export function generatePresignedPutUrl(
   mime: string,
   expiresInSeconds = 900
 ): PresignedPutUrlResult {
+  assertObjectStorageConfigured()
+
   const bucket = process.env.S3_BUCKET || 'unihr-documents'
   const region = process.env.S3_REGION || 'ap-south-1'
   const endpoint = process.env.S3_ENDPOINT // e.g. https://<account>.r2.cloudflarestorage.com or MinIO
@@ -206,8 +294,7 @@ export function generatePresignedPutUrl(
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '')
   const dateStamp = amzDate.substring(0, 8)
 
-  const host = endpoint ? new URL(endpoint).host : `${bucket}.s3.${region}.amazonaws.com`
-  const canonicalUri = `/${fileKey}`
+  const { host, canonicalUri, baseUrl } = resolveS3Target(fileKey)
 
   const credentialScope = `${dateStamp}/${region}/s3/aws4_request`
   const queryParams = new URLSearchParams({
@@ -238,8 +325,7 @@ export function generatePresignedPutUrl(
 
   const signature = hmacSha256(kSigning, stringToSign).toString('hex')
 
-  const protocol = endpoint && endpoint.startsWith('http://') ? 'http' : 'https'
-  const uploadUrl = `${protocol}://${host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`
+  const uploadUrl = `${baseUrl}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`
 
   return {
     uploadUrl,
@@ -262,9 +348,9 @@ const EMPTY_PAYLOAD_SHA256 =
  * SigV4 signed GET. The object URL is never returned to any client.
  */
 export async function fetchS3Object(fileKey: string): Promise<Uint8Array | null> {
-  const bucket = process.env.S3_BUCKET || 'unihr-documents'
+  assertObjectStorageConfigured()
+
   const region = process.env.S3_REGION || 'ap-south-1'
-  const endpoint = process.env.S3_ENDPOINT
   const accessKeyId = process.env.S3_ACCESS_KEY_ID
   const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY
 
@@ -272,8 +358,7 @@ export async function fetchS3Object(fileKey: string): Promise<Uint8Array | null>
     return null
   }
 
-  const host = endpoint ? new URL(endpoint).host : `${bucket}.s3.${region}.amazonaws.com`
-  const canonicalUri = `/${fileKey.split('/').map(encodeURIComponent).join('/')}`
+  const { host, canonicalUri, baseUrl } = resolveS3Target(fileKey)
 
   const now = new Date()
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '')
@@ -294,8 +379,7 @@ export async function fetchS3Object(fileKey: string): Promise<Uint8Array | null>
     `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, ` +
     `SignedHeaders=${signedHeaders}, Signature=${signature}`
 
-  const protocol = endpoint && endpoint.startsWith('http://') ? 'http' : 'https'
-  const response = await fetch(`${protocol}://${host}${canonicalUri}`, {
+  const response = await fetch(`${baseUrl}${canonicalUri}`, {
     method: 'GET',
     headers: {
       Authorization: authorization,
