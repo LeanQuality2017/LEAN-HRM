@@ -1,4 +1,7 @@
 import { ApiError } from '@/lib/api-auth'
+import { MAX_DOCUMENT_SIZE } from '@/lib/documents/constants'
+
+const MAX_ZOHO_ATTACHMENT_DOWNLOAD_BYTES = MAX_DOCUMENT_SIZE * 2
 
 export const ZOHO_REGIONS = {
   com: {
@@ -601,11 +604,50 @@ export async function downloadZohoAttachment(
     )
   }
 
+  const contentLengthHeader = res.headers.get('content-length')
+  if (contentLengthHeader) {
+    const declaredLength = Number(contentLengthHeader)
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_ZOHO_ATTACHMENT_DOWNLOAD_BYTES) {
+      await res.body?.cancel().catch(() => {})
+      throw new ApiError(502, 'Attachment exceeds maximum allowed download size')
+    }
+  }
+
   const contentType = res.headers.get('content-type') || 'application/octet-stream'
   const disposition = res.headers.get('content-disposition') || ''
   const match = disposition.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i)
   const fileName = match?.[1] ? decodeURIComponent(match[1]) : 'attachment'
-  const buffer = await res.arrayBuffer()
+
+  let buffer: ArrayBuffer
+  if (res.body) {
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let totalBytes = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) {
+        totalBytes += value.byteLength
+        if (totalBytes > MAX_ZOHO_ATTACHMENT_DOWNLOAD_BYTES) {
+          await reader.cancel().catch(() => {})
+          throw new ApiError(502, 'Attachment exceeds maximum allowed download size')
+        }
+        chunks.push(value)
+      }
+    }
+    const combined = new Uint8Array(totalBytes)
+    let offset = 0
+    for (const chunk of chunks) {
+      combined.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    buffer = combined.buffer
+  } else {
+    buffer = await res.arrayBuffer()
+    if (buffer.byteLength > MAX_ZOHO_ATTACHMENT_DOWNLOAD_BYTES) {
+      throw new ApiError(502, 'Attachment exceeds maximum allowed download size')
+    }
+  }
 
   return { buffer, contentType, fileName, hasExplicitFileName: Boolean(match?.[1]) }
 }

@@ -18,7 +18,10 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     const auth = await requireAuth(HR_ROLES)
     const administeredIds = await getAdministeredCompanyIds(auth)
     const { id } = await context.params
-    const body = validateBody(trainingUpdateSchema, await req.json())
+    const raw = await req.json().catch(() => {
+      throw new ApiError(400, 'Invalid JSON body')
+    })
+    const body = validateBody(trainingUpdateSchema, raw)
 
     const existing = await db.employeeTraining.findUnique({
       where: { id },

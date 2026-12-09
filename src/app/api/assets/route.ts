@@ -110,7 +110,10 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(HR_ROLES)
-    const body = validateBody(assetCreateSchema, await req.json())
+    const raw = await req.json().catch(() => {
+      throw new ApiError(400, 'Invalid JSON body')
+    })
+    const body = validateBody(assetCreateSchema, raw)
 
     const administeredIds = await getAdministeredCompanyIds(auth)
     assertCompanyInScope(body.companyId, administeredIds)

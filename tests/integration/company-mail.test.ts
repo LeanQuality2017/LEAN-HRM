@@ -988,4 +988,117 @@ describe('Company Mail (Zoho OAuth, Metadata-Only, RBAC & Isolation)', () => {
     )
     expect((await saAfterDisc.json()).data.length).toBeGreaterThanOrEqual(2)
   })
+
+  it('denies POST /api/company-mail/send with another employee mailAccountId (403, no DB write)', async () => {
+    const emp1Account = await db.companyMailAccount.findUniqueOrThrow({
+      where: { employeeId_companyId: { employeeId: emp1Id, companyId: companyAId } },
+    })
+    const [msgCountBefore, auditCountBefore] = await Promise.all([
+      db.companyMailMessage.count({ where: { mailAccountId: emp1Account.id } }),
+      db.auditLog.count({ where: { userId: emp2UserId } }),
+    ])
+
+    currentSessionUserId = emp2UserId
+    const res = await sendPOST(
+      new Request('http://localhost:3001/api/company-mail/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mailAccountId: emp1Account.id,
+          to: ['external@example.com'],
+          subject: 'Unauthorized send attempt',
+          content: 'Should not send',
+        }),
+      })
+    )
+    expect(res.status).toBe(403)
+
+    const [msgCountAfter, auditCountAfter] = await Promise.all([
+      db.companyMailMessage.count({ where: { mailAccountId: emp1Account.id } }),
+      db.auditLog.count({ where: { userId: emp2UserId } }),
+    ])
+    expect(msgCountAfter).toBe(msgCountBefore)
+    expect(auditCountAfter).toBe(auditCountBefore)
+  })
+
+  it('denies POST /api/company-mail/disconnect with another employee mailAccountId (403, no DB write)', async () => {
+    const emp1Account = await db.companyMailAccount.findUniqueOrThrow({
+      where: { employeeId_companyId: { employeeId: emp1Id, companyId: companyAId } },
+    })
+    const auditCountBefore = await db.auditLog.count({ where: { userId: emp2UserId } })
+
+    currentSessionUserId = emp2UserId
+    const res = await disconnectPOST(
+      new Request('http://localhost:3001/api/company-mail/disconnect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mailAccountId: emp1Account.id }),
+      })
+    )
+    expect(res.status).toBe(403)
+
+    const [accountAfter, auditCountAfter] = await Promise.all([
+      db.companyMailAccount.findUniqueOrThrow({ where: { id: emp1Account.id } }),
+      db.auditLog.count({ where: { userId: emp2UserId } }),
+    ])
+    expect(accountAfter.status).toBe(emp1Account.status)
+    expect(accountAfter.updatedAt.getTime()).toBe(emp1Account.updatedAt.getTime())
+    expect(auditCountAfter).toBe(auditCountBefore)
+  })
+
+  it('denies POST /api/company-mail/sync with another employee mailAccountId (403, no DB write)', async () => {
+    const emp1Account = await db.companyMailAccount.findUniqueOrThrow({
+      where: { employeeId_companyId: { employeeId: emp1Id, companyId: companyAId } },
+    })
+    const [msgCountBefore, auditCountBefore] = await Promise.all([
+      db.companyMailMessage.count({ where: { mailAccountId: emp1Account.id } }),
+      db.auditLog.count({ where: { userId: emp2UserId } }),
+    ])
+
+    currentSessionUserId = emp2UserId
+    const res = await syncPOST(
+      new Request('http://localhost:3001/api/company-mail/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mailAccountId: emp1Account.id }),
+      })
+    )
+    expect(res.status).toBe(403)
+
+    const [accountAfter, msgCountAfter, auditCountAfter] = await Promise.all([
+      db.companyMailAccount.findUniqueOrThrow({ where: { id: emp1Account.id } }),
+      db.companyMailMessage.count({ where: { mailAccountId: emp1Account.id } }),
+      db.auditLog.count({ where: { userId: emp2UserId } }),
+    ])
+    expect(accountAfter.updatedAt.getTime()).toBe(emp1Account.updatedAt.getTime())
+    expect(msgCountAfter).toBe(msgCountBefore)
+    expect(auditCountAfter).toBe(auditCountBefore)
+  })
+
+  it('denies POST /api/company-mail/connect for an unassigned companyId (403, no DB write)', async () => {
+    const [stateCountBefore, auditCountBefore] = await Promise.all([
+      db.companyMailOAuthState.count({ where: { employeeId: emp2Id, companyId: companyAId } }),
+      db.auditLog.count({ where: { userId: emp2UserId } }),
+    ])
+
+    currentSessionUserId = emp2UserId
+    const res = await connectPOST(
+      new Request('http://localhost:3001/api/company-mail/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyId: companyAId,
+          disclosureAccepted: true,
+        }),
+      })
+    )
+    expect(res.status).toBe(403)
+
+    const [stateCountAfter, auditCountAfter] = await Promise.all([
+      db.companyMailOAuthState.count({ where: { employeeId: emp2Id, companyId: companyAId } }),
+      db.auditLog.count({ where: { userId: emp2UserId } }),
+    ])
+    expect(stateCountAfter).toBe(stateCountBefore)
+    expect(auditCountAfter).toBe(auditCountBefore)
+  })
 })

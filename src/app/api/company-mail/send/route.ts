@@ -23,6 +23,9 @@ import {
   type ZohoUploadedAttachmentRef,
 } from '@/lib/company-mail/zoho'
 
+const MAX_MAIL_ATTACHMENTS = 10
+const MAX_TOTAL_ATTACHMENT_BYTES = MAX_DOCUMENT_SIZE * 2
+
 const emailSchema = z.string().trim().toLowerCase().email('Invalid email address')
 
 const sendPayloadSchema = z.object({
@@ -79,11 +82,23 @@ export async function POST(req: Request) {
 
     const parsed = sendPayloadSchema.parse(rawPayload)
 
+    if (files.length > MAX_MAIL_ATTACHMENTS) {
+      throw new ApiError(400, `Too many attachments; maximum allowed is ${MAX_MAIL_ATTACHMENTS}`)
+    }
+
+    let totalAttachmentBytes = 0
     for (const file of files) {
       if (file.size > MAX_DOCUMENT_SIZE) {
         throw new ApiError(
           400,
           `Attachment exceeds maximum allowed size of ${MAX_DOCUMENT_SIZE / (1024 * 1024)} MB`
+        )
+      }
+      totalAttachmentBytes += file.size
+      if (totalAttachmentBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+        throw new ApiError(
+          400,
+          `Total attachment size exceeds maximum allowed limit of ${MAX_TOTAL_ATTACHMENT_BYTES / (1024 * 1024)} MB`
         )
       }
       if (!isAllowedDocumentMime(file.type)) {

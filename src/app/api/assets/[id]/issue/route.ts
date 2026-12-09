@@ -17,7 +17,10 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const auth = await requireAuth(HR_ROLES)
     const administeredIds = await getAdministeredCompanyIds(auth)
     const { id } = await context.params
-    const body = validateBody(assetIssueSchema, await req.json())
+    const raw = await req.json().catch(() => {
+      throw new ApiError(400, 'Invalid JSON body')
+    })
+    const body = validateBody(assetIssueSchema, raw)
 
     const asset = await db.asset.findUnique({
       where: { id },
