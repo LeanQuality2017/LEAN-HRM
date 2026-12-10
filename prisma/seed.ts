@@ -65,11 +65,9 @@ async function main() {
   ])
 
   console.log('🌱 Creating companies...')
-  const [lqs, lke, ybw] = await Promise.all([
-    db.company.create({ data: { name: 'LeanQuality Solutions India Pvt. Ltd.', code: 'LQS', type: 'NORMAL', email: 'hr@lqs.com', phone: '+91 98400 11001', address: 'Tidel Park, Chennai' } }),
-    db.company.create({ data: { name: 'Lean K (KEI) Services (I) Pvt. Ltd.', code: 'LKE', type: 'NORMAL', email: 'hr@lke.com', phone: '+91 98400 11002', address: 'HITEC City, Hyderabad' } }),
-    db.company.create({ data: { name: 'Ybroworlld Placement Institute', code: 'YBW', type: 'INSTITUTE', email: 'admin@ybw.com', phone: '+91 98400 11003', address: 'Anna Nagar, Chennai' } }),
-  ])
+  const lqs = await db.company.create({ data: { name: 'LeanQuality Solutions India Pvt. Ltd.', code: 'LQS', type: 'NORMAL', email: 'hr@lqs.com', phone: '+91 98400 11001', address: 'Tidel Park, Chennai' } })
+  const lke = await db.company.create({ data: { name: 'Lean K (KEI) Services (I) Pvt. Ltd.', code: 'LKE', type: 'NORMAL', email: 'hr@lke.com', phone: '+91 98400 11002', address: 'HITEC City, Hyderabad' } })
+  const ybw = await db.company.create({ data: { name: 'Ybroworlld Placement Institute', code: 'YBW', type: 'INSTITUTE', email: 'admin@ybw.com', phone: '+91 98400 11003', address: 'Anna Nagar, Chennai' } })
 
   console.log('🌱 Creating users & employees...')
   const mkUser = (email: string, name: string, role: string, phone?: string) =>
