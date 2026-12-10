@@ -58,8 +58,8 @@ export async function POST(req: Request) {
       },
     })
 
-    // Build reset URL
-    const origin = req.headers.get('origin') || process.env.NEXTAUTH_URL || 'http://localhost:3001'
+    // Build reset URL from canonical server-configured origin (never trust client Origin header)
+    const origin = process.env.NEXTAUTH_URL || 'http://localhost:3001'
     const resetUrl = `${origin.replace(/\/+$/, '')}/reset-password?token=${rawToken}`
 
     // Dispatch transactional email (no-op in dev/CI unless EMAIL_ENABLED=true)
