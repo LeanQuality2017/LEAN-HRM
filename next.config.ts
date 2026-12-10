@@ -2,6 +2,20 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  outputFileTracingExcludes: {
+    "/**": [
+      ".env*",
+      "e2e/**",
+      "e2e-mockdeploy/**",
+      "tests/**",
+      "docs/**",
+      "scripts/**",
+      "scratch/**",
+      "hrms-audit-validation/**",
+      "mockdeploy-report/**",
+      "*.log",
+    ],
+  },
   poweredByHeader: false,
   reactStrictMode: true,
   typescript: {
