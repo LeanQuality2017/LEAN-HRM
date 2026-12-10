@@ -109,13 +109,14 @@ async function main() {
   console.log(`Target database : ${dbName}`)
 
   // ---------- 1. Reuse existing companies (never invent extras) ----------
-  const all = await prisma.company.findMany({ orderBy: { createdAt: 'asc' } })
+  const all = await prisma.company.findMany({ orderBy: [{ createdAt: 'asc' }, { code: 'asc' }] })
   const normals = all.filter((c) => c.type === 'NORMAL')
   const institutes = all.filter((c) => c.type === 'INSTITUTE')
 
-  let primary = normals[0]
-  let secondary = normals[1]
-  const institute = institutes[0]
+  // Index-based selection is unsafe because seed companies can be created in the same millisecond, so createdAt ties.
+  let primary = normals.find((c) => c.code === 'LQS') ?? normals[0]
+  let secondary = normals.find((c) => c.code === 'LKE') ?? normals.find((c) => c.id !== primary?.id)
+  const institute = institutes.find((c) => c.code === 'YBW') ?? institutes[0]
 
   if (!primary) {
     console.log('No NORMAL company found — creating one.')
