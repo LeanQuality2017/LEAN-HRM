@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { ApiError } from '@/lib/api-auth'
 import {
   MAX_DOCUMENT_SIZE,
   ALLOWED_MIME_TYPES,
@@ -230,7 +231,8 @@ export function assertObjectStorageConfigured(): void {
     (!accessKeyId || !secretAccessKey) &&
     !isMockStorageEnabled()
   ) {
-    throw new Error(
+    throw new ApiError(
+      503,
       'Object storage is not configured: S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY are required in production'
     )
   }

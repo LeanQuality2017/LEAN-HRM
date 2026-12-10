@@ -1,7 +1,12 @@
 import crypto from 'node:crypto'
-import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+
+function getNodeFs(): typeof import('node:fs') | undefined {
+  // Loaded via getBuiltinModule so Turbopack/NFT does not trace the entire repo from dynamic mock paths
+  const getter = (process as unknown as { getBuiltinModule?: (id: string) => typeof import('node:fs') | undefined }).getBuiltinModule
+  return typeof getter === 'function' ? getter('node:fs') : undefined
+}
 
 /**
  * Local, filesystem-backed mock object storage.
@@ -54,8 +59,8 @@ export function resolveMockObjectPath(fileKey: string): string | null {
   if (!fileKey || fileKey.length > MAX_MOCK_KEY_LENGTH) return null
   if (fileKey.includes('..') || fileKey.includes('\\') || fileKey.startsWith('/')) return null
   if (!SAFE_KEY_PATTERN.test(fileKey)) return null
-  const root = path.resolve(mockStorageRoot())
-  const full = path.resolve(root, fileKey)
+  const root = path.resolve(/* turbopackIgnore: true */ mockStorageRoot())
+  const full = path.resolve(/* turbopackIgnore: true */ root, fileKey)
   if (!full.startsWith(root + path.sep)) return null
   return full
 }
@@ -98,6 +103,10 @@ export function writeMockObject(fileKey: string, bytes: Uint8Array): void {
   if (!full) {
     throw new Error('Unsafe mock storage object key')
   }
+  const fs = getNodeFs()
+  if (!fs) {
+    throw new Error('Mock storage filesystem is unavailable in this runtime')
+  }
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(full, bytes)
 }
@@ -106,6 +115,8 @@ export function writeMockObject(fileKey: string, bytes: Uint8Array): void {
 export function readMockObject(fileKey: string): Uint8Array | null {
   const full = resolveMockObjectPath(fileKey)
   if (!full) return null
+  const fs = getNodeFs()
+  if (!fs) return null
   try {
     if (!fs.existsSync(full)) return null
     const buffer = fs.readFileSync(full)

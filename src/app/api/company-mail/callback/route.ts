@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     const url = new URL(req.url)
     const oauthError = url.searchParams.get('error')
     if (oauthError) {
-      return NextResponse.redirect(new URL('/company-mail?error=oauth_denied', req.url))
+      return NextResponse.redirect(new URL('/company-mail?error=oauth_denied', process.env.NEXTAUTH_URL || req.url))
     }
 
     const code = url.searchParams.get('code')?.trim()
@@ -145,6 +145,6 @@ export async function GET(req: Request) {
       zohoRegion: region,
     })
 
-    return NextResponse.redirect(new URL('/company-mail?connected=1', req.url))
+    return NextResponse.redirect(new URL('/company-mail?connected=1', process.env.NEXTAUTH_URL || req.url))
   })
 }
