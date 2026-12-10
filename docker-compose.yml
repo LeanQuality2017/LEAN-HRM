@@ -8,6 +8,7 @@ services:
       POSTGRES_PASSWORD: unihr
       POSTGRES_DB: unihr
     ports:
+      # Bound to loopback only: the database is never published to the network.
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -27,6 +28,7 @@ services:
       db:
         condition: service_healthy
     environment:
+      # Container-internal database. Never the host DATABASE_URL.
       - DATABASE_URL=postgresql://unihr:unihr@db:5432/unihr?schema=public&sslmode=disable
     restart: "no"
 
@@ -42,13 +44,24 @@ services:
       migrate:
         condition: service_completed_successfully
     ports:
-      - "3000:3000"
+      # Container always listens on 3000 (the image sets PORT=3000).
+      # APP_PORT only changes the HOST port, so a busy 3000 does not block the deploy:
+      #   APP_PORT=3001 docker compose up -d
+      - "${APP_PORT:-3000}:3000"
     env_file:
       - .env
     environment:
+      # Container-internal database. Never the host DATABASE_URL.
       - DATABASE_URL=postgresql://unihr:unihr@db:5432/unihr?schema=public&sslmode=disable
-      - NEXTAUTH_URL=${NEXTAUTH_URL:-http://localhost:3000}
-      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
-      - BIOMETRIC_API_KEY=${BIOMETRIC_API_KEY}
+      # FAIL CLOSED AT STARTUP. src/lib/auth.ts refuses every sign-in when
+      # NODE_ENV=production and NEXTAUTH_URL is not a canonical https:// URL, so an
+      # http:// default here would surface only at the first login attempt. Compose
+      # aborts immediately instead, with this message.
+      - NEXTAUTH_URL=${NEXTAUTH_URL:?set NEXTAUTH_URL to the canonical https:// origin, e.g. https://hrm.example.com}
+      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET:?set NEXTAUTH_SECRET to 64+ random hex characters}
+      - BIOMETRIC_API_KEY=${BIOMETRIC_API_KEY:-}
+      # Everything else (S3_*, ENABLE_*, ZOHO_*, EMAIL_*, RESEND_API_KEY,
+      # COMPANY_MAIL_ENCRYPTION_KEY, DISABLE_MOCK_STORAGE) is passed through from .env
+      # via env_file above. Keep the list there single-sourced; do not duplicate it here.
 volumes:
   pgdata:
