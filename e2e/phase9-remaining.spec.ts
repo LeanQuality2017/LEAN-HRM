@@ -121,6 +121,13 @@ test.describe('Phase 9 remaining modules ledger', () => {
       await expect(page.getByLabel('Current Password')).toHaveCount(0)
       await assertNoHorizontalOverflow(page)
     })
+
+    test('renders an icon svg for Assets and Training nav links', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/dashboard', { waitUntil: 'networkidle' })
+      await expect(page.getByRole('link', { name: 'Assets' }).locator('svg')).toHaveCount(1)
+      await expect(page.getByRole('link', { name: 'Training' }).locator('svg')).toHaveCount(1)
+    })
   })
 
   test.describe('EMPLOYEE view', () => {
