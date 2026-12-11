@@ -160,8 +160,6 @@ export async function POST(req: Request) {
     }
 
     await logAudit(db, auth.userId, AUDIT_ACTIONS.LEAVE_ACCRUAL_RUN, 'Company', body.companyId, {
-      year: body.year,
-      month: body.month,
       dryRun,
       ...result,
     })
