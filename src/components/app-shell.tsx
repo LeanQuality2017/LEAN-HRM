@@ -7,9 +7,9 @@ import { signOut } from 'next-auth/react'
 import { cn } from '@/lib/utils'
 import { ROLE_LABELS } from '@/lib/constants'
 import {
-  LayoutDashboard, Building2, Users, CalendarCheck, CalendarX, FileText, Wallet,
+  LayoutDashboard, Building2, Users, Package, BookMarked, CalendarCheck, CalendarX, FileText, Wallet,
   Briefcase, Target, GraduationCap, BookOpen, ReceiptIndianRupee, ClipboardCheck,
-  Handshake, Megaphone, Mail, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, type LucideIcon,
+  Handshake, Megaphone, Mail, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, Circle, type LucideIcon,
 } from 'lucide-react'
 import { getVisibleNavItems, type EnabledModules } from '@/lib/nav'
 import { Button } from '@/components/ui/button'
@@ -29,6 +29,8 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/dashboard': LayoutDashboard,
   '/companies': Building2,
   '/employees': Users,
+  '/assets': Package,
+  '/training': BookMarked,
   '/accounts': KeyRound,
   '/settings/shifts': Clock,
   '/settings/week-off': CalendarOff,
@@ -115,7 +117,7 @@ export function AppShell({
             </div>
           )
         }
-        const Icon = NAV_ICONS[item.href]
+        const Icon = NAV_ICONS[item.href] ?? Circle
         const isActive = item.href === activeHref
         return (
           <Link
@@ -131,7 +133,7 @@ export function AppShell({
                 : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             )}
           >
-            {Icon && <Icon className="h-4 w-4 shrink-0" />}
+            <Icon className="h-4 w-4 shrink-0" />
             {item.label}
           </Link>
         )
