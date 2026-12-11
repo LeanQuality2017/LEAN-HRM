@@ -7,10 +7,33 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from '@/hooks/use-toast'
+import { PAYROLL_PAYMENT_MODES, type PayrollPaymentMode } from '@/lib/constants'
 import { Loader2, Wallet, AlertTriangle } from 'lucide-react'
 import Link from 'next/link'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function getRowPaymentReferenceMeta(mode: PayrollPaymentMode): { label: string; hint: string; placeholder: string } {
+  if (mode === 'CASH') {
+    return {
+      label: 'Cash voucher no.',
+      hint: 'Enter the signed cash disbursement voucher number.',
+      placeholder: 'e.g. CV-2026-0042',
+    }
+  }
+  if (mode === 'UPI') {
+    return {
+      label: 'UPI transaction id',
+      hint: 'Enter the 12-digit UPI / NPCI transaction reference.',
+      placeholder: 'e.g. 432198765432',
+    }
+  }
+  return {
+    label: 'Bank UTR / Cheque no.',
+    hint: 'Enter the bank UTR, NEFT/RTGS/IMPS ref, or cheque number.',
+    placeholder: 'e.g. HDFC261120001234',
+  }
+}
 
 export function GeneratePayrollButton() {
   const router = useRouter()
@@ -187,6 +210,8 @@ export function PayrollRowActions({
   const [open, setOpen] = useState(false)
   const [confirmPaid, setConfirmPaid] = useState(false)
   const [paidPassword, setPaidPassword] = useState('')
+  const [paidPaymentMode, setPaidPaymentMode] = useState<PayrollPaymentMode>('BANK_TRANSFER')
+  const [paidPaymentReference, setPaidPaymentReference] = useState('')
   const [paidError, setPaidError] = useState<string | null>(null)
   const [rowError, setRowError] = useState<string | null>(null)
   const [form, setForm] = useState({ basic: String(basic), allowances: String(allowances), deductions: String(deductions) })
@@ -194,6 +219,8 @@ export function PayrollRowActions({
   function resetDialogState() {
     setConfirmPaid(false)
     setPaidPassword('')
+    setPaidPaymentMode('BANK_TRANSFER')
+    setPaidPaymentReference('')
     setPaidError(null)
     setRowError(null)
   }
@@ -210,7 +237,14 @@ export function PayrollRowActions({
         allowances: Number(form.allowances),
         deductions: Number(form.deductions),
         ...(nextStatus ? { status: nextStatus } : {}),
-        ...(nextStatus === 'PAID' ? { email: userEmail, password: password || '' } : {}),
+        ...(nextStatus === 'PAID'
+          ? {
+              paymentMode: paidPaymentMode,
+              paymentReference: paidPaymentReference.trim(),
+              email: userEmail,
+              password: password || '',
+            }
+          : {}),
       }),
     })
     const json = await res.json()
@@ -261,6 +295,51 @@ export function PayrollRowActions({
           >
             {userEmail && <p className="text-xs text-muted-foreground">Signing as {userEmail}</p>}
             <div className="space-y-1.5">
+              <Label htmlFor={`row-paid-mode-${id}`}>Payment mode</Label>
+              <select
+                id={`row-paid-mode-${id}`}
+                name="paymentMode"
+                value={paidPaymentMode}
+                onChange={(e) => {
+                  setPaidPaymentMode(e.target.value as PayrollPaymentMode)
+                  if (paidError) setPaidError(null)
+                }}
+                className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {PAYROLL_PAYMENT_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {mode}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor={`row-paid-ref-${id}`}>
+                {getRowPaymentReferenceMeta(paidPaymentMode).label}
+              </Label>
+              <Input
+                id={`row-paid-ref-${id}`}
+                name="paymentReference"
+                type="text"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                maxLength={120}
+                value={paidPaymentReference}
+                onChange={(e) => {
+                  setPaidPaymentReference(e.target.value)
+                  if (paidError) setPaidError(null)
+                }}
+                aria-describedby={`row-paid-ref-hint-${id}`}
+                placeholder={getRowPaymentReferenceMeta(paidPaymentMode).placeholder}
+                className="min-h-11"
+              />
+              <p id={`row-paid-ref-hint-${id}`} className="text-[11px] text-muted-foreground">
+                {getRowPaymentReferenceMeta(paidPaymentMode).hint}
+              </p>
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor={`row-paid-pw-${id}`}>Password</Label>
               <Input
                 id={`row-paid-pw-${id}`}
@@ -288,7 +367,7 @@ export function PayrollRowActions({
               <Button type="button" variant="outline" className="flex-1 min-h-11" disabled={loading} onClick={resetDialogState}>
                 Back
               </Button>
-              <Button type="submit" disabled={loading || !paidPassword} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white min-h-11">
+              <Button type="submit" disabled={loading || !paidPassword || !paidPaymentMode || !paidPaymentReference.trim()} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white min-h-11">
                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
                 Confirm Paid
               </Button>

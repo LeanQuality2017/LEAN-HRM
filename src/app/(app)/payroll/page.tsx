@@ -192,7 +192,10 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
             ? { companyId: { in: administeredCompanyIds } }
             : { id: '__none__' },
         orderBy: [{ year: 'desc' }, { month: 'desc' }],
-        include: { company: { select: { name: true } } },
+        include: {
+          company: { select: { name: true } },
+          paidBy: { select: { name: true } },
+        },
         take: 25,
       })
     : []
@@ -230,6 +233,9 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
         totalNet: Number(r.totalNet),
         totalGross: Number(r.totalGross),
         totalDeductions: Number(r.totalDeductions),
+        paymentMode: r.paymentMode,
+        paymentReference: r.paymentReference,
+        paidByName: r.paidBy?.name ?? null,
         exceptions,
       }
     })
