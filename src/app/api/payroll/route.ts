@@ -1225,6 +1225,9 @@ export async function PATCH(req: Request) {
             lockedAt: nextStatus === PAYROLL_STATUS.LOCKED ? new Date() : existingRun.lockedAt,
             processedAt: nextStatus === PAYROLL_STATUS.PROCESSED ? new Date() : existingRun.processedAt,
             paidAt: nextStatus === PAYROLL_STATUS.PAID ? new Date() : existingRun.paidAt,
+            paymentMode: nextStatus === PAYROLL_STATUS.PAID ? body.paymentMode : undefined,
+            paymentReference: nextStatus === PAYROLL_STATUS.PAID ? body.paymentReference : undefined,
+            paidByUserId: nextStatus === PAYROLL_STATUS.PAID ? auth.userId : undefined,
           },
         })
 
@@ -1238,6 +1241,9 @@ export async function PATCH(req: Request) {
           data: {
             status: nextStatus,
             paidAt: nextStatus === PAYROLL_STATUS.PAID ? new Date() : undefined,
+            paymentMode: nextStatus === PAYROLL_STATUS.PAID ? body.paymentMode : undefined,
+            paymentReference: nextStatus === PAYROLL_STATUS.PAID ? body.paymentReference : undefined,
+            paidByUserId: nextStatus === PAYROLL_STATUS.PAID ? auth.userId : undefined,
           },
         })
 
@@ -1283,6 +1289,9 @@ export async function PATCH(req: Request) {
             oldTotalNet: serializeMoney(existingRun.totalNet),
             newTotalNet: serializeMoney(run.totalNet),
             totalNet: serializeMoney(existingRun.totalNet),
+            paymentMode: body.paymentMode ?? null,
+            paymentReference: body.paymentReference ?? null,
+            paidByUserId: auth.userId,
             ...(isSoleSuperAdminSelfFinalized ? { soleSuperAdminSelfFinalized: true } : {}),
           })
         } else if (nextStatus === PAYROLL_STATUS.PROCESSED && existingRun.status !== PAYROLL_STATUS.PROCESSED) {
@@ -1466,6 +1475,9 @@ export async function PATCH(req: Request) {
           netPay: netPayDec,
           status: nextStatus,
           paidAt: nextStatus === PAYROLL_STATUS.PAID ? new Date() : existing.paidAt,
+          paymentMode: nextStatus === PAYROLL_STATUS.PAID ? body.paymentMode : undefined,
+          paymentReference: nextStatus === PAYROLL_STATUS.PAID ? body.paymentReference : undefined,
+          paidByUserId: nextStatus === PAYROLL_STATUS.PAID ? auth.userId : undefined,
         },
       })
 
@@ -1553,6 +1565,9 @@ export async function PATCH(req: Request) {
           month: rec.month,
           year: rec.year,
           netPay: serializeMoney(rec.netPay),
+          paymentMode: body.paymentMode ?? null,
+          paymentReference: body.paymentReference ?? null,
+          paidByUserId: auth.userId,
         })
       } else if (nextStatus === PAYROLL_STATUS.PROCESSED && existing.status !== PAYROLL_STATUS.PROCESSED) {
         await logAudit(tx, auth.userId, AUDIT_ACTIONS.PAYROLL_PROCESS, 'Payroll', targetId, {
