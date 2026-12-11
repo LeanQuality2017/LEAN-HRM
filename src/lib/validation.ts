@@ -1235,3 +1235,13 @@ export const shiftBulkAssignSchema = z.object({
     }),
   replaceOpenAssignment: z.boolean().default(true),
 })
+
+// 30. Leave Accrual Runner
+export const leaveAccrualRunSchema = z
+  .object({
+    companyId: z.string().trim().min(1),
+    year: z.number().int().min(2000).max(2100),
+    month: z.number().int().min(1).max(12),
+    dryRun: z.boolean().optional(),
+  })
+  .strict()
