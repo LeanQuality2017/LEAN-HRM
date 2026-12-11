@@ -254,7 +254,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
       new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'PAID', email: `f1_adma_${suffix}@unihr.test`, password: adminAPassword }),
+        body: JSON.stringify({ status: 'PAID', paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-F1-001', email: `f1_adma_${suffix}@unihr.test`, password: adminAPassword }),
       })
     )
     expect(res.status).toBe(403)
@@ -266,7 +266,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
       new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'PAID' }),
+        body: JSON.stringify({ status: 'PAID', paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-F1-002' }),
       })
     )
     expect(noCredsRes.status).toBe(403)
@@ -279,7 +279,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
           'x-step-up-email': saEmail,
           'x-step-up-password': saPassword,
         },
-        body: JSON.stringify({ status: 'PAID' }),
+        body: JSON.stringify({ status: 'PAID', paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-F1-002' }),
       })
     )
     expect(headerOnlyRes.status).toBe(403)
@@ -291,7 +291,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
       new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
-        body: JSON.stringify({ status: 'PAID', email: saEmail, password: 'WrongPassword!123' }),
+        body: JSON.stringify({ status: 'PAID', paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-F1-003', email: saEmail, password: 'WrongPassword!123' }),
       })
     )
     expect(res.status).toBe(403)
@@ -309,7 +309,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
       new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
-        body: JSON.stringify({ status: 'PAID', email: saEmail, password: saPassword }),
+        body: JSON.stringify({ status: 'PAID', paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-F1-004', email: saEmail, password: saPassword }),
       })
     )
     expect(res.status).toBe(200)
@@ -326,7 +326,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
       new Request(`http://localhost:3001/api/payroll?runId=${runBId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
-        body: JSON.stringify({ status: 'PAID', email: saBEmail, password: saBPassword }),
+        body: JSON.stringify({ status: 'PAID', paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-F1-005', email: saBEmail, password: saBPassword }),
       })
     )
     expect(mismatchRes.status).toBe(403)
@@ -338,7 +338,7 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
       new Request(`http://localhost:3001/api/payroll?runId=${runBId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
-        body: JSON.stringify({ status: 'PAID', email: saEmail.toUpperCase(), password: saPassword }),
+        body: JSON.stringify({ status: 'PAID', paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-F1-006', email: saEmail.toUpperCase(), password: saPassword }),
       })
     )
     expect(caseRes.status).toBe(200)
