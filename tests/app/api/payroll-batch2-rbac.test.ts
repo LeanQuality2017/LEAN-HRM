@@ -192,7 +192,13 @@ describe('2.1 Payroll RBAC & Separation of Duties', () => {
     const req = new Request('http://localhost:3001/api/payroll?runId=run_prep_1', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: PAYROLL_STATUS.PAID, email: 'super1@alpha.com', password: 'pass' }),
+      body: JSON.stringify({
+        status: PAYROLL_STATUS.PAID,
+        paymentMode: 'BANK_TRANSFER',
+        paymentReference: 'UTR-RBAC-001',
+        email: 'super1@alpha.com',
+        password: 'pass',
+      }),
     })
     const res = await PATCH(req)
     expect(res.status).toBe(403)
@@ -229,7 +235,13 @@ describe('2.1 Payroll RBAC & Separation of Duties', () => {
     const req = new Request('http://localhost:3001/api/payroll?runId=run_prep_sole', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: PAYROLL_STATUS.PAID, email: 'sole@alpha.com', password: 'pass' }),
+      body: JSON.stringify({
+        status: PAYROLL_STATUS.PAID,
+        paymentMode: 'BANK_TRANSFER',
+        paymentReference: 'UTR-RBAC-002',
+        email: 'sole@alpha.com',
+        password: 'pass',
+      }),
     })
     const res = await PATCH(req)
     expect(res.status).toBe(200)

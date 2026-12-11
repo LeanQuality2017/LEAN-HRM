@@ -755,7 +755,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       const req = new Request('http://localhost:3001/api/payroll?id=run_001', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: PAYROLL_STATUS.PAID }),
+        body: JSON.stringify({ status: PAYROLL_STATUS.PAID, paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-SEC-001' }),
       })
 
       const res = await patchPayroll(req)
@@ -775,7 +775,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
       const req = new Request('http://localhost:3001/api/payroll?id=run_001', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: PAYROLL_STATUS.PAID }),
+        body: JSON.stringify({ status: PAYROLL_STATUS.PAID, paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-SEC-001' }),
       })
 
       const res = await patchPayroll(req)
@@ -799,7 +799,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
           'x-step-up-email': 'superadmin@unihr.com',
           'x-step-up-password': 'CorrectSuperAdminPassword123!',
         },
-        body: JSON.stringify({ status: PAYROLL_STATUS.PAID }),
+        body: JSON.stringify({ status: PAYROLL_STATUS.PAID, paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-SEC-001' }),
       })
 
       const res = await patchPayroll(req)
@@ -850,6 +850,8 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
         body: JSON.stringify({
           status: PAYROLL_STATUS.PAID,
+          paymentMode: 'BANK_TRANSFER',
+          paymentReference: 'UTR-SEC-002',
           email: 'superadmin@unihr.com',
           password: 'WrongPasswordSubmitted!',
         }),
@@ -883,6 +885,8 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
         body: JSON.stringify({
           status: PAYROLL_STATUS.PAID,
+          paymentMode: 'BANK_TRANSFER',
+          paymentReference: 'UTR-SEC-003',
           email: 'other_admin@unihr.com',
           password: 'SomePassword123!',
         }),
@@ -920,6 +924,8 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
           headers: { 'Content-Type': 'application/json', 'x-forwarded-for': clientIp },
           body: JSON.stringify({
             status: PAYROLL_STATUS.PAID,
+            paymentMode: 'BANK_TRANSFER',
+            paymentReference: 'UTR-SEC-004',
             email: 'superadmin@unihr.com',
             password: 'BadPassword!',
           }),
@@ -934,6 +940,8 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': clientIp },
         body: JSON.stringify({
           status: PAYROLL_STATUS.PAID,
+          paymentMode: 'BANK_TRANSFER',
+          paymentReference: 'UTR-SEC-005',
           email: 'superadmin@unihr.com',
           password: 'BadPassword!',
         }),
@@ -998,6 +1006,8 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
         body: JSON.stringify({
           status: PAYROLL_STATUS.PAID,
+          paymentMode: 'BANK_TRANSFER',
+          paymentReference: 'UTR-SEC-006',
           email: 'superadmin@unihr.com',
           password: validPassword,
         }),

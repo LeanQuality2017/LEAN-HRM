@@ -108,6 +108,8 @@ describe('FIX 1.1: PAID payroll immutability and separation of duties', () => {
         email: 'admin@unihr.local',
         password: 'Password123!',
         status: PAYROLL_STATUS.PAID, // Transition to PAID
+        paymentMode: 'BANK_TRANSFER',
+        paymentReference: 'UTR-FIX11-001',
       }),
     })
 
