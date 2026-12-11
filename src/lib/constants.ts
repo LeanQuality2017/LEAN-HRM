@@ -47,6 +47,8 @@ export const BATCH_STATUSES = ['UPCOMING', 'ONGOING', 'COMPLETED'] as const
 export const ENROLL_STATUSES = ['ACTIVE', 'COMPLETED', 'DROPPED'] as const
 export const PAYMENT_METHODS = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD'] as const
 export const FEE_PAYMENT_METHODS = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE'] as const
+export const PAYROLL_PAYMENT_MODES = ['BANK_TRANSFER', 'CHEQUE', 'CASH', 'UPI'] as const
+export type PayrollPaymentMode = (typeof PAYROLL_PAYMENT_MODES)[number]
 export const FEE_KINDS = ['PAYMENT', 'REFUND'] as const
 export const FEE_STATUSES = ['PENDING', 'CONFIRMED', 'BOUNCED', 'VOID'] as const
 // Minimum character length for both fee refund and fee void reasons
