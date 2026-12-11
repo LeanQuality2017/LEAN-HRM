@@ -32,6 +32,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/accounts': KeyRound,
   '/settings/shifts': Clock,
   '/settings/week-off': CalendarOff,
+  '/settings/leave-accrual': CalendarCheck,
   '/attendance': CalendarCheck,
   '/leaves': CalendarX,
   '/work-reports': FileText,
