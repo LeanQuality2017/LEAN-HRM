@@ -303,7 +303,7 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
       new Request(`http://localhost:3001/api/payroll?runId=${septRunId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'PAID', email: saEmail, password: saPassword }),
+        body: JSON.stringify({ status: 'PAID', paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-F3-001', email: saEmail, password: saPassword }),
       })
     )
     expect(paidRes.status).toBe(200)
@@ -473,7 +473,7 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
         new Request(`http://localhost:3001/api/payroll?runId=${julyRun.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '127.0.0.1' },
-          body: JSON.stringify({ status: 'PAID', email: saEmail, password: saPassword }),
+          body: JSON.stringify({ status: 'PAID', paymentMode: 'BANK_TRANSFER', paymentReference: 'UTR-F3-001', email: saEmail, password: saPassword }),
         })
       )
       expect(res.status).toBe(200)

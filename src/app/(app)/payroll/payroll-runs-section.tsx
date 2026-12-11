@@ -16,7 +16,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { toast } from '@/hooks/use-toast'
-import { fmtMoney, PAYROLL_REASON_MIN } from '@/lib/constants'
+import { fmtMoney, PAYROLL_PAYMENT_MODES, PAYROLL_REASON_MIN, type PayrollPaymentMode } from '@/lib/constants'
 import { AlertTriangle, RotateCcw, CheckCircle2, Loader2, Play } from 'lucide-react'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -39,7 +39,32 @@ export interface PayrollRunData {
   totalNet: number
   totalGross: number
   totalDeductions: number
+  paymentMode?: string | null
+  paymentReference?: string | null
+  paidByName?: string | null
   exceptions: AttendanceExceptionItem[]
+}
+
+function getPaymentReferenceMeta(mode: PayrollPaymentMode): { label: string; hint: string; placeholder: string } {
+  if (mode === 'CASH') {
+    return {
+      label: 'Cash voucher no.',
+      hint: 'Enter the signed cash disbursement voucher number.',
+      placeholder: 'e.g. CV-2026-0042',
+    }
+  }
+  if (mode === 'UPI') {
+    return {
+      label: 'UPI transaction id',
+      hint: 'Enter the 12-digit UPI / NPCI transaction reference.',
+      placeholder: 'e.g. 432198765432',
+    }
+  }
+  return {
+    label: 'Bank UTR / Cheque no.',
+    hint: 'Enter the bank UTR, NEFT/RTGS/IMPS ref, or cheque number.',
+    placeholder: 'e.g. HDFC261120001234',
+  }
 }
 
 export function PayrollRunsSection({
@@ -61,6 +86,8 @@ export function PayrollRunsSection({
   const [resolvingKey, setResolvingKey] = useState<string | null>(null)
   const [paidDialogRunId, setPaidDialogRunId] = useState<string | null>(null)
   const [paidPassword, setPaidPassword] = useState('')
+  const [paidPaymentMode, setPaidPaymentMode] = useState<PayrollPaymentMode>('BANK_TRANSFER')
+  const [paidPaymentReference, setPaidPaymentReference] = useState('')
   const [paidError, setPaidError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -75,6 +102,8 @@ export function PayrollRunsSection({
   function closePaidDialog() {
     setPaidDialogRunId(null)
     setPaidPassword('')
+    setPaidPaymentMode('BANK_TRANSFER')
+    setPaidPaymentReference('')
     setPaidError(null)
   }
 
@@ -210,6 +239,8 @@ export function PayrollRunsSection({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status: 'PAID',
+          paymentMode: paidPaymentMode,
+          paymentReference: paidPaymentReference.trim(),
           email: userEmail,
           password: submittedPassword,
         }),
@@ -258,6 +289,17 @@ export function PayrollRunsSection({
                     {run.companyName} ({MONTHS[run.month - 1]} {run.year})
                   </div>
                   {statusText(run.status)}
+                  {run.status === 'PAID' && (run.paymentMode || run.paymentReference || run.paidByName) && (
+                    <span className="text-xs text-muted-foreground break-words">
+                      {[
+                        run.paymentMode ? `Paid via ${run.paymentMode}` : 'Paid',
+                        run.paymentReference ? `Ref ${run.paymentReference}` : null,
+                        run.paidByName ? `by ${run.paidByName}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-3 flex-wrap">
@@ -361,6 +403,8 @@ export function PayrollRunsSection({
                         disabled={loadingRunId === run.id}
                         onClick={() => {
                           setPaidPassword('')
+                          setPaidPaymentMode('BANK_TRANSFER')
+                          setPaidPaymentReference('')
                           setPaidError(null)
                           setPaidDialogRunId(run.id)
                         }}
@@ -479,6 +523,51 @@ export function PayrollRunsSection({
               </p>
             )}
             <div className="space-y-1.5">
+              <Label htmlFor="confirm-paid-mode">Payment mode</Label>
+              <select
+                id="confirm-paid-mode"
+                name="paymentMode"
+                value={paidPaymentMode}
+                onChange={(e) => {
+                  setPaidPaymentMode(e.target.value as PayrollPaymentMode)
+                  if (paidError) setPaidError(null)
+                }}
+                className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {PAYROLL_PAYMENT_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {mode}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="confirm-paid-reference">
+                {getPaymentReferenceMeta(paidPaymentMode).label}
+              </Label>
+              <Input
+                id="confirm-paid-reference"
+                name="paymentReference"
+                type="text"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                maxLength={120}
+                value={paidPaymentReference}
+                onChange={(e) => {
+                  setPaidPaymentReference(e.target.value)
+                  if (paidError) setPaidError(null)
+                }}
+                aria-describedby="confirm-paid-reference-hint"
+                placeholder={getPaymentReferenceMeta(paidPaymentMode).placeholder}
+                className="min-h-11"
+              />
+              <p id="confirm-paid-reference-hint" className="text-[11px] text-muted-foreground">
+                {getPaymentReferenceMeta(paidPaymentMode).hint}
+              </p>
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor="confirm-paid-password">Password</Label>
               <Input
                 id="confirm-paid-password"
@@ -509,7 +598,7 @@ export function PayrollRunsSection({
               </Button>
               <Button
                 type="submit"
-                disabled={loadingRunId !== null || !paidPassword}
+                disabled={loadingRunId !== null || !paidPassword || !paidPaymentMode || !paidPaymentReference.trim()}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white min-h-11"
               >
                 {loadingRunId !== null && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}

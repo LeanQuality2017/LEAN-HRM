@@ -16,7 +16,9 @@ import {
 
   LEAVE_STATUSES,
 
+  PAYROLL_STATUS,
   PAYROLL_STATUSES,
+  PAYROLL_PAYMENT_MODES,
 
   FULL_AND_FINAL_STATUSES,
   FULL_AND_FINAL_LINE_TYPES,
@@ -685,22 +687,45 @@ export const payrollAdjustmentCreateSchema = z
 
 
 
-export const payrollUpdateSchema = z.object({
+export const payrollUpdateSchema = z
+  .object({
 
-  status: payrollStatusEnum.optional(),
+    status: payrollStatusEnum.optional(),
 
-  basic: nonNegativeAmount.optional(),
+    basic: nonNegativeAmount.optional(),
 
-  allowances: nonNegativeAmount.optional(),
+    allowances: nonNegativeAmount.optional(),
 
-  deductions: nonNegativeAmount.optional(),
+    deductions: nonNegativeAmount.optional(),
 
-  gross: nonNegativeAmount.optional(),
+    gross: nonNegativeAmount.optional(),
 
-  net: nonNegativeAmount.optional(),
+    net: nonNegativeAmount.optional(),
 
-  email: emailSchema.optional(),
-})
+    email: emailSchema.optional(),
+
+    paymentMode: z.enum(PAYROLL_PAYMENT_MODES).optional(),
+
+    paymentReference: z.string().trim().min(1).max(120).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.status === PAYROLL_STATUS.PAID) {
+      if (!data.paymentMode) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['paymentMode'],
+          message: 'Payment mode is required when marking payroll as PAID',
+        })
+      }
+      if (!data.paymentReference) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['paymentReference'],
+          message: 'Payment reference (UTR / cheque / voucher) is required when marking payroll as PAID',
+        })
+      }
+    }
+  })
 
 // Full & final settlement (manual components are SUPER_ADMIN-only and always
 // carry an explicit direction plus a mandatory reason).
