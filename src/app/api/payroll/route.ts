@@ -108,6 +108,9 @@ export async function GET(req: Request) {
               status: true,
               totalGross: true,
               totalNet: true,
+              paymentMode: true,
+              paymentReference: true,
+              paidBy: { select: { id: true, name: true, email: true } },
             },
           },
           employee: {
@@ -148,6 +151,9 @@ export async function GET(req: Request) {
           status: l.run.status,
           month: l.run.month,
           year: l.run.year,
+          paymentMode: l.run.paymentMode,
+          paymentReference: l.run.paymentReference,
+          paidBy: l.run.paidBy,
           employee: l.employee,
         }
       })
@@ -180,6 +186,7 @@ export async function GET(req: Request) {
         skip,
         take: pageSize,
         include: {
+          paidBy: { select: { id: true, name: true, email: true } },
           employee: {
             select: {
               id: true,

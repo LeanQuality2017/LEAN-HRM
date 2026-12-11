@@ -106,7 +106,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
           'Forbidden: payroll export is disabled outside approved demo environments until durable legal-entity and pay rules are configured'
         )
       }
-      header = ['month', 'year', 'employeeCode', 'name', 'basic', 'allowances', 'deductions', 'netPay', 'status', 'paidAt']
+      header = ['month', 'year', 'employeeCode', 'name', 'basic', 'allowances', 'deductions', 'netPay', 'status', 'paidAt', 'paymentMode', 'paymentReference', 'paidByName']
       const where: Prisma.PayrollWhereInput = {}
       if (scopedIds) {
         where.employee = { assignments: { some: { companyId: { in: scopedIds } } } }
@@ -120,6 +120,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         orderBy: [{ year: 'desc' }, { month: 'desc' }],
         include: {
           employee: { select: { employeeCode: true, user: { select: { name: true } } } },
+          paidBy: { select: { name: true } },
         },
         take: 10001,
       })
@@ -140,6 +141,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         formatCsvCell(serializeMoney(r.netPay)),
         formatCsvCell(r.status),
         formatCsvCell(r.paidAt ? r.paidAt.toISOString() : ''),
+        formatCsvCell(r.paymentMode ?? ''),
+        formatCsvCell(r.paymentReference ?? ''),
+        formatCsvCell(r.paidBy?.name ?? ''),
       ].join(','))
     } else if (type === 'students') {
       if (!isInstituteEnabled()) {
