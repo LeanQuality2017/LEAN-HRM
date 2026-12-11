@@ -93,6 +93,7 @@ model User {
   reviewsGiven     PerformanceReview[] @relation("Reviewer")
   workReportComments WorkReportComment[]
   payrollsGenerated  Payroll[]           @relation("PayrollGenerator")
+  payrollsPaid       Payroll[]           @relation("PayrollPayer")
   leaveReviews       LeaveRequest[]      @relation("LeaveReviewer")
   feesReceived       FeePayment[]        @relation("FeeReceiver")
   feesCleared        FeePayment[]        @relation("FeeClearer")
@@ -104,6 +105,7 @@ model User {
   salaryRevisionsGiven EmployeeSalaryRevision[] @relation("SalaryReviser")
   payrollRunsRun     PayrollRun[]              @relation("PayrollRunner")
   payrollRunsPrepared PayrollRun[]             @relation("PayrollPreparer")
+  payrollRunsPaid    PayrollRun[]              @relation("PayrollRunPayer")
   documentsUploaded  Document[]                @relation("DocumentUploader")
   regularisationsReviewed AttendanceRegularisation[] @relation("RegReviewer")
   latePunchesResolved LatePunchQueue[]         @relation("LatePunchResolver")
@@ -319,13 +321,17 @@ model Payroll {
   allowances    Decimal   @default(0) @db.Decimal(12, 2)
   deductions    Decimal   @default(0) @db.Decimal(12, 2)
   netPay        Decimal   @db.Decimal(12, 2)
-  status        String    @default("DRAFT") // DRAFT | PROCESSED | PAID
-  paidAt        DateTime?
-  generatedById String?
-  createdAt     DateTime  @default(now())
+  status           String    @default("DRAFT") // DRAFT | PROCESSED | PAID
+  paidAt           DateTime?
+  paymentMode      String?
+  paymentReference String?
+  paidByUserId     String?
+  generatedById    String?
+  createdAt        DateTime  @default(now())
 
   employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   generatedBy User?    @relation("PayrollGenerator", fields: [generatedById], references: [id])
+  paidBy      User?    @relation("PayrollPayer", fields: [paidByUserId], references: [id], onDelete: SetNull)
 
   @@unique([employeeId, month, year])
 }
@@ -415,10 +421,13 @@ model PayrollRun {
   status          String    @default("DRAFT") // DRAFT | LOCKED | PROCESSED | PAID
   runById         String?
   preparedById    String?
-  lockedAt        DateTime?
-  processedAt     DateTime?
-  paidAt          DateTime?
-  totalGross      Decimal   @default(0) @db.Decimal(14, 2)
+  lockedAt         DateTime?
+  processedAt      DateTime?
+  paidAt           DateTime?
+  paymentMode      String?
+  paymentReference String?
+  paidByUserId     String?
+  totalGross       Decimal   @default(0) @db.Decimal(14, 2)
   totalDeductions Decimal   @default(0) @db.Decimal(14, 2)
   totalStatutory  Decimal   @default(0) @db.Decimal(14, 2)
   totalNet        Decimal   @default(0) @db.Decimal(14, 2)
@@ -428,6 +437,7 @@ model PayrollRun {
   company     Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
   runBy       User?               @relation("PayrollRunner", fields: [runById], references: [id])
   preparedBy  User?               @relation("PayrollPreparer", fields: [preparedById], references: [id])
+  paidBy      User?               @relation("PayrollRunPayer", fields: [paidByUserId], references: [id], onDelete: SetNull)
   lines       PayrollLine[]
   adjustments PayrollAdjustment[]
   fullAndFinalOverlapCases FullAndFinalCase[]
