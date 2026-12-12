@@ -6,12 +6,14 @@ describe('log-safe redaction', () => {
     vi.unstubAllEnvs()
   })
 
-  it('redacts Prisma-like error meta, invocation text, and truncates message', () => {
+  it('redacts Prisma-like error meta, invocation text, and truncates long message', () => {
     const fakePrismaError = {
       name: 'PrismaClientKnownRequestError',
       code: 'P2002',
       message:
-        'Invalid `db.user.findUnique()` invocation in /srv/app/x.js:10:5\nUnique constraint failed on the fields: (`email`)',
+        'Invalid `db.user.findUnique()` invocation in /srv/app/x.js:10:5\nUnique constraint failed on the fields: (`email`)\n' +
+        'Argument `where`: ' +
+        'a'.repeat(160),
       meta: { target: ['email'], value: 'hr1@unihr.com' },
     }
 
@@ -21,8 +23,8 @@ describe('log-safe redaction', () => {
     expect(typeof result.message).toBe('string')
 
     const msg = result.message as string
-    expect(msg.endsWith('…<truncated>')).toBe(true)
-    const prefix = msg.slice(0, msg.length - '…<truncated>'.length)
+    expect(msg.endsWith('...<truncated>')).toBe(true)
+    const prefix = msg.slice(0, msg.length - '...<truncated>'.length)
     expect(prefix.length).toBeLessThanOrEqual(200)
 
     const serialized = JSON.stringify(result)
@@ -95,5 +97,49 @@ describe('log-safe redaction', () => {
       const serialized = JSON.stringify(redactErrorForLog(sample))
       expect(serialized).not.toContain('Invalid `db.')
     }
+  })
+
+  it('redacts Indian phone numbers without eating dates or small numbers', () => {
+    const phones = [
+      'Call +91 98765 43210 now',
+      'Call +91-98765-43210 now',
+      'Call 98765 43210 now',
+      'Call 9876543210 now',
+    ]
+
+    for (const input of phones) {
+      const out = redactSensitiveText(input)
+      expect(out).toContain('<redacted-phone>')
+      expect(out).not.toMatch(/\d{5,}/)
+      expect(/^[\x00-\x7F]*$/.test(out)).toBe(true)
+    }
+
+    expect(redactSensitiveText('250000')).toBe('<redacted-number>')
+    expect(redactSensitiveText('2026-12-08')).toBe('2026-12-08')
+    expect(redactSensitiveText('row 42')).toBe('row 42')
+    expect(redactSensitiveText('status 200')).toBe('status 200')
+  })
+
+  it('redacts shape-based PAN numbers and leaves ordinary words intact', () => {
+    const panOut = redactSensitiveText('PAN ABCDE1234F invalid')
+    expect(panOut).toBe('PAN <redacted-pan> invalid')
+    expect(/^[\x00-\x7F]*$/.test(panOut)).toBe(true)
+
+    expect(redactSensitiveText('EMPLOYEE')).toBe('EMPLOYEE')
+    // Shape-based rule [A-Z]{5}\d{4}[A-Z] also matches 5-letter-4-digit-1-letter tokens
+    expect(redactSensitiveText('ORDER1234X')).toBe('<redacted-pan>')
+  })
+
+  it('does not append truncation suffix to short Argument messages and truncates 400-char ones with ASCII', () => {
+    const shortOut = redactSensitiveText('Argument failed')
+    expect(shortOut).toBe('Argument failed')
+    expect(/^[\x00-\x7F]*$/.test(shortOut)).toBe(true)
+
+    const longInput = 'Argument ' + 'x'.repeat(391)
+    expect(longInput.length).toBe(400)
+    const longOut = redactSensitiveText(longInput)
+    expect(longOut.endsWith('...<truncated>')).toBe(true)
+    expect(longOut.length).toBe(200 + '...<truncated>'.length)
+    expect(/^[\x00-\x7F]*$/.test(longOut)).toBe(true)
   })
 })

@@ -1,5 +1,5 @@
 const PRISMA_TRUNCATE_LEN = 200
-const TRUNCATED_SUFFIX = '…<truncated>'
+const TRUNCATED_SUFFIX = '...<truncated>'
 
 /**
  * Redacts connection strings, emails, long numeric sequences, secret key-value
@@ -9,7 +9,9 @@ export function redactSensitiveText(text: string): string {
   let out = text
     .replace(/\b\w+:\/\/[^\s"'`]+/g, '<redacted-url>')
     .replace(/[\w.+-]+@[\w.-]+\.\w+/g, '<redacted-email>')
+    .replace(/(?:\+?91[\s-]?|\b)\d{5}[\s-]?\d{5}\b/g, '<redacted-phone>')
     .replace(/\b\d{6,}\b/g, '<redacted-number>')
+    .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/g, '<redacted-pan>')
     .replace(
       /(password|secret|token|api[_-]?key|authorization|biometric[_-]?key)\s*[=:]\s*[^\s,;&]+/gi,
       '$1=<redacted>'
@@ -19,7 +21,9 @@ export function redactSensitiveText(text: string): string {
     out = out
       .replace(/Invalid\s+`db\.[^`]*`(\s+invocation)?/g, '<redacted-prisma>')
       .replace(/Invalid\s+`db\./g, '<redacted-prisma>')
-    out = out.slice(0, PRISMA_TRUNCATE_LEN) + TRUNCATED_SUFFIX
+    if (out.length > PRISMA_TRUNCATE_LEN) {
+      out = out.slice(0, PRISMA_TRUNCATE_LEN) + TRUNCATED_SUFFIX
+    }
   }
 
   return out
