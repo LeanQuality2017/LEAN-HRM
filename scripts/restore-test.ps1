@@ -76,6 +76,36 @@ function Invoke-Psql {
     return (($filteredLines -join "`n").Trim())
 }
 
+function Get-ArchiveTableCounts {
+    [CmdletBinding()]
+    param(
+        [AllowEmptyString()]
+        [AllowNull()]
+        [object[]]$Lines
+    )
+
+    $tableCount = 0
+    $skippedCount = 0
+
+    $rawText = if ($null -eq $Lines) { '' } else { ($Lines -join "`n") }
+    foreach ($rawLine in ($rawText -split '\r?\n')) {
+        $line = $rawLine.Trim()
+        if ([string]::IsNullOrEmpty($line) -or $line.StartsWith(';')) {
+            continue
+        }
+        if ($line -match '^\d+;\s+\d+\s+\d+\s+TABLE\s+(?:DATA|ATTACH)\b') {
+            $skippedCount++
+        } elseif ($line -match '^\d+;\s+\d+\s+\d+\s+TABLE(?!\s+(DATA|ATTACH)\b)\s') {
+            $tableCount++
+        }
+    }
+
+    return [pscustomobject]@{
+        TableCount   = $tableCount
+        SkippedCount = $skippedCount
+    }
+}
+
 try {
     $ScratchDb = $ScratchDb.Trim()
 
@@ -156,14 +186,13 @@ try {
         throw "pg_restore --list failed: '$DumpFile' is not a readable PostgreSQL custom-format archive."
     }
 
-    $tableLines = @($listOutput | Where-Object {
-            $_ -match '^\s*;\s*\d+;\s*\d+\s+\d+\s+TABLE\s+(?!DATA\b|ATTACH\b)'
-        })
-    $expectedTableCount = $tableLines.Count
+    $counts = Get-ArchiveTableCounts -Lines $listOutput
+    $expectedTableCount = $counts.TableCount
+    $skippedTableLines = $counts.SkippedCount
     if ($expectedTableCount -le 0) {
         throw "The dump contains no TABLE entries; refusing to report PASS."
     }
-    Write-Host "[restore-test] Dump lists $expectedTableCount table(s)."
+    Write-Host "[restore-test] archive declares $expectedTableCount table definition(s) (skipped $skippedTableLines TABLE DATA/ATTACH line(s))."
 
     & docker exec $DbContainer pg_restore --no-owner --exit-on-error --no-password -U $DbUser -d $ScratchDb $remoteDump
     if ($LASTEXITCODE -ne 0) {
