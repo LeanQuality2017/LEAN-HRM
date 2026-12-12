@@ -1,12 +1,36 @@
 import { describe, it, expect } from 'vitest'
-import { mapPayslipData } from '@/lib/payroll/payslip-doc'
+import { mapPayslipData, type PayslipRenderData } from '@/lib/payroll/payslip-doc'
+
+function toPaise(n: number): number {
+  return Math.round(n * 100)
+}
+
+/**
+ * Verifies that printed payslip line items reconcile exactly with printed totals.
+ * Uses integer paise arithmetic to avoid JS float drift in the test assertion itself.
+ */
+function assertPayslipReconciles(result: PayslipRenderData, options: { hasStoredNet: boolean }) {
+  const earningsPaise = result.items
+    .filter((i) => i.type === 'EARNING')
+    .reduce((sum, i) => sum + toPaise(i.amount), 0)
+  const deductionsPaise = result.items
+    .filter((i) => i.type === 'DEDUCTION')
+    .reduce((sum, i) => sum + toPaise(i.amount), 0)
+
+  expect(earningsPaise).toBe(toPaise(result.gross))
+  expect(deductionsPaise).toBe(toPaise(result.totalDeductions))
+
+  if (!options.hasStoredNet) {
+    expect(earningsPaise - deductionsPaise).toBe(toPaise(result.netPay))
+  }
+}
 
 /**
  * Payslip display/consistency guarantees.
  *
- * The payslip mapper must round in Decimal space (ROUND_HALF_UP, 2dp) exactly like
- * the rest of the payroll engine, so the figure PRINTED on a payslip can never differ
- * from the figure STORED.
+ * The payslip mapper must round each line item half-up to 2dp in Decimal space
+ * BEFORE accumulating totals, so the printed line items always sum exactly to
+ * the printed totals.
  */
 describe('mapPayslipData - Decimal half-up rounding', () => {
   it('rounds a BASIC component of 1.005 to 1.01 (not JS float 1)', () => {
@@ -21,13 +45,13 @@ describe('mapPayslipData - Decimal half-up rounding', () => {
 
     const result = mapPayslipData(record)
 
-    // Decimal: 1.005 -> ROUND_HALF_UP 2dp -> 1.01. JS float Math.round(1.005*100)/100 -> 1.
     expect(result.gross).toBe(1.01)
     expect(result.gross).not.toBe(1)
     expect(result.items[0].amount).toBe(1.01)
+    assertPayslipReconciles(result, { hasStoredNet: false })
   })
 
-  it('sums 0.145 + 0.145 in Decimal and renders 0.29', () => {
+  it('rounds 0.145 and 0.145 to [0.15, 0.15] and sums printed lines to gross === 0.3', () => {
     const record = {
       id: 'round-sum-0145',
       month: 6,
@@ -42,15 +66,33 @@ describe('mapPayslipData - Decimal half-up rounding', () => {
 
     const result = mapPayslipData(record)
 
-    // By hand: 0.145 + 0.145 = 0.290, half-up to 2dp = 0.29.
-    // (Verified in Node: the JS float expression 0.145 + 0.145 also yields 0.29,
-    // so this case pins the Decimal-correct value rather than exposing drift.)
-    expect(result.gross).toBe(0.29)
-    // Each component is independently rounded half-up: 0.145 -> 0.15.
     expect(result.items.map((i) => i.amount)).toEqual([0.15, 0.15])
+    expect(result.gross).toBe(0.3)
+    assertPayslipReconciles(result, { hasStoredNet: false })
   })
 
-  it('renders a stored net of 1000.005 as 1000.01', () => {
+  it('rounds three earnings of 0.005 to [0.01, 0.01, 0.01] and sums to gross === 0.03', () => {
+    const record = {
+      id: 'round-sum-0005-x3',
+      month: 6,
+      year: 2026,
+      componentBreakdown: JSON.stringify({
+        earnings: [
+          { name: 'ALLOWANCE_A', amount: '0.005' },
+          { name: 'ALLOWANCE_B', amount: '0.005' },
+          { name: 'ALLOWANCE_C', amount: '0.005' },
+        ],
+      }),
+    }
+
+    const result = mapPayslipData(record)
+
+    expect(result.items.map((i) => i.amount)).toEqual([0.01, 0.01, 0.01])
+    expect(result.gross).toBe(0.03)
+    assertPayslipReconciles(result, { hasStoredNet: false })
+  })
+
+  it('renders a stored net of 1000.005 as 1000.01 (stored wins over computed 1000.00)', () => {
     const record = {
       id: 'round-net-1000005',
       month: 6,
@@ -63,9 +105,9 @@ describe('mapPayslipData - Decimal half-up rounding', () => {
 
     const result = mapPayslipData(record)
 
-    // Decimal: 1000.005 -> ROUND_HALF_UP 2dp -> 1000.01.
     expect(result.netPay).toBe(1000.01)
     expect(result.netPay).not.toBe(1000)
+    assertPayslipReconciles(result, { hasStoredNet: true })
   })
 
   it('returns every item amount as a 2-decimal value', () => {
@@ -86,9 +128,7 @@ describe('mapPayslipData - Decimal half-up rounding', () => {
 
     expect(result.items.length).toBe(3)
     for (const item of result.items) {
-      // The numeric value carries no fraction beyond paise.
       expect(Number.isInteger(Math.round(item.amount * 100))).toBe(true)
-      // The shortest string form of the number has at most 2 decimal places.
       expect(item.amount.toString()).toMatch(/^-?\d+(\.\d{1,2})?$/)
     }
 
@@ -96,6 +136,7 @@ describe('mapPayslipData - Decimal half-up rounding', () => {
     expect(byName.BASIC).toBe(1.01)
     expect(byName.HRA).toBe(8.17)
     expect(byName.ADJUSTMENT).toBe(-10.56)
+    assertPayslipReconciles(result, { hasStoredNet: false })
   })
 
   it('keeps the final 1 paise when gross exceeds deductions by exactly 0.01', () => {
@@ -111,10 +152,10 @@ describe('mapPayslipData - Decimal half-up rounding', () => {
 
     const result = mapPayslipData(record)
 
-    // No stored net is present, so netPay is derived as gross - deductions.
     expect(result.gross).toBe(100.01)
     expect(result.totalDeductions).toBe(100)
     expect(result.netPay).toBe(0.01)
+    assertPayslipReconciles(result, { hasStoredNet: false })
   })
 
   it('rounds a negative adjustment deduction -10.555 to -10.56 (never -10.55)', () => {
@@ -131,9 +172,28 @@ describe('mapPayslipData - Decimal half-up rounding', () => {
     const result = mapPayslipData(record)
 
     const adjustment = result.items.find((i) => i.name === 'ADJUSTMENT')
-    // Decimal ROUND_HALF_UP rounds away from zero: -10.555 -> -10.56.
     expect(adjustment?.amount).toBe(-10.56)
     expect(adjustment?.amount).not.toBe(-10.55)
     expect(result.totalDeductions).toBe(-10.56)
+    assertPayslipReconciles(result, { hasStoredNet: false })
+  })
+
+  it('reconciles legacy fallback path after rounding basic, allowances, and deductions', () => {
+    const record = {
+      id: 'round-legacy-fallback',
+      month: 6,
+      year: 2026,
+      basic: '0.145',
+      allowances: '0.145',
+      deductions: '0.005',
+    }
+
+    const result = mapPayslipData(record)
+
+    expect(result.items.map((i) => i.amount)).toEqual([0.15, 0.15, 0.01])
+    expect(result.gross).toBe(0.3)
+    expect(result.totalDeductions).toBe(0.01)
+    expect(result.netPay).toBe(0.29)
+    assertPayslipReconciles(result, { hasStoredNet: false })
   })
 })

@@ -160,7 +160,7 @@ export function mapPayslipData(record: any): PayslipRenderData {
 
       if (parsed.earnings && Array.isArray(parsed.earnings)) {
         for (const e of parsed.earnings) {
-          const amt = toDecimal(e.amount)
+          const amt = round(toDecimal(e.amount ?? 0), 2)
           items.push({
             name: e.name,
             amount: moneyNumber(amt),
@@ -173,7 +173,7 @@ export function mapPayslipData(record: any): PayslipRenderData {
 
       if (parsed.statutory) {
         const s = parsed.statutory
-        const pfEmployee = toDecimal(s.pf?.employee)
+        const pfEmployee = round(toDecimal(s.pf?.employee), 2)
         if (pfEmployee.greaterThan(0)) {
           items.push({
             name: 'Provident Fund (EPF)',
@@ -183,7 +183,7 @@ export function mapPayslipData(record: any): PayslipRenderData {
           })
           statutoryDeductions = add(statutoryDeductions, pfEmployee)
         }
-        const esiEmployee = toDecimal(s.esi?.employee)
+        const esiEmployee = round(toDecimal(s.esi?.employee), 2)
         if (esiEmployee.greaterThan(0)) {
           items.push({
             name: 'Employee State Insurance (ESI)',
@@ -193,7 +193,7 @@ export function mapPayslipData(record: any): PayslipRenderData {
           })
           statutoryDeductions = add(statutoryDeductions, esiEmployee)
         }
-        const professionalTax = toDecimal(s.professionalTax)
+        const professionalTax = round(toDecimal(s.professionalTax), 2)
         if (professionalTax.greaterThan(0)) {
           items.push({
             name: 'Professional Tax (PT)',
@@ -203,7 +203,7 @@ export function mapPayslipData(record: any): PayslipRenderData {
           })
           statutoryDeductions = add(statutoryDeductions, professionalTax)
         }
-        const statutoryTds = toDecimal(s.tds)
+        const statutoryTds = round(toDecimal(s.tds), 2)
         if (statutoryTds.greaterThan(0)) {
           items.push({
             name: 'Income Tax (TDS)',
@@ -213,7 +213,7 @@ export function mapPayslipData(record: any): PayslipRenderData {
           })
           statutoryDeductions = add(statutoryDeductions, statutoryTds)
         } else {
-          const recordTds = toDecimal(record.tds)
+          const recordTds = round(toDecimal(record.tds), 2)
           if (recordTds.greaterThan(0)) {
             items.push({
               name: 'Income Tax (TDS)',
@@ -228,7 +228,7 @@ export function mapPayslipData(record: any): PayslipRenderData {
 
       if (parsed.deductions && Array.isArray(parsed.deductions)) {
         for (const d of parsed.deductions) {
-          const amt = toDecimal(d.amount)
+          const amt = round(toDecimal(d.amount ?? 0), 2)
           items.push({
             name: d.name,
             amount: moneyNumber(amt),
@@ -242,6 +242,7 @@ export function mapPayslipData(record: any): PayslipRenderData {
       totalDeductions = add(totalDeductions, statutoryDeductions)
 
       const storedNet = record.net ?? record.netPay
+      // Keep the stored net when present (even if it differs by 1 paise from gross - totalDeductions)
       netPay =
         storedNet !== null && storedNet !== undefined && storedNet !== ''
           ? toDecimal(storedNet)
@@ -253,17 +254,18 @@ export function mapPayslipData(record: any): PayslipRenderData {
 
   // Fallback to legacy fields if items empty
   if (items.length === 0) {
-    const basic = toDecimal(record.basic)
-    const allowances = toDecimal(record.allowances)
-    const deductions = toDecimal(record.deductions)
+    const basic = round(toDecimal(record.basic), 2)
+    const allowances = round(toDecimal(record.allowances), 2)
+    const deductions = round(toDecimal(record.deductions), 2)
     gross =
       record.gross !== null && record.gross !== undefined && record.gross !== ''
-        ? toDecimal(record.gross)
+        ? round(toDecimal(record.gross), 2)
         : add(basic, allowances)
     totalDeductions = deductions
     statutoryDeductions = toDecimal(0)
 
     const storedNet = record.net ?? record.netPay
+    // Keep the stored net when present (even if it differs by 1 paise from gross - totalDeductions)
     netPay =
       storedNet !== null && storedNet !== undefined && storedNet !== ''
         ? toDecimal(storedNet)
