@@ -76,11 +76,18 @@ try {
     $sidecarPath = "$dumpPath.sha256"
     $tempDump = Join-Path $OutDir ".$baseName.partial"
     $tempSidecar = "$tempDump.sha256"
-    $remotePath = "/tmp/unihr-backup-$([guid]::NewGuid().ToString('N')).dump"
+    $remotePath = '/tmp/unihr-backup.dump'
 
-    # Write inside the container, then copy, to avoid text-mode redirection
-    # corrupting the binary custom-format archive on Windows.
-    & docker exec $DbContainer pg_dump -U $DbUser -d $DbName -Fc --no-password -f $remotePath
+    # Do not send the dump to a host file through PowerShell. Redirection
+    # encodes the stream as text (UTF-16LE in Windows PowerShell 5.1, UTF-8 in
+    # PowerShell 7) and corrupts the binary custom-format archive. Keep the
+    # bytes inside the container and copy the file with docker cp instead.
+    & docker exec $DbContainer rm -f $remotePath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not remove the previous in-container dump '$remotePath' (exit $LASTEXITCODE)."
+    }
+
+    & docker exec $DbContainer pg_dump -U $DbUser -Fc --no-password "--file=$remotePath" $DbName
     if ($LASTEXITCODE -ne 0) {
         throw "pg_dump failed in container '$DbContainer' (exit $LASTEXITCODE)."
     }
@@ -89,6 +96,9 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "docker cp failed while copying the dump to '$tempDump'."
     }
+
+    # The in-container file is no longer needed once the host copy exists.
+    & docker exec $DbContainer rm -f $remotePath 2>$null | Out-Null
 
     if (-not (Test-Path -LiteralPath $tempDump -PathType Leaf)) {
         throw "The copied dump is missing: '$tempDump'."
@@ -107,7 +117,8 @@ try {
         $stream.Dispose()
     }
     if ($read -ne 5 -or [System.Text.Encoding]::ASCII.GetString($header) -ne 'PGDMP') {
-        throw "Dump does not start with the pg_dump custom-format magic 'PGDMP'."
+        Remove-Item -LiteralPath $tempDump -Force -ErrorAction SilentlyContinue
+        throw "The copied archive is corrupt: its first five bytes are not the 'PGDMP' magic."
     }
 
     $hash = (Get-FileHash -LiteralPath $tempDump -Algorithm SHA256).Hash.ToLowerInvariant()

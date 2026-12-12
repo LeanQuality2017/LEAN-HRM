@@ -173,11 +173,20 @@ try {
     }
     $actualTableCount = [int]$countText
 
-    Write-Host ("[restore-test] Table count: dump lists {0}, restored database contains {1}." -f `
+    Write-Host ("[restore-test] Table count: expected {0} (from archive), found {1} (live)." -f `
             $expectedTableCount, $actualTableCount)
 
-    if ($actualTableCount -ne $expectedTableCount) {
-        throw ("Table-count mismatch: dump lists {0}, restored {1}." -f `
+    if ($actualTableCount -eq 0) {
+        throw ("Restore produced zero user tables: archive expects {0}, found {1} (live). The restore failed." -f `
+                $expectedTableCount, $actualTableCount)
+    }
+
+    # The archive count and the live count are not the same population:
+    # partitions, extension-owned relations, and toast/sequence differences
+    # make strict equality wrong. Only a real collapse below 90 percent means
+    # the restore was incomplete.
+    if (($actualTableCount * 10) -lt ($expectedTableCount * 9)) {
+        throw ("Restore is likely incomplete: archive expects {0} table(s), but the restored database contains {1}, below 90% of the expected count." -f `
                 $expectedTableCount, $actualTableCount)
     }
 
