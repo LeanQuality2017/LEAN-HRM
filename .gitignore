@@ -70,6 +70,7 @@ tool-results/
 /download/
 bun.lock
 Caddyfile
+!deploy/Caddyfile
 scripts/hrms_plan_*
 scripts/postprocess_hrms_plan.py
 
