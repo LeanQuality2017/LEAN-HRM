@@ -5,6 +5,7 @@ import { db } from '@/lib/db'
 import { logAudit } from '@/lib/audit'
 import { ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { verifyPassword } from '@/lib/password'
+import { redactErrorForLog } from '@/lib/log-safe'
 import {
   buildRateLimitKey,
   isLoginRateLimited,
@@ -112,7 +113,7 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
         return Response.json({ error: 'Invalid reference: related record does not exist' }, { status: 400 })
       }
     }
-    console.error('[API Error]', err)
+    console.error('[API Error]', redactErrorForLog(err))
     return Response.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
