@@ -3,6 +3,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Prisma } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { AUDIT_ACTIONS } from '@/lib/constants'
 import { EXPECTED, type AuthzExpectation, type HttpMethod } from '../lib/authz-matrix-manifest.data'
 import {
   compareContractEntry,
@@ -284,6 +285,17 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
       },
     })
 
+    await db.assessmentResult.create({
+      data: {
+        id: `${PREFIX}assessmentresult`,
+        companyId: compId,
+        assessmentId: `${PREFIX}assessment`,
+        studentId: `${PREFIX}student`,
+        score: 42,
+        remarks: `${PREFIX}remark`,
+      },
+    })
+
     await db.placement.create({
       data: {
         id: `${PREFIX}placement`,
@@ -317,6 +329,16 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
         action: 'CONTRACT_PROBE',
         entity: 'Company',
         entityId: compId,
+      },
+    })
+
+    await db.auditLog.create({
+      data: {
+        id: `${PREFIX}auditsync`,
+        userId,
+        action: AUDIT_ACTIONS.ATTENDANCE_SYNC,
+        entity: 'Attendance',
+        entityId: `${PREFIX}attendance`,
       },
     })
 
@@ -380,7 +402,14 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
   })
 
   it('guards all authenticated GET route response shapes against breaking drift', async () => {
-    const rawSnapshot = fs.readFileSync(SNAPSHOT_PATH, 'utf8')
+    const regenerate = process.env.CONTRACT_REGENERATE === 'true'
+    if (regenerate) {
+      console.log('[api-contract] REGENERATE MODE - existing snapshot ignored')
+    }
+    const rawSnapshot =
+      regenerate || !fs.existsSync(SNAPSHOT_PATH)
+        ? '{}'
+        : fs.readFileSync(SNAPSHOT_PATH, 'utf8')
     const snapshot = JSON.parse(rawSnapshot) as ContractSnapshot
     const nextSnapshot: ContractSnapshot = { ...snapshot }
 
