@@ -1,0 +1,749 @@
+{
+  "/api/announcements GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].archivedAt :: null",
+      "data[].archivedById :: null",
+      "data[].company :: null",
+      "data[].companyId :: null",
+      "data[].content :: string",
+      "data[].createdAt :: string",
+      "data[].createdBy :: object",
+      "data[].createdBy.name :: string",
+      "data[].createdById :: string",
+      "data[].id :: string",
+      "data[].title :: string",
+      "data[].updatedAt :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/applications GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].createdAt :: string",
+      "data[].email :: string",
+      "data[].experience :: number",
+      "data[].id :: string",
+      "data[].jobOpening :: object",
+      "data[].jobOpening.company :: object",
+      "data[].jobOpening.company.code :: string",
+      "data[].jobOpening.title :: string",
+      "data[].jobOpeningId :: string",
+      "data[].name :: string",
+      "data[].notes :: null",
+      "data[].phone :: string",
+      "data[].resumeNote :: string",
+      "data[].status :: string",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/assessments GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].batch :: object",
+      "data[].batch.course :: object",
+      "data[].batch.course.code :: string",
+      "data[].batch.course.name :: string",
+      "data[].batch.name :: string",
+      "data[].batchId :: string",
+      "data[].companyId :: string",
+      "data[].date :: string",
+      "data[].id :: string",
+      "data[].maxScore :: number",
+      "data[].results :: array",
+      "data[].results[] :: object",
+      "data[].results[].assessmentId :: string",
+      "data[].results[].companyId :: string",
+      "data[].results[].id :: string",
+      "data[].results[].remarks :: null",
+      "data[].results[].score :: number",
+      "data[].results[].student :: object",
+      "data[].results[].student.code :: string",
+      "data[].results[].student.name :: string",
+      "data[].results[].studentId :: string",
+      "data[].title :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/assets GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/assets/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/attendance GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/attendance/late-punches GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "count :: number",
+      "data :: array",
+      "ok :: boolean"
+    ]
+  },
+  "/api/attendance/regularisation GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].attendanceId :: null",
+      "data[].companyId :: string",
+      "data[].createdAt :: string",
+      "data[].date :: string",
+      "data[].employee :: object",
+      "data[].employee.employeeCode :: string",
+      "data[].employee.id :: string",
+      "data[].employee.user :: object",
+      "data[].employee.user.email :: string",
+      "data[].employee.user.name :: string",
+      "data[].employeeId :: string",
+      "data[].id :: string",
+      "data[].reason :: string",
+      "data[].requestedCheckIn :: string",
+      "data[].requestedCheckOut :: string",
+      "data[].requestedStatus :: string",
+      "data[].reviewComment :: null",
+      "data[].reviewedAt :: null",
+      "data[].reviewedById :: null",
+      "data[].reviewer :: null",
+      "data[].status :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/attendance/regularisation/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/attendance/sync GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].action :: string",
+      "data[].createdAt :: string",
+      "data[].entity :: string",
+      "data[].entityId :: null",
+      "data[].id :: string",
+      "data[].meta :: string",
+      "data[].user :: object",
+      "data[].user.email :: string",
+      "data[].user.id :: string",
+      "data[].user.name :: string",
+      "data[].user.role :: string",
+      "data[].userId :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/audit GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].action :: string",
+      "data[].createdAt :: string",
+      "data[].entity :: string",
+      "data[].entityId :: null",
+      "data[].id :: string",
+      "data[].meta :: string",
+      "data[].user :: object",
+      "data[].user.email :: string",
+      "data[].user.id :: string",
+      "data[].user.name :: string",
+      "data[].user.role :: string",
+      "data[].userId :: string",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/batches GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].capacity :: number",
+      "data[].companyId :: string",
+      "data[].course :: object",
+      "data[].course.code :: string",
+      "data[].course.name :: string",
+      "data[].courseId :: string",
+      "data[].endDate :: string",
+      "data[].id :: string",
+      "data[].name :: string",
+      "data[].startDate :: string",
+      "data[].status :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/calendar/overrides GET": {
+    "status": 400,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/calendar/week-off GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].code :: string",
+      "data[].id :: string",
+      "data[].name :: string",
+      "data[].timezone :: string",
+      "data[].type :: string",
+      "data[].updatedAt :: string",
+      "data[].weeklyOffDays :: array",
+      "data[].weeklyOffDays[] :: number",
+      "ok :: boolean"
+    ]
+  },
+  "/api/companies GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].address :: null",
+      "data[].code :: string",
+      "data[].createdAt :: string",
+      "data[].email :: null",
+      "data[].id :: string",
+      "data[].isActive :: boolean",
+      "data[].name :: string",
+      "data[].phone :: null",
+      "data[].timezone :: string",
+      "data[].type :: string",
+      "data[].updatedAt :: string",
+      "data[].weeklyOffDays :: array",
+      "data[].weeklyOffDays[] :: number",
+      "ok :: boolean"
+    ]
+  },
+  "/api/company-mail/callback GET": {
+    "status": 400,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/company-mail/messages GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/company-mail/messages/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/company-mail/messages/[id]/attachments/[attachmentId] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/company-mail/status GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: object",
+      "data.accounts :: array",
+      "data.allCompanies :: array",
+      "data.allCompanies[] :: object",
+      "data.allCompanies[].code :: string",
+      "data.allCompanies[].id :: string",
+      "data.allCompanies[].name :: string",
+      "data.allCompanies[].type :: string",
+      "data.assignedCompanies :: array",
+      "data.assignedCompanies[] :: object",
+      "data.assignedCompanies[].code :: string",
+      "data.assignedCompanies[].id :: string",
+      "data.assignedCompanies[].isPrimary :: boolean",
+      "data.assignedCompanies[].name :: string",
+      "data.assignedCompanies[].type :: string",
+      "data.canViewGlobal :: boolean",
+      "data.disclosureText :: string",
+      "data.zohoRegion :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/courses GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].code :: string",
+      "data[].companyId :: string",
+      "data[].description :: string",
+      "data[].durationWeeks :: number",
+      "data[].fee :: string",
+      "data[].id :: string",
+      "data[].name :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/documents GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/documents/[id]/download GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/documents/expiring GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "count :: number",
+      "data :: array",
+      "ok :: boolean",
+      "windowDays :: number"
+    ]
+  },
+  "/api/employees GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean"
+    ]
+  },
+  "/api/employees/[id]/quick-profile GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/export/[type] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/fees GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].amount :: string",
+      "data[].bouncedAt :: null",
+      "data[].bouncedById :: null",
+      "data[].chequeBank :: null",
+      "data[].chequeDate :: null",
+      "data[].chequeNo :: null",
+      "data[].clearedAt :: null",
+      "data[].clearedById :: null",
+      "data[].companyId :: string",
+      "data[].course :: null",
+      "data[].courseId :: null",
+      "data[].id :: string",
+      "data[].idempotencyKey :: null",
+      "data[].invoiceNo :: string",
+      "data[].kind :: string",
+      "data[].method :: string",
+      "data[].note :: string",
+      "data[].paidAt :: string",
+      "data[].reason :: null",
+      "data[].receiptNo :: string",
+      "data[].receivedBy :: object",
+      "data[].receivedBy.name :: string",
+      "data[].receivedById :: string",
+      "data[].reference :: null",
+      "data[].referenceDisplay :: null",
+      "data[].refundOfId :: null",
+      "data[].status :: string",
+      "data[].student :: object",
+      "data[].student.code :: string",
+      "data[].student.name :: string",
+      "data[].studentId :: string",
+      "data[].voidReason :: null",
+      "data[].voidedAt :: null",
+      "data[].voidedById :: null",
+      "ok :: boolean"
+    ]
+  },
+  "/api/holidays GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].companyId :: string",
+      "data[].date :: string",
+      "data[].id :: string",
+      "data[].isOptional :: boolean",
+      "data[].name :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/holidays/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/jobs GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean"
+    ]
+  },
+  "/api/kpis GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean"
+    ]
+  },
+  "/api/leave/accrual GET": {
+    "status": 400,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/leaves GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/leaves/balance GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean"
+    ]
+  },
+  "/api/notifications GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/payroll GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/payroll/[id]/exceptions GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/payroll/[id]/pdf GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/payroll/adjustments GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].amount :: string",
+      "data[].appliedAt :: null",
+      "data[].appliedRun :: null",
+      "data[].appliedRunId :: null",
+      "data[].company :: object",
+      "data[].company.code :: string",
+      "data[].company.id :: string",
+      "data[].company.name :: string",
+      "data[].companyId :: string",
+      "data[].createdAt :: string",
+      "data[].creditDays :: null",
+      "data[].employee :: object",
+      "data[].employee.employeeCode :: string",
+      "data[].employee.id :: string",
+      "data[].employee.user :: object",
+      "data[].employee.user.name :: string",
+      "data[].employeeId :: string",
+      "data[].id :: string",
+      "data[].reason :: string",
+      "data[].sourceLatePunchId :: null",
+      "data[].status :: string",
+      "data[].targetMonth :: number",
+      "data[].targetYear :: number",
+      "data[].type :: string",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/payroll/settlement GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/payroll/settlement/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/payroll/settlement/[id]/statement GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/placements GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].companyId :: string",
+      "data[].companyName :: string",
+      "data[].id :: string",
+      "data[].placedAt :: string",
+      "data[].role :: string",
+      "data[].salary :: string",
+      "data[].status :: string",
+      "data[].student :: object",
+      "data[].student.code :: string",
+      "data[].student.name :: string",
+      "data[].student.qualification :: string",
+      "data[].studentId :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/reviews GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean"
+    ]
+  },
+  "/api/shift-assignments GET": {
+    "status": 400,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/shifts GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].breakMinutes :: number",
+      "data[].companyId :: string",
+      "data[].createdAt :: string",
+      "data[].endTime :: string",
+      "data[].graceMinutes :: number",
+      "data[].id :: string",
+      "data[].isDefault :: boolean",
+      "data[].name :: string",
+      "data[].startTime :: string",
+      "data[].weekoffMultiplier :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/shifts/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/students GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: object",
+      "data[].code :: string",
+      "data[].companyId :: string",
+      "data[].createdAt :: string",
+      "data[].email :: string",
+      "data[].enrollments :: array",
+      "data[].enrollments[] :: object",
+      "data[].enrollments[].batch :: object",
+      "data[].enrollments[].batch.capacity :: number",
+      "data[].enrollments[].batch.companyId :: string",
+      "data[].enrollments[].batch.course :: object",
+      "data[].enrollments[].batch.course.code :: string",
+      "data[].enrollments[].batch.course.companyId :: string",
+      "data[].enrollments[].batch.course.description :: string",
+      "data[].enrollments[].batch.course.durationWeeks :: number",
+      "data[].enrollments[].batch.course.fee :: string",
+      "data[].enrollments[].batch.course.id :: string",
+      "data[].enrollments[].batch.course.name :: string",
+      "data[].enrollments[].batch.courseId :: string",
+      "data[].enrollments[].batch.endDate :: string",
+      "data[].enrollments[].batch.id :: string",
+      "data[].enrollments[].batch.name :: string",
+      "data[].enrollments[].batch.startDate :: string",
+      "data[].enrollments[].batch.status :: string",
+      "data[].enrollments[].batchId :: string",
+      "data[].enrollments[].companyId :: string",
+      "data[].enrollments[].enrolledAt :: string",
+      "data[].enrollments[].id :: string",
+      "data[].enrollments[].status :: string",
+      "data[].enrollments[].studentId :: string",
+      "data[].id :: string",
+      "data[].name :: string",
+      "data[].payments :: array",
+      "data[].payments[] :: object",
+      "data[].payments[].amount :: string",
+      "data[].payments[].bouncedAt :: null",
+      "data[].payments[].bouncedById :: null",
+      "data[].payments[].chequeBank :: null",
+      "data[].payments[].chequeDate :: null",
+      "data[].payments[].chequeNo :: null",
+      "data[].payments[].clearedAt :: null",
+      "data[].payments[].clearedById :: null",
+      "data[].payments[].companyId :: string",
+      "data[].payments[].courseId :: null",
+      "data[].payments[].id :: string",
+      "data[].payments[].idempotencyKey :: null",
+      "data[].payments[].invoiceNo :: string",
+      "data[].payments[].kind :: string",
+      "data[].payments[].method :: string",
+      "data[].payments[].note :: string",
+      "data[].payments[].paidAt :: string",
+      "data[].payments[].reason :: null",
+      "data[].payments[].receivedById :: string",
+      "data[].payments[].reference :: null",
+      "data[].payments[].referenceDisplay :: null",
+      "data[].payments[].refundOfId :: null",
+      "data[].payments[].status :: string",
+      "data[].payments[].studentId :: string",
+      "data[].payments[].voidReason :: null",
+      "data[].payments[].voidedAt :: null",
+      "data[].payments[].voidedById :: null",
+      "data[].phone :: string",
+      "data[].qualification :: string",
+      "data[].status :: string",
+      "data[].userId :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/training GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/work-reports GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  }
+}
