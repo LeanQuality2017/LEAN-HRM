@@ -106,6 +106,12 @@ export function computeLop(
   // Cap unworked calendar days to total calendar days
   unworkedCalendarDays = min(unworkedCalendarDays, calendarDaysDecimal)
 
+  // ROUNDING POLICY: per-component round, then sum. Each LOP component is rounded to
+  // 2dp on its own and the total is the SUM of those rounded components. The payslip
+  // prints the components, so the printed components must add up to the printed total.
+  // Do NOT switch this to exact-sum-then-round: it can make the printed lines disagree
+  // with the printed total.
+
   // Convert unworked calendar days to the pay rule's basis
   const unworkedBasisDays = round(
     div(unworkedCalendarDays.mul(totalMonthDays), calendarDaysDecimal),
@@ -113,10 +119,11 @@ export function computeLop(
   )
 
   // Add attendance LOP (loss-of-pay reported during active employment)
-  const attendanceLop = toDecimal(summary?.lopDays ?? 0)
+  const attendanceLop = round(toDecimal(summary?.lopDays ?? 0), 2)
 
   // Total LOP is the sum of unworked join/exit days and attendance LOP, capped at totalMonthDays
-  const lopDays = round(min(totalMonthDays, add(unworkedBasisDays, attendanceLop)), 2)
+  const lopDaysRaw = add(unworkedBasisDays, attendanceLop)
+  const lopDays = min(totalMonthDays, lopDaysRaw)
 
   // Paid days = totalMonthDays - lopDays
   const paidDays = round(max(ZERO, sub(totalMonthDays, lopDays)), 2)
