@@ -58,12 +58,52 @@ function Invoke-Psql {
         [string]$Sql
     )
 
-    $output = & docker exec $DbContainer psql -U $DbUser -d $Database -X -q -w -v ON_ERROR_STOP=1 -c $Sql 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw ("psql failed on database '{0}' (exit {1}): {2}" -f `
-                $Database, $LASTEXITCODE, (($output | Out-String).Trim()))
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & docker exec $DbContainer psql -U $DbUser -d $Database -X -q -w -v ON_ERROR_STOP=1 -c $Sql 2>&1
+        $nativeExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
     }
-    return (($output | Out-String).Trim())
+
+    $lines = @($output | Where-Object { $null -ne $_ } | ForEach-Object { $_.ToString() })
+    if ($nativeExitCode -ne 0) {
+        throw ("psql failed on database '{0}' (exit {1}): {2}" -f `
+                $Database, $nativeExitCode, (($lines -join "`n").Trim()))
+    }
+    $filteredLines = @($lines | Where-Object { $_ -notmatch '^NOTICE:' })
+    return (($filteredLines -join "`n").Trim())
+}
+
+function Get-ArchiveTableCounts {
+    [CmdletBinding()]
+    param(
+        [AllowEmptyString()]
+        [AllowNull()]
+        [object[]]$Lines
+    )
+
+    $tableCount = 0
+    $skippedCount = 0
+
+    $rawText = if ($null -eq $Lines) { '' } else { ($Lines -join "`n") }
+    foreach ($rawLine in ($rawText -split '\r?\n')) {
+        $line = $rawLine.Trim()
+        if ([string]::IsNullOrEmpty($line) -or $line.StartsWith(';')) {
+            continue
+        }
+        if ($line -match '^\d+;\s+\d+\s+\d+\s+TABLE\s+(?:DATA|ATTACH)\b') {
+            $skippedCount++
+        } elseif ($line -match '^\d+;\s+\d+\s+\d+\s+TABLE(?!\s+(DATA|ATTACH)\b)\s') {
+            $tableCount++
+        }
+    }
+
+    return [pscustomobject]@{
+        TableCount   = $tableCount
+        SkippedCount = $skippedCount
+    }
 }
 
 try {
@@ -146,14 +186,13 @@ try {
         throw "pg_restore --list failed: '$DumpFile' is not a readable PostgreSQL custom-format archive."
     }
 
-    $tableLines = @($listOutput | Where-Object {
-            $_ -match '^\s*;\s*\d+;\s*\d+\s+\d+\s+TABLE\s+(?!DATA\b|ATTACH\b)'
-        })
-    $expectedTableCount = $tableLines.Count
+    $counts = Get-ArchiveTableCounts -Lines $listOutput
+    $expectedTableCount = $counts.TableCount
+    $skippedTableLines = $counts.SkippedCount
     if ($expectedTableCount -le 0) {
         throw "The dump contains no TABLE entries; refusing to report PASS."
     }
-    Write-Host "[restore-test] Dump lists $expectedTableCount table(s)."
+    Write-Host "[restore-test] archive declares $expectedTableCount table definition(s) (skipped $skippedTableLines TABLE DATA/ATTACH line(s))."
 
     & docker exec $DbContainer pg_restore --no-owner --exit-on-error --no-password -U $DbUser -d $ScratchDb $remoteDump
     if ($LASTEXITCODE -ne 0) {
@@ -161,13 +200,22 @@ try {
     }
 
     $countSql = "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p','u') AND n.nspname NOT IN ('pg_catalog','information_schema','pg_toast');"
-    $countOutput = & docker exec $DbContainer psql -U $DbUser -d $ScratchDb -X -q -w -t -A -v ON_ERROR_STOP=1 -c $countSql 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw ("Table-count query failed on scratch database '{0}' (exit {1}): {2}" -f `
-                $ScratchDb, $LASTEXITCODE, (($countOutput | Out-String).Trim()))
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $countOutput = & docker exec $DbContainer psql -U $DbUser -d $ScratchDb -X -q -w -t -A -v ON_ERROR_STOP=1 -c $countSql 2>&1
+        $countExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
     }
 
-    $countText = (($countOutput | Out-String).Trim())
+    $countLines = @($countOutput | Where-Object { $null -ne $_ } | ForEach-Object { $_.ToString() })
+    if ($countExitCode -ne 0) {
+        throw ("Table-count query failed on scratch database '{0}' (exit {1}): {2}" -f `
+                $ScratchDb, $countExitCode, (($countLines -join "`n").Trim()))
+    }
+
+    $countText = (($countLines | Where-Object { $_ -notmatch '^NOTICE:' }) -join "`n").Trim()
     if ($countText -notmatch '^\d+$') {
         throw "Unexpected table-count output: '$countText'."
     }
