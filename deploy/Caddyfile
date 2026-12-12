@@ -1,0 +1,68 @@
+# =============================================================================
+# UniHR - Caddy 2 reverse proxy (TLS termination)
+# =============================================================================
+#
+# This file is a deployment template. It contains no credentials.
+#
+# BEFORE THE FIRST START
+#   1. Replace hrm.example.com below with the real hostname.
+#   2. Create a DNS A record for that hostname pointing at this host's public
+#      IPv4 address. Add an AAAA record only if this host has working IPv6.
+#      Caddy cannot obtain a Let's Encrypt certificate until the name resolves
+#      to this machine from the public internet.
+#   3. Make sure TCP ports 80 and 443 are free and reachable. Caddy uses port
+#      80 for the ACME HTTP challenge and the HTTP->HTTPS redirect, and port
+#      443 for HTTPS. A firewall or another web server on either port will
+#      block certificate issuance.
+#   4. The UniHR app must already be listening on 127.0.0.1:3000. With the
+#      compose file in this repository that means the app container's port
+#      3000 is published to the host.
+#
+# SCOPE
+#   This config claims exactly one hostname. It does not modify DNS, cPanel,
+#   or any other site: existing domains and subdomains hosted elsewhere
+#   (including GoDaddy cPanel sites) are unaffected. Only hrm.example.com is
+#   served by this Caddy instance.
+#
+# HSTS
+#   The UniHR application already sends Strict-Transport-Security. Do NOT
+#   uncomment the HSTS header below while the app sets it: duplicate headers
+#   are invalid and can cause inconsistent browser behaviour. The directive
+#   is kept here only as documentation of the intended policy.
+# =============================================================================
+
+{
+	email admin@example.com
+
+	# Use the Let's Encrypt production directory. While testing DNS and
+	# firewall changes, temporarily switch to the staging URL to avoid
+	# Let's Encrypt rate limits:
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+}
+
+hrm.example.com {
+	# Caddy obtains and renews the certificate automatically from Let's
+	# Encrypt and serves the HTTP->HTTPS redirect on port 80. No separate
+	# http:// site block is required.
+
+	# Compression is available but left off until it is benchmarked against
+	# the application's own responses.
+	# encode zstd gzip
+
+	# Do NOT enable: the app already sets HSTS (see the HSTS note above).
+	# header {
+	# 	Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	# }
+
+	# Access logging, if the host has a writable /var/log/caddy directory.
+	# log {
+	# 	output file /var/log/caddy/hrm.example.com.log {
+	# 		roll_size 50MiB
+	# 		roll_keep 5
+	# 	}
+	# 	format json
+	# }
+
+	reverse_proxy 127.0.0.1:3000
+}
