@@ -1,0 +1,339 @@
+import { ADMIN_ROLES, HR_ROLES, MANAGEMENT_ROLES, ROLES, STAFF_ROLES } from '@/lib/constants'
+
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT'
+
+export type AuthzExpectation =
+  | readonly string[]
+  | 'SESSION_ONLY'
+  | 'PUBLIC'
+  | 'HMAC'
+  | 'UNREVIEWED'
+
+export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectation>>> = {
+  '/api/announcements': {
+    GET: 'SESSION_ONLY',
+    POST: MANAGEMENT_ROLES,
+  },
+  '/api/announcements/[id]': {
+    PATCH: [ROLES.SUPER_ADMIN],
+  },
+  '/api/announcements/[id]/archive': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/applications': {
+    GET: MANAGEMENT_ROLES,
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+  },
+  '/api/assessments': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/assets': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+  },
+  '/api/assets/[id]': {
+    GET: HR_ROLES,
+    PATCH: HR_ROLES,
+  },
+  '/api/assets/[id]/issue': {
+    POST: HR_ROLES,
+  },
+  '/api/assets/[id]/return': {
+    POST: HR_ROLES,
+  },
+  '/api/assignments': {
+    POST: ['SUPER_ADMIN', 'COMPANY_ADMIN'],
+    PATCH: ['SUPER_ADMIN', 'COMPANY_ADMIN'],
+    DELETE: ['SUPER_ADMIN', 'COMPANY_ADMIN'],
+  },
+  '/api/attendance': {
+    GET: 'SESSION_ONLY',
+    POST: ['COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'],
+    PATCH: HR_ROLES,
+  },
+  '/api/attendance/late-punches': {
+    GET: HR_ROLES,
+  },
+  '/api/attendance/late-punches/[id]/resolve': {
+    POST: HR_ROLES,
+  },
+  '/api/attendance/regularisation': {
+    GET: STAFF_ROLES,
+    POST: STAFF_ROLES,
+  },
+  '/api/attendance/regularisation/[id]': {
+    GET: STAFF_ROLES,
+    PATCH: MANAGEMENT_ROLES,
+  },
+  '/api/attendance/sync': {
+    GET: ADMIN_ROLES,
+    // Machine-to-machine biometric device endpoint authenticated via x-api-key (BIOMETRIC_API_KEY)
+    POST: 'HMAC',
+  },
+  '/api/audit': {
+    GET: HR_ROLES,
+  },
+  '/api/auth/[...nextauth]': {
+    // NextAuth credential/session handler; handles sign-in before a session exists
+    GET: 'PUBLIC',
+    // NextAuth credential/session handler; handles sign-in before a session exists
+    POST: 'PUBLIC',
+  },
+  '/api/auth/change-password': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/auth/clear-session': {
+    // Clears stale/invalid NextAuth cookies when no valid session is present
+    GET: 'PUBLIC',
+  },
+  '/api/auth/forgot-password': {
+    // Unauthenticated password-reset request endpoint
+    POST: 'PUBLIC',
+  },
+  '/api/auth/reset-password': {
+    // Unauthenticated password-reset completion endpoint using one-time token
+    POST: 'PUBLIC',
+  },
+  '/api/batches': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/calendar/overrides': {
+    GET: STAFF_ROLES,
+    POST: [ROLES.SUPER_ADMIN],
+    DELETE: [ROLES.SUPER_ADMIN],
+  },
+  '/api/calendar/week-off': {
+    GET: HR_ROLES,
+    PATCH: ADMIN_ROLES,
+  },
+  '/api/companies': {
+    GET: 'SESSION_ONLY',
+    PATCH: [ROLES.SUPER_ADMIN],
+  },
+  '/api/company-mail/callback': {
+    GET: STAFF_ROLES,
+  },
+  '/api/company-mail/connect': {
+    POST: STAFF_ROLES,
+  },
+  '/api/company-mail/disconnect': {
+    POST: STAFF_ROLES,
+  },
+  '/api/company-mail/messages': {
+    GET: STAFF_ROLES,
+  },
+  '/api/company-mail/messages/[id]': {
+    GET: STAFF_ROLES,
+  },
+  '/api/company-mail/messages/[id]/attachments/[attachmentId]': {
+    GET: STAFF_ROLES,
+  },
+  '/api/company-mail/send': {
+    POST: STAFF_ROLES,
+  },
+  '/api/company-mail/status': {
+    GET: STAFF_ROLES,
+  },
+  '/api/company-mail/sync': {
+    POST: STAFF_ROLES,
+  },
+  '/api/courses': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/documents': {
+    GET: 'SESSION_ONLY',
+  },
+  '/api/documents/[id]/download': {
+    GET: 'SESSION_ONLY',
+  },
+  '/api/documents/expiring': {
+    GET: 'SESSION_ONLY',
+  },
+  '/api/documents/mock-upload': {
+    // Local mock S3 presigned PUT endpoint authenticated via HMAC-signed key/exp/sig query params
+    PUT: 'HMAC',
+  },
+  '/api/documents/presign': {
+    POST: 'SESSION_ONLY',
+  },
+  '/api/employees': {
+    GET: 'SESSION_ONLY',
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+  },
+  '/api/employees/[id]/quick-profile': {
+    GET: HR_ROLES,
+  },
+  '/api/enroll': {
+    POST: HR_ROLES,
+  },
+  '/api/export/[type]': {
+    GET: HR_ROLES,
+  },
+  '/api/fees': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+    DELETE: 'SESSION_ONLY',
+  },
+  '/api/fees/[id]/cheque': {
+    POST: HR_ROLES,
+  },
+  '/api/fees/[id]/void': {
+    POST: ADMIN_ROLES,
+  },
+  '/api/fees/refund': {
+    POST: HR_ROLES,
+  },
+  '/api/health': {
+    // Public liveness probe for Docker/load-balancer healthchecks
+    GET: 'PUBLIC',
+  },
+  '/api/holidays': {
+    GET: STAFF_ROLES,
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/holidays/[id]': {
+    GET: STAFF_ROLES,
+    PATCH: [ROLES.SUPER_ADMIN],
+    DELETE: [ROLES.SUPER_ADMIN],
+  },
+  '/api/jobs': {
+    GET: 'SESSION_ONLY',
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+  },
+  '/api/kpis': {
+    GET: 'SESSION_ONLY',
+    POST: MANAGEMENT_ROLES,
+    PATCH: MANAGEMENT_ROLES,
+  },
+  '/api/leave/accrual': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+  },
+  '/api/leaves': {
+    GET: 'SESSION_ONLY',
+    POST: STAFF_ROLES,
+  },
+  '/api/leaves/[id]': {
+    PATCH: HR_ROLES,
+  },
+  '/api/leaves/balance': {
+    GET: 'SESSION_ONLY',
+  },
+  '/api/notifications': {
+    GET: 'SESSION_ONLY',
+    PATCH: 'SESSION_ONLY',
+  },
+  '/api/payroll': {
+    GET: 'SESSION_ONLY',
+    POST: ADMIN_ROLES,
+    PATCH: ADMIN_ROLES,
+  },
+  '/api/payroll/[id]/exceptions': {
+    GET: ADMIN_ROLES,
+    POST: ADMIN_ROLES,
+  },
+  '/api/payroll/[id]/pdf': {
+    GET: 'SESSION_ONLY',
+  },
+  '/api/payroll/[id]/revert': {
+    POST: ADMIN_ROLES,
+  },
+  '/api/payroll/adjustments': {
+    GET: ADMIN_ROLES,
+    POST: ADMIN_ROLES,
+  },
+  '/api/payroll/adjustments/[id]': {
+    DELETE: ADMIN_ROLES,
+  },
+  '/api/payroll/settlement': {
+    GET: [ROLES.SUPER_ADMIN, ROLES.HR],
+    POST: [ROLES.SUPER_ADMIN, ROLES.HR],
+  },
+  '/api/payroll/settlement/[id]': {
+    GET: [ROLES.SUPER_ADMIN, ROLES.HR],
+  },
+  '/api/payroll/settlement/[id]/compute-salary': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/payroll/settlement/[id]/line-items': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/payroll/settlement/[id]/line-items/[lineItemId]': {
+    DELETE: [ROLES.SUPER_ADMIN],
+  },
+  '/api/payroll/settlement/[id]/overlap-review': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/payroll/settlement/[id]/statement': {
+    GET: [ROLES.SUPER_ADMIN],
+  },
+  '/api/payroll/settlement/[id]/status': {
+    PATCH: [ROLES.SUPER_ADMIN, ROLES.HR],
+  },
+  '/api/placements': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/profile': {
+    PATCH: 'SESSION_ONLY',
+  },
+  '/api/reviews': {
+    GET: 'SESSION_ONLY',
+    POST: MANAGEMENT_ROLES,
+    PATCH: MANAGEMENT_ROLES,
+  },
+  '/api/shift-assignments': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+  },
+  '/api/shifts': {
+    GET: STAFF_ROLES,
+    POST: HR_ROLES,
+  },
+  '/api/shifts/[id]': {
+    GET: STAFF_ROLES,
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/students': {
+    GET: [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.STUDENT],
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/training': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+  },
+  '/api/training/[id]': {
+    PATCH: HR_ROLES,
+  },
+  '/api/users': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/users/reset-password': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/work-reports': {
+    GET: 'SESSION_ONLY',
+    POST: STAFF_ROLES,
+  },
+  '/api/work-reports/[id]': {
+    PATCH: MANAGEMENT_ROLES,
+  },
+}
