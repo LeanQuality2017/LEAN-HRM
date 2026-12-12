@@ -1,3 +1,9 @@
+# POSTGRES_PASSWORD is required and has no default.
+# It is interpolated directly into DATABASE_URL, so it must be URL-safe:
+# the generated value may contain ONLY A-Z a-z 0-9 and _ - .
+#   GOOD:   -join ((48..57)+(65..90)+(97..122)|Get-Random -Count 48 | % {[char]$_})
+#   BAD:    openssl rand -base64 32   ('+', '/', '=' break the connection string,
+#                                      producing "TypeError: Invalid URL")
 services:
   db:
     image: postgres:16-alpine
