@@ -1,6 +1,6 @@
 import { db } from '@/lib/db'
 import { Prisma } from '@prisma/client'
-import { parseEarningsBreakdown, serializeMoney } from './money'
+import { add, parseEarningsBreakdown, round, serializeMoney, sub, toDecimal } from './money'
 import {
   Document,
   Paragraph,
@@ -75,6 +75,15 @@ const MONTH_NAMES = [
 ]
 
 /**
+ * Rounds a monetary value half-up to 2dp in Decimal space, then converts to a JS number
+ * for the public render contract. The conversion happens only AFTER rounding, so the
+ * printed figure matches the stored Decimal figure.
+ */
+function moneyNumber(v: Prisma.Decimal | string | number | null | undefined): number {
+  return Number(serializeMoney(v))
+}
+
+/**
  * Pure data-mapping function:
  * Converts raw database records (Payroll or PayrollLine) into a normalized PayslipRenderData contract.
  * Pure, side-effect free, testable without DB access.
@@ -130,12 +139,12 @@ export function mapPayslipData(record: any): PayslipRenderData {
 
   // 4. Breakdown components & attendance metrics
   const items: PayslipItem[] = []
-  let daysPaid = 30
-  let lopDays = 0
-  let gross = 0
-  let statutoryDeductions = 0
-  let totalDeductions = 0
-  let netPay = 0
+  let daysPaid = toDecimal(30)
+  let lopDays = toDecimal(0)
+  let gross = toDecimal(0)
+  let statutoryDeductions = toDecimal(0)
+  let totalDeductions = toDecimal(0)
+  let netPay = toDecimal(0)
 
   if (record.componentBreakdown) {
     try {
@@ -145,91 +154,99 @@ export function mapPayslipData(record: any): PayslipRenderData {
           : record.componentBreakdown
 
       if (parsed.attendance) {
-        daysPaid = Number(parsed.attendance.paidDays ?? 30)
-        lopDays = Number(parsed.attendance.lopDays ?? 0)
+        daysPaid = toDecimal(parsed.attendance.paidDays ?? 30)
+        lopDays = toDecimal(parsed.attendance.lopDays ?? 0)
       }
 
       if (parsed.earnings && Array.isArray(parsed.earnings)) {
         for (const e of parsed.earnings) {
-          const amt = Number(e.amount ?? 0)
+          const amt = round(toDecimal(e.amount ?? 0), 2)
           items.push({
             name: e.name,
-            amount: amt,
+            amount: moneyNumber(amt),
             type: 'EARNING',
             category: e.name === 'BASIC' ? 'BASIC' : 'ALLOWANCE',
           })
-          gross += amt
+          gross = add(gross, amt)
         }
       }
 
       if (parsed.statutory) {
         const s = parsed.statutory
-        if (s.pf && Number(s.pf.employee ?? 0) > 0) {
-          const amt = Number(s.pf.employee)
+        const pfEmployee = round(toDecimal(s.pf?.employee), 2)
+        if (pfEmployee.greaterThan(0)) {
           items.push({
             name: 'Provident Fund (EPF)',
-            amount: amt,
+            amount: moneyNumber(pfEmployee),
             type: 'DEDUCTION',
             category: 'STATUTORY',
           })
-          statutoryDeductions += amt
+          statutoryDeductions = add(statutoryDeductions, pfEmployee)
         }
-        if (s.esi && Number(s.esi.employee ?? 0) > 0) {
-          const amt = Number(s.esi.employee)
+        const esiEmployee = round(toDecimal(s.esi?.employee), 2)
+        if (esiEmployee.greaterThan(0)) {
           items.push({
             name: 'Employee State Insurance (ESI)',
-            amount: amt,
+            amount: moneyNumber(esiEmployee),
             type: 'DEDUCTION',
             category: 'STATUTORY',
           })
-          statutoryDeductions += amt
+          statutoryDeductions = add(statutoryDeductions, esiEmployee)
         }
-        if (s.professionalTax && Number(s.professionalTax ?? 0) > 0) {
-          const amt = Number(s.professionalTax)
+        const professionalTax = round(toDecimal(s.professionalTax), 2)
+        if (professionalTax.greaterThan(0)) {
           items.push({
             name: 'Professional Tax (PT)',
-            amount: amt,
+            amount: moneyNumber(professionalTax),
             type: 'DEDUCTION',
             category: 'STATUTORY',
           })
-          statutoryDeductions += amt
+          statutoryDeductions = add(statutoryDeductions, professionalTax)
         }
-        if (s.tds && Number(s.tds ?? 0) > 0) {
-          const amt = Number(s.tds)
+        const statutoryTds = round(toDecimal(s.tds), 2)
+        if (statutoryTds.greaterThan(0)) {
           items.push({
             name: 'Income Tax (TDS)',
-            amount: amt,
+            amount: moneyNumber(statutoryTds),
             type: 'DEDUCTION',
             category: 'STATUTORY',
           })
-          statutoryDeductions += amt
-        } else if (record.tds && Number(record.tds) > 0) {
-          const amt = Number(record.tds)
-          items.push({
-            name: 'Income Tax (TDS)',
-            amount: amt,
-            type: 'DEDUCTION',
-            category: 'STATUTORY',
-          })
-          statutoryDeductions += amt
+          statutoryDeductions = add(statutoryDeductions, statutoryTds)
+        } else {
+          const recordTds = round(toDecimal(record.tds), 2)
+          if (recordTds.greaterThan(0)) {
+            items.push({
+              name: 'Income Tax (TDS)',
+              amount: moneyNumber(recordTds),
+              type: 'DEDUCTION',
+              category: 'STATUTORY',
+            })
+            statutoryDeductions = add(statutoryDeductions, recordTds)
+          }
         }
       }
 
       if (parsed.deductions && Array.isArray(parsed.deductions)) {
         for (const d of parsed.deductions) {
-          const amt = Number(d.amount ?? 0)
+          const amt = round(toDecimal(d.amount ?? 0), 2)
           items.push({
             name: d.name,
-            amount: amt,
+            amount: moneyNumber(amt),
             type: 'DEDUCTION',
             category: 'OTHER',
           })
-          totalDeductions += amt
+          totalDeductions = add(totalDeductions, amt)
         }
       }
 
-      totalDeductions += statutoryDeductions
-      netPay = Number(record.net ?? record.netPay ?? gross - totalDeductions)
+      totalDeductions = add(totalDeductions, statutoryDeductions)
+
+      const storedNet = record.net ?? record.netPay
+      // Keep the stored net when present (even if it differs by 1 paise from gross - totalDeductions)
+      netPay =
+        storedNet !== null && storedNet !== undefined && storedNet !== ''
+          ? toDecimal(storedNet)
+          : sub(gross, totalDeductions)
     } catch {
       // Fallback below
     }
@@ -237,20 +254,29 @@ export function mapPayslipData(record: any): PayslipRenderData {
 
   // Fallback to legacy fields if items empty
   if (items.length === 0) {
-    const basic = Number(record.basic ?? 0)
-    const allowances = Number(record.allowances ?? 0)
-    const deductions = Number(record.deductions ?? 0)
-    gross = Number(record.gross ?? basic + allowances)
+    const basic = round(toDecimal(record.basic), 2)
+    const allowances = round(toDecimal(record.allowances), 2)
+    const deductions = round(toDecimal(record.deductions), 2)
+    gross =
+      record.gross !== null && record.gross !== undefined && record.gross !== ''
+        ? round(toDecimal(record.gross), 2)
+        : add(basic, allowances)
     totalDeductions = deductions
-    statutoryDeductions = 0
-    netPay = Number(record.netPay ?? gross - totalDeductions)
+    statutoryDeductions = toDecimal(0)
 
-    items.push({ name: 'Basic Salary', amount: basic, type: 'EARNING', category: 'BASIC' })
-    items.push({ name: 'Allowances', amount: allowances, type: 'EARNING', category: 'ALLOWANCE' })
-    items.push({ name: 'Deductions', amount: deductions, type: 'DEDUCTION', category: 'OTHER' })
+    const storedNet = record.net ?? record.netPay
+    // Keep the stored net when present (even if it differs by 1 paise from gross - totalDeductions)
+    netPay =
+      storedNet !== null && storedNet !== undefined && storedNet !== ''
+        ? toDecimal(storedNet)
+        : sub(gross, totalDeductions)
 
-    daysPaid = Number(record.daysPaid ?? 30)
-    lopDays = Number(record.lopDays ?? 0)
+    items.push({ name: 'Basic Salary', amount: moneyNumber(basic), type: 'EARNING', category: 'BASIC' })
+    items.push({ name: 'Allowances', amount: moneyNumber(allowances), type: 'EARNING', category: 'ALLOWANCE' })
+    items.push({ name: 'Deductions', amount: moneyNumber(deductions), type: 'DEDUCTION', category: 'OTHER' })
+
+    daysPaid = toDecimal(record.daysPaid ?? 30)
+    lopDays = toDecimal(record.lopDays ?? 0)
   }
 
   return {
@@ -264,14 +290,14 @@ export function mapPayslipData(record: any): PayslipRenderData {
       periodLabel: `${monthName} ${year}`,
     },
     attendance: {
-      daysPaid: Math.round(daysPaid * 100) / 100,
-      lopDays: Math.round(lopDays * 100) / 100,
+      daysPaid: moneyNumber(daysPaid),
+      lopDays: moneyNumber(lopDays),
     },
     items,
-    gross: Math.round(gross * 100) / 100,
-    statutoryDeductions: Math.round(statutoryDeductions * 100) / 100,
-    totalDeductions: Math.round(totalDeductions * 100) / 100,
-    netPay: Math.round(netPay * 100) / 100,
+    gross: moneyNumber(gross),
+    statutoryDeductions: moneyNumber(statutoryDeductions),
+    totalDeductions: moneyNumber(totalDeductions),
+    netPay: moneyNumber(netPay),
     status: record.status || record.run?.status || 'DRAFT',
     generatedAt: record.createdAt ? new Date(record.createdAt).toISOString() : null,
     paidAt: record.paidAt ? new Date(record.paidAt).toISOString() : null,
@@ -463,7 +489,7 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
   const earnings = data.items.filter((i) => i.type === 'EARNING')
   for (const earn of earnings) {
     doc.drawText(earn.name, 60, tableY, { font: 'Helvetica', size: 9 })
-    doc.drawText(`INR ${earn.amount.toFixed(2)}`, 440, tableY, {
+    doc.drawText(`INR ${serializeMoney(earn.amount)}`, 440, tableY, {
       font: 'Helvetica',
       size: 9,
       align: 'right',
@@ -476,7 +502,7 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
   // Gross Earnings Subtotal
   doc.setFillColor(0.95, 0.97, 0.96).drawRect(40, tableY - 14, 515.28, 18, true, false)
   doc.drawText('Gross Earnings', 50, tableY - 10, { font: 'Helvetica-Bold', size: 9 })
-  doc.drawText(`INR ${data.gross.toFixed(2)}`, 440, tableY - 10, {
+  doc.drawText(`INR ${serializeMoney(data.gross)}`, 440, tableY - 10, {
     font: 'Helvetica-Bold',
     size: 9,
     align: 'right',
@@ -493,7 +519,7 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
   const deductions = data.items.filter((i) => i.type === 'DEDUCTION')
   for (const ded of deductions) {
     doc.drawText(ded.name, 60, tableY, { font: 'Helvetica', size: 9 })
-    doc.drawText(`INR ${ded.amount.toFixed(2)}`, 440, tableY, {
+    doc.drawText(`INR ${serializeMoney(ded.amount)}`, 440, tableY, {
       font: 'Helvetica',
       size: 9,
       align: 'right',
@@ -507,7 +533,7 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
   // Deductions Subtotal
   doc.setFillColor(0.98, 0.95, 0.95).drawRect(40, tableY - 14, 515.28, 18, true, false)
   doc.drawText('Total Deductions', 50, tableY - 10, { font: 'Helvetica-Bold', size: 9 })
-  doc.drawText(`INR ${data.totalDeductions.toFixed(2)}`, 440, tableY - 10, {
+  doc.drawText(`INR ${serializeMoney(data.totalDeductions)}`, 440, tableY - 10, {
     font: 'Helvetica-Bold',
     size: 9,
     align: 'right',
@@ -524,7 +550,7 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
     size: 11,
     color: [0.05, 0.35, 0.35],
   })
-  doc.drawText(`INR ${data.netPay.toFixed(2)}`, 420, tableY - 12, {
+  doc.drawText(`INR ${serializeMoney(data.netPay)}`, 420, tableY - 12, {
     font: 'Helvetica-Bold',
     size: 13,
     align: 'right',
@@ -599,14 +625,14 @@ export async function generatePayslipDocx(data: PayslipRenderData): Promise<Buff
                   new TableRow({
                     children: [
                       new TableCell({ children: [new Paragraph(item.name)] }),
-                      new TableCell({ children: [new Paragraph(`INR ${item.amount.toFixed(2)}`)] }),
+                      new TableCell({ children: [new Paragraph(`INR ${serializeMoney(item.amount)}`)] }),
                     ],
                   })
               ),
               new TableRow({
                 children: [
                   new TableCell({ children: [new Paragraph({ children: [new TextRun({ bold: true, text: 'Net Pay' })] })] }),
-                  new TableCell({ children: [new Paragraph({ children: [new TextRun({ bold: true, text: `INR ${data.netPay.toFixed(2)}` })] })] }),
+                  new TableCell({ children: [new Paragraph({ children: [new TextRun({ bold: true, text: `INR ${serializeMoney(data.netPay)}` })] })] }),
                 ],
               }),
             ],
