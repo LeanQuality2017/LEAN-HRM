@@ -4,8 +4,12 @@ services:
     container_name: unihr-db
     restart: always
     environment:
+      # FAIL CLOSED. There is no default password. Generate one with:
+      #   openssl rand -base64 32
+      # NOTE: changing this on an EXISTING pgdata volume will NOT change the password
+      # stored inside it; the app will fail to connect. Set it before the first start.
       POSTGRES_USER: unihr
-      POSTGRES_PASSWORD: unihr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD to a strong 32+ character value}
       POSTGRES_DB: unihr
     ports:
       # Bound to loopback only: the database is never published to the network.
@@ -29,7 +33,7 @@ services:
         condition: service_healthy
     environment:
       # Container-internal database. Never the host DATABASE_URL.
-      - DATABASE_URL=postgresql://unihr:unihr@db:5432/unihr?schema=public&sslmode=disable
+      - DATABASE_URL=postgresql://unihr:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD to a strong 32+ character value}@db:5432/unihr?schema=public&sslmode=disable
     restart: "no"
 
   app:
@@ -52,7 +56,7 @@ services:
       - .env
     environment:
       # Container-internal database. Never the host DATABASE_URL.
-      - DATABASE_URL=postgresql://unihr:unihr@db:5432/unihr?schema=public&sslmode=disable
+      - DATABASE_URL=postgresql://unihr:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD to a strong 32+ character value}@db:5432/unihr?schema=public&sslmode=disable
       # FAIL CLOSED AT STARTUP. src/lib/auth.ts refuses every sign-in when
       # NODE_ENV=production and NEXTAUTH_URL is not a canonical https:// URL, so an
       # http:// default here would surface only at the first login attempt. Compose
