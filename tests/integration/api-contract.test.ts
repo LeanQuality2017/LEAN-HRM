@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { Prisma } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { EXPECTED, type AuthzExpectation, type HttpMethod } from '../lib/authz-matrix-manifest.data'
 import {
@@ -34,6 +35,7 @@ type RouteHandler = (
 type RouteModule = Partial<Record<HttpMethod, RouteHandler>>
 
 const SNAPSHOT_PATH = path.resolve(process.cwd(), 'tests/integration/api-contract.snapshot.json')
+const PREFIX = 'contract_probe_'
 
 function resolveTargetRole(expectation: AuthzExpectation): string {
   if (expectation === 'SESSION_ONLY') return 'EMPLOYEE'
@@ -41,11 +43,44 @@ function resolveTargetRole(expectation: AuthzExpectation): string {
   return 'SUPER_ADMIN'
 }
 
+async function cleanupContractFixtures(): Promise<void> {
+  await db.payrollAdjustment.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.attendanceRegularisation.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.attendance.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.workReportComment.deleteMany({ where: { reportId: { startsWith: PREFIX } } })
+  await db.dailyWorkReport.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.leaveRequest.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.leaveType.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.payroll.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.assetAssignment.deleteMany({ where: { assetId: { startsWith: PREFIX } } })
+  await db.asset.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.jobApplication.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.jobOpening.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.assessmentResult.deleteMany({ where: { assessmentId: { startsWith: PREFIX } } })
+  await db.assessment.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.placement.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.feePayment.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.studentEnrollment.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.batch.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.course.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.student.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.document.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.notification.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.announcement.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.auditLog.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.holiday.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.employeeShiftAssignment.deleteMany({ where: { employeeId: { startsWith: PREFIX } } })
+  await db.shift.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.employeeCompanyAssignment.deleteMany({ where: { employeeId: { startsWith: PREFIX } } })
+  await db.employee.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.user.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.company.deleteMany({ where: { id: { startsWith: PREFIX } } })
+}
+
 describe('API Response Shape Contract Guard (unihr_test)', () => {
-  const suffix = Date.now().toString().slice(-6)
-  const compId = `contract_comp_${suffix}`
-  const userId = `contract_sa_${suffix}`
-  const empId = `contract_emp_${suffix}`
+  const compId = `${PREFIX}comp`
+  const userId = `${PREFIX}user`
+  const empId = `${PREFIX}emp`
   let currentDbRole = 'SUPER_ADMIN'
 
   beforeAll(async () => {
@@ -55,12 +90,16 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
     expect(rows[0].db).toBe('unihr_test')
     expect(rows[0].usr).toBe('unihr_tester')
 
+    await cleanupContractFixtures()
+
+    const fixedDate = new Date('2025-01-15T00:00:00.000Z')
+
     await db.company.create({
       data: {
         id: compId,
-        name: `Contract Co ${suffix}`,
-        code: `CTR_${suffix}`,
-        type: 'NORMAL',
+        name: `${PREFIX}Company`,
+        code: `${PREFIX}CO`,
+        type: 'INSTITUTE',
         timezone: 'Asia/Kolkata',
         weeklyOffDays: [0],
       },
@@ -69,8 +108,8 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
     await db.user.create({
       data: {
         id: userId,
-        email: `contract_sa_${suffix}@unihr.test`,
-        name: 'Contract Probe Admin',
+        email: `${PREFIX}user@unihr.test`,
+        name: `${PREFIX}Admin`,
         role: 'SUPER_ADMIN',
         passwordHash: 'x',
         isActive: true,
@@ -81,9 +120,10 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
       data: {
         id: empId,
         userId,
-        employeeCode: `CTR_E_${suffix}`,
+        employeeCode: `${PREFIX}EMP`,
         status: 'ACTIVE',
         joinedAt: new Date('2025-01-01T00:00:00.000Z'),
+        baseSalary: new Prisma.Decimal('30000.00'),
         assignments: {
           create: {
             companyId: compId,
@@ -93,14 +133,250 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
       },
     })
 
+    await db.announcement.create({
+      data: {
+        id: `${PREFIX}announcement`,
+        title: `${PREFIX}Announcement`,
+        content: 'Deterministic contract probe announcement',
+        createdById: userId,
+      },
+    })
+
+    await db.asset.create({
+      data: {
+        id: `${PREFIX}asset`,
+        companyId: compId,
+        assetTag: `${PREFIX}ASSET`,
+        category: 'LAPTOP',
+        model: 'ProbeBook',
+      },
+    })
+
+    await db.leaveType.create({
+      data: {
+        id: `${PREFIX}leavetype`,
+        companyId: compId,
+        name: `${PREFIX}Casual`,
+        daysPerYear: 12,
+      },
+    })
+
+    await db.leaveRequest.create({
+      data: {
+        id: `${PREFIX}leaverequest`,
+        employeeId: empId,
+        leaveTypeId: `${PREFIX}leavetype`,
+        startDate: fixedDate,
+        endDate: fixedDate,
+        days: 1,
+        reason: 'Contract probe leave',
+      },
+    })
+
+    await db.holiday.create({
+      data: {
+        id: `${PREFIX}holiday`,
+        companyId: compId,
+        date: fixedDate,
+        name: `${PREFIX}Holiday`,
+      },
+    })
+
+    await db.shift.create({
+      data: {
+        id: `${PREFIX}shift`,
+        companyId: compId,
+        name: `${PREFIX}Shift`,
+        startTime: '09:30',
+        endTime: '18:30',
+      },
+    })
+
+    const now = new Date()
+    await db.payroll.create({
+      data: {
+        id: `${PREFIX}payroll`,
+        employeeId: empId,
+        month: now.getUTCMonth() + 1,
+        year: now.getUTCFullYear(),
+        basic: new Prisma.Decimal('30000.00'),
+        netPay: new Prisma.Decimal('30000.00'),
+        status: 'DRAFT',
+        generatedById: userId,
+      },
+    })
+
+    await db.dailyWorkReport.create({
+      data: {
+        id: `${PREFIX}workreport`,
+        employeeId: empId,
+        companyId: compId,
+        date: fixedDate,
+        tasks: 'Contract probe tasks',
+      },
+    })
+
+    await db.notification.create({
+      data: {
+        id: `${PREFIX}notification`,
+        userId,
+        title: `${PREFIX}Notification`,
+        message: 'Contract probe notification',
+      },
+    })
+
+    await db.course.create({
+      data: {
+        id: `${PREFIX}course`,
+        companyId: compId,
+        name: `${PREFIX}Course`,
+        code: `${PREFIX}CRS`,
+      },
+    })
+
+    await db.student.create({
+      data: {
+        id: `${PREFIX}student`,
+        companyId: compId,
+        code: `${PREFIX}STU`,
+        name: `${PREFIX}Student`,
+      },
+    })
+
+    await db.batch.create({
+      data: {
+        id: `${PREFIX}batch`,
+        companyId: compId,
+        courseId: `${PREFIX}course`,
+        name: `${PREFIX}Batch`,
+        startDate: fixedDate,
+      },
+    })
+
+    await db.studentEnrollment.create({
+      data: {
+        id: `${PREFIX}enrollment`,
+        companyId: compId,
+        studentId: `${PREFIX}student`,
+        batchId: `${PREFIX}batch`,
+      },
+    })
+
+    await db.feePayment.create({
+      data: {
+        id: `${PREFIX}fee`,
+        companyId: compId,
+        studentId: `${PREFIX}student`,
+        courseId: `${PREFIX}course`,
+        amount: new Prisma.Decimal('5000.00'),
+        invoiceNo: `${PREFIX}INV`,
+        receivedById: userId,
+      },
+    })
+
+    await db.assessment.create({
+      data: {
+        id: `${PREFIX}assessment`,
+        companyId: compId,
+        batchId: `${PREFIX}batch`,
+        title: `${PREFIX}Assessment`,
+        date: fixedDate,
+      },
+    })
+
+    await db.placement.create({
+      data: {
+        id: `${PREFIX}placement`,
+        companyId: compId,
+        studentId: `${PREFIX}student`,
+        companyName: `${PREFIX}Partner`,
+        role: 'Engineer',
+        placedAt: fixedDate,
+      },
+    })
+
+    await db.document.create({
+      data: {
+        id: `${PREFIX}document`,
+        ownerType: 'EMPLOYEE',
+        ownerId: empId,
+        type: 'CONTRACT',
+        expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        fileKey: `${PREFIX}doc_key`,
+        fileName: 'contract_probe.pdf',
+        mime: 'application/pdf',
+        size: 128,
+        uploadedBy: userId,
+      },
+    })
+
+    await db.auditLog.create({
+      data: {
+        id: `${PREFIX}audit`,
+        userId,
+        action: 'CONTRACT_PROBE',
+        entity: 'Company',
+        entityId: compId,
+      },
+    })
+
+    await db.jobOpening.create({
+      data: {
+        id: `${PREFIX}job`,
+        companyId: compId,
+        title: `${PREFIX}Role`,
+      },
+    })
+
+    await db.jobApplication.create({
+      data: {
+        id: `${PREFIX}app`,
+        jobOpeningId: `${PREFIX}job`,
+        name: `${PREFIX}Applicant`,
+        email: `${PREFIX}applicant@unihr.test`,
+      },
+    })
+
+    await db.attendance.create({
+      data: {
+        id: `${PREFIX}attendance`,
+        employeeId: empId,
+        companyId: compId,
+        date: fixedDate,
+        status: 'PRESENT',
+        source: 'BIOMETRIC',
+      },
+    })
+
+    await db.attendanceRegularisation.create({
+      data: {
+        id: `${PREFIX}reg`,
+        employeeId: empId,
+        companyId: compId,
+        date: fixedDate,
+        requestedStatus: 'PRESENT',
+        reason: 'Contract probe regularisation',
+      },
+    })
+
+    await db.payrollAdjustment.create({
+      data: {
+        id: `${PREFIX}adj`,
+        companyId: compId,
+        employeeId: empId,
+        amount: new Prisma.Decimal('500.00'),
+        type: 'ADDITION',
+        reason: 'Contract probe adjustment',
+        targetMonth: 1,
+        targetYear: 2025,
+      },
+    })
+
     currentAuthUser = { id: userId, role: 'SUPER_ADMIN', employeeId: empId }
   })
 
   afterAll(async () => {
-    await db.employeeCompanyAssignment.deleteMany({ where: { employeeId: empId } }).catch(() => {})
-    await db.employee.deleteMany({ where: { id: empId } }).catch(() => {})
-    await db.user.deleteMany({ where: { id: userId } }).catch(() => {})
-    await db.company.deleteMany({ where: { id: compId } }).catch(() => {})
+    await cleanupContractFixtures()
   })
 
   it('guards all authenticated GET route response shapes against breaking drift', async () => {
@@ -149,6 +425,12 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
       if (contentType.includes('application/json')) {
         const body = (await res.clone().json()) as unknown
         lines = shapeOf(body)
+      }
+
+      if (lines.includes('data[] :: <empty>')) {
+        console.log(
+          `[api-contract] ${routePath} returned an empty list - seed a fixture for this route`
+        )
       }
 
       const routeKey = `${routePath} GET`

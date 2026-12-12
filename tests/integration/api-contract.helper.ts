@@ -20,9 +20,11 @@ export function shapeOf(value: unknown, path = ''): string[] {
     const label = currentPath || '$'
     if (Array.isArray(val)) {
       lines.add(`${label} :: array`)
+      const itemPath = currentPath ? `${currentPath}[]` : '[]'
       if (val.length > 0) {
-        const itemPath = currentPath ? `${currentPath}[]` : '[]'
         walk(val[0], itemPath)
+      } else {
+        lines.add(`${itemPath} :: <empty>`)
       }
       return
     }
@@ -96,6 +98,23 @@ export function compareContractEntry(
     )
   }
 
+  const expectedDataKeys = expected.lines.filter(
+    (l) => l.startsWith('data[]') && l !== 'data[] :: <empty>'
+  )
+  const observedIsEmptyList = observed.lines.includes('data[] :: <empty>')
+
+  if (expectedDataKeys.length > 0 && observedIsEmptyList) {
+    failures.push(
+      `${routeKey}: route returned an empty list; snapshot expects ${expectedDataKeys.length} keys`
+    )
+    return {
+      failures,
+      updated: false,
+      mergedEntry: expected,
+      assertionCount: assertionCount + expectedDataKeys.length,
+    }
+  }
+
   const expectedMap = parseLinesByPath(expected.lines)
   const observedMap = parseLinesByPath(observed.lines)
   const mergedLines = new Set<string>(expected.lines)
@@ -109,13 +128,16 @@ export function compareContractEntry(
       continue
     }
 
-    const expNonNull = Array.from(expTypes).filter((t) => t !== 'null')
+    const expNonNull = Array.from(expTypes).filter((t) => t !== 'null' && t !== '<empty>')
     for (const obsType of obsTypes) {
-      if (obsType !== 'null' && expNonNull.length > 0 && !expNonNull.includes(obsType)) {
+      if (obsType !== 'null' && obsType !== '<empty>' && expNonNull.length > 0 && !expNonNull.includes(obsType)) {
         failures.push(
           `${routeKey}: response type changed at ${path} (expected ${expNonNull.join('|')}, got ${obsType})`
         )
       } else if (!expTypes.has(obsType)) {
+        if (expTypes.has('<empty>')) {
+          mergedLines.delete(`${path} :: <empty>`)
+        }
         mergedLines.add(`${path} :: ${obsType}`)
         updated = true
       }
