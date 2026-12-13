@@ -11,6 +11,9 @@ import { toast } from '@/hooks/use-toast'
 import { Loader2, Plus, Pencil, AlertCircle, FileText } from 'lucide-react'
 import { ROLES, ROLE_LABELS } from '@/lib/constants'
 import { EmployeeDocumentsPanel } from '@/components/employee-documents'
+import { EmployeeQuickProfileButton } from '@/components/employee-quick-profile-dialog'
+import { DataTable, type DataTableColumn } from '@/components/data-table'
+import { StatusBadge } from '@/components/status-badge'
 
 interface CompanyOpt { id: string; name: string; code: string }
 interface EmpOpt { id: string; name: string; code: string }
@@ -425,5 +428,174 @@ export function EmployeeDocumentsButton({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+export interface EmployeeRowViewModel {
+  id: string
+  name: string
+  employeeCode: string
+  email: string
+  phone: string | null
+  role: string
+  roleLabel: string
+  assignments: { id: string; code: string; isPrimary: boolean }[]
+  companyIds: string[]
+  designation: string
+  salaryDisplay: string
+  baseSalary?: number
+  rowSalaryAllowed: boolean
+  managerName: string
+  joinedAtLabel: string
+  loginLabel: string
+  loginTone: 'warning' | 'success' | 'destructive'
+  status: string
+}
+
+const LOGIN_TONE_CLASS: Record<EmployeeRowViewModel['loginTone'], string> = {
+  warning: 'text-warning',
+  success: 'text-success',
+  destructive: 'text-destructive',
+}
+
+export function EmployeesTable({
+  rows,
+  companies,
+  canSeeSalaries,
+  canManageRole,
+  canAssignSuperAdmin,
+}: {
+  rows: EmployeeRowViewModel[]
+  companies: CompanyOpt[]
+  canSeeSalaries: boolean
+  canManageRole: boolean
+  canAssignSuperAdmin: boolean
+}) {
+  const columns: DataTableColumn<EmployeeRowViewModel>[] = [
+    {
+      id: 'employee',
+      header: 'Employee',
+      cell: (row) => (
+        <div>
+          <div className="font-medium">{row.name}</div>
+          <div className="text-xs text-muted-foreground">
+            <span className="font-mono">{row.employeeCode}</span> · {row.email}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'role',
+      header: 'Role',
+      className: 'text-xs font-medium',
+      cell: (row) => row.roleLabel,
+    },
+    {
+      id: 'companies',
+      header: 'Companies',
+      className: 'font-mono text-xs',
+      cell: (row) => (
+        <>
+          {row.assignments.map((a, idx) => (
+            <span key={a.id}>
+              {idx > 0 && <span className="text-muted-foreground">, </span>}
+              <span className={a.isPrimary ? 'text-primary font-medium' : 'text-foreground'}>
+                {a.code}
+              </span>
+            </span>
+          ))}
+        </>
+      ),
+    },
+    {
+      id: 'designation',
+      header: 'Designation',
+      cell: (row) => row.designation,
+    },
+    ...(canSeeSalaries
+      ? [
+          {
+            id: 'salary',
+            header: 'Salary',
+            align: 'right' as const,
+            cell: (row: EmployeeRowViewModel) => row.salaryDisplay,
+          },
+        ]
+      : []),
+    {
+      id: 'manager',
+      header: 'Manager',
+      className: 'text-xs',
+      cell: (row) => row.managerName,
+    },
+    {
+      id: 'joined',
+      header: 'Joined',
+      className: 'whitespace-nowrap text-xs text-muted-foreground tabular-nums',
+      cell: (row) => row.joinedAtLabel,
+    },
+    {
+      id: 'login',
+      header: 'Login',
+      cell: (row) => (
+        <span className={`text-xs font-medium ${LOGIN_TONE_CLASS[row.loginTone]}`}>
+          {row.loginLabel}
+        </span>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (row) => <StatusBadge value={row.status} />,
+    },
+    {
+      id: 'actions',
+      header: '',
+      cell: (row) => (
+        <div className="flex items-center justify-end gap-1">
+          <EmployeeQuickProfileButton
+            employee={{
+              id: row.id,
+              name: row.name,
+              employeeCode: row.employeeCode,
+            }}
+          />
+          <EmployeeDocumentsButton
+            employee={{
+              id: row.id,
+              name: row.name,
+              employeeCode: row.employeeCode,
+            }}
+          />
+          <EditEmployeeButton
+            companies={companies}
+            canManageSalary={row.rowSalaryAllowed}
+            canManageRole={canManageRole}
+            canAssignSuperAdmin={canAssignSuperAdmin}
+            employee={{
+              id: row.id,
+              name: row.name,
+              phone: row.phone,
+              role: row.role,
+              designation: row.designation,
+              ...(row.rowSalaryAllowed && row.baseSalary !== undefined
+                ? { baseSalary: row.baseSalary }
+                : {}),
+              status: row.status,
+              companyIds: row.companyIds,
+            }}
+          />
+        </div>
+      ),
+    },
+  ]
+
+  return (
+    <DataTable
+      data={rows}
+      columns={columns}
+      getRowKey={(row) => row.id}
+      emptyMessage="No employees yet."
+    />
   )
 }
