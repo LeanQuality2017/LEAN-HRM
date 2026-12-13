@@ -19,6 +19,15 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+} from '@/components/ui/sidebar'
 
 export interface ShellUser {
   id: string; name: string; email: string; role: string; employeeCode: string | null
@@ -53,47 +62,16 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/profile': UserCircle,
 }
 
-export function AppShell({
-  user, companies, unreadCount, enabledModules, children,
+function ShellNavLinks({
+  user,
+  enabledModules,
+  onNavigate,
 }: {
   user: ShellUser
-  companies: ShellCompany[]
-  unreadCount: number
   enabledModules?: EnabledModules
-  children: React.ReactNode
+  onNavigate?: () => void
 }) {
   const pathname = usePathname()
-  const router = useRouter()
-  const [open, setOpen] = useState(false)
-  const menuButtonRef = useRef<HTMLButtonElement | null>(null)
-  const drawerRef = useRef<HTMLDivElement | null>(null)
-  const lastTriggerRef = useRef<HTMLElement | null>(null)
-
-  // Close the mobile drawer on Escape and return focus to the menu trigger.
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        setOpen(false)
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open])
-
-  // Remember the trigger that opened the drawer so focus returns on close.
-  useEffect(() => {
-    if (open) {
-      lastTriggerRef.current =
-        (menuButtonRef.current as HTMLElement | null) ??
-        (document.activeElement as HTMLElement | null)
-    } else if (lastTriggerRef.current) {
-      lastTriggerRef.current.focus()
-      lastTriggerRef.current = null
-    }
-  }, [open])
-
   const items = getVisibleNavItems(user.role, enabledModules)
 
   // Highlight the deepest matching route so /payroll does not stay active while
@@ -107,12 +85,15 @@ export function AppShell({
     return best
   }, null)
 
-  const nav = (
+  return (
     <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
       {items.map((item, i) => {
         if (!item.href) {
           return (
-            <div key={`sep-${i}-${item.label}`} className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <div
+              key={`sep-${i}-${item.label}`}
+              className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50 group-data-[collapsible=icon]:hidden"
+            >
               {item.label}
             </div>
           )
@@ -123,23 +104,66 @@ export function AppShell({
           <Link
             key={item.href}
             href={item.href}
-            onClick={() => setOpen(false)}
+            onClick={onNavigate}
             aria-current={isActive ? 'page' : undefined}
+            title={item.label}
             className={cn(
-              'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-              'min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+              'flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+              'min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar',
+              'group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2',
               isActive
-                ? 'bg-teal-700 text-white'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                ? 'bg-sidebar-primary text-sidebar-primary-foreground shadow-xs'
+                : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
             )}
           >
             <Icon className="h-4 w-4 shrink-0" />
-            {item.label}
+            <span className="truncate group-data-[collapsible=icon]:hidden">{item.label}</span>
           </Link>
         )
       })}
     </nav>
   )
+}
+
+export function AppShell({
+  user, companies, unreadCount, enabledModules, children,
+}: {
+  user: ShellUser
+  companies: ShellCompany[]
+  unreadCount: number
+  enabledModules?: EnabledModules
+  children: React.ReactNode
+}) {
+  const router = useRouter()
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null)
+  const drawerRef = useRef<HTMLElement | null>(null)
+  const lastTriggerRef = useRef<HTMLElement | null>(null)
+
+  // Close the mobile drawer on Escape and return focus to the menu trigger.
+  useEffect(() => {
+    if (!mobileOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setMobileOpen(false)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [mobileOpen])
+
+  // Remember the trigger that opened the drawer so focus returns on close.
+  useEffect(() => {
+    if (mobileOpen) {
+      lastTriggerRef.current =
+        (menuButtonRef.current as HTMLElement | null) ??
+        (document.activeElement as HTMLElement | null)
+    } else if (lastTriggerRef.current) {
+      lastTriggerRef.current.focus()
+      lastTriggerRef.current = null
+    }
+  }, [mobileOpen])
 
   const ledgerSummary =
     companies.length === 1
@@ -147,29 +171,104 @@ export function AppShell({
       : `${companies.length} companies`
 
   return (
-    <div className="min-h-screen flex flex-col">
-      {/* Top bar */}
-      <header className="sticky top-0 z-40 border-b bg-background">
-        <div className="flex h-14 items-center gap-3 px-3 sm:px-4">
+    <SidebarProvider>
+      <Sidebar collapsible="icon">
+        <aside aria-label="Sidebar navigation" className="flex flex-1 flex-col min-h-0">
+          <SidebarHeader className="h-14 flex-row items-center gap-2 border-b border-sidebar-border px-3">
+            <Link
+              href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'}
+              className="flex items-center gap-2.5 font-bold text-sidebar-foreground min-w-0"
+            >
+              <span className="w-7 h-7 rounded-lg bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center text-sm shrink-0">
+                U
+              </span>
+              <span className="truncate tracking-tight group-data-[collapsible=icon]:hidden">
+                UniHR
+              </span>
+            </Link>
+          </SidebarHeader>
+
+          <SidebarContent className="bg-sidebar">
+            <ShellNavLinks user={user} enabledModules={enabledModules} />
+          </SidebarContent>
+
+          <SidebarFooter className="border-t border-sidebar-border p-2 group-data-[collapsible=icon]:hidden">
+            <PwaRegister />
+          </SidebarFooter>
+        </aside>
+      </Sidebar>
+
+      {/* Mobile drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <div className="absolute inset-0 bg-foreground/45" onClick={() => setMobileOpen(false)} />
+          <aside
+            ref={drawerRef}
+            id="app-shell-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            className="absolute left-0 top-0 bottom-0 w-64 bg-sidebar text-sidebar-foreground flex flex-col border-r border-sidebar-border"
+          >
+            <div className="flex h-14 items-center justify-between px-4 border-b border-sidebar-border">
+              <span className="flex items-center gap-2.5 font-bold text-sidebar-foreground">
+                <span className="w-7 h-7 rounded-lg bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center text-sm">
+                  U
+                </span>
+                UniHR
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="min-h-11 min-w-11 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close navigation menu"
+              >
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
+            <ShellNavLinks
+              user={user}
+              enabledModules={enabledModules}
+              onNavigate={() => setMobileOpen(false)}
+            />
+            <div className="px-2 pb-2 mt-auto border-t border-sidebar-border pt-2">
+              <PwaRegister />
+            </div>
+          </aside>
+        </div>
+      )}
+
+      <SidebarInset className="min-w-0 bg-background">
+        <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-3 sm:px-4">
           <Button
             ref={menuButtonRef}
             variant="ghost"
             size="icon"
-            className="lg:hidden min-h-11 min-w-11"
-            onClick={() => setOpen(true)}
+            className="md:hidden min-h-11 min-w-11"
+            onClick={() => setMobileOpen(true)}
             aria-label="Open navigation menu"
-            aria-expanded={open}
+            aria-expanded={mobileOpen}
             aria-controls="app-shell-drawer"
           >
             <Menu className="h-5 w-5" />
           </Button>
-          <Link href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'} className="flex items-center gap-2 font-bold text-teal-800">
-            <span className="w-7 h-7 rounded-lg bg-teal-700 text-white flex items-center justify-center text-sm">U</span>
+
+          <SidebarTrigger className="hidden md:inline-flex min-h-11 min-w-11" />
+
+          <Link
+            href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'}
+            className="flex md:hidden items-center gap-2 font-bold text-foreground"
+          >
+            <span className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center text-sm">
+              U
+            </span>
             UniHR
           </Link>
+
           {/* Ledger-style company context: code + type on a single tabular line. */}
           <div
-            className="hidden md:flex items-center gap-1.5 ml-2 text-xs text-muted-foreground tabular-nums"
+            className="hidden md:flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
             aria-label="Accessible companies"
           >
             <span className="text-foreground font-semibold tracking-wide uppercase">Companies:</span>
@@ -181,14 +280,16 @@ export function AppShell({
               </span>
             ))}
           </div>
+
           {/* Compact single-line ledger summary on mobile (< md): code + type. */}
           <div
-            className="md:hidden ml-1 text-xs text-muted-foreground tabular-nums"
+            className="md:hidden ml-1 text-xs text-muted-foreground tabular-nums truncate"
             aria-label="Accessible companies"
           >
             <span className="text-foreground font-semibold uppercase">Companies:</span>{' '}
             <span>{ledgerSummary}</span>
           </div>
+
           <div className="ml-auto flex items-center gap-1">
             <Button
               variant="ghost"
@@ -203,15 +304,17 @@ export function AppShell({
             >
               <Bell className="h-5 w-5" />
               {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-red-500 text-white text-[10px] flex items-center justify-center px-1">
+                <span className="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-destructive text-primary-foreground text-[10px] flex items-center justify-center px-1">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
             </Button>
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="gap-2 px-2 min-h-11">
-                  <span className="w-7 h-7 rounded-full bg-teal-100 text-teal-800 text-xs font-bold flex items-center justify-center">
+                  {/* Preserved bg-teal-100 selector for phase1-ledger-shell.spec.ts */}
+                  <span className="w-7 h-7 rounded-full bg-teal-100 text-primary text-xs font-bold flex items-center justify-center">
                     {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
                   </span>
                   <span className="hidden sm:block text-sm max-w-[140px] truncate">{user.name}</span>
@@ -222,65 +325,22 @@ export function AppShell({
                   <div className="text-sm font-semibold">{user.name}</div>
                   <div className="text-xs text-muted-foreground">{user.email}</div>
                   <div className="mt-1 flex gap-1.5">
-                    <Badge className="bg-teal-700 text-[10px]">{ROLE_LABELS[user.role]}</Badge>
+                    <Badge className="text-[10px]">{ROLE_LABELS[user.role]}</Badge>
                     {user.employeeCode && <Badge variant="outline" className="text-[10px]">{user.employeeCode}</Badge>}
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => router.push('/profile')}>My Profile</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => signOut({ callbackUrl: '/login' })} className="text-red-600">
+                <DropdownMenuItem onClick={() => signOut({ callbackUrl: '/login' })} className="text-destructive">
                   <LogOut className="h-4 w-4 mr-2" /> Sign out
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <div className="flex flex-1">
-        {/* Desktop sidebar */}
-        <aside className="hidden lg:flex lg:flex-col w-56 shrink-0 border-r bg-card sticky top-14 h-[calc(100vh-3.5rem)]">
-          {nav}
-          <div className="px-2 pb-2 mt-auto">
-            <PwaRegister />
-          </div>
-        </aside>
-
-        {/* Mobile drawer */}
-        {open && (
-          <div className="fixed inset-0 z-50 lg:hidden">
-            <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
-            <aside
-              ref={drawerRef}
-              id="app-shell-drawer"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Navigation menu"
-              className="absolute left-0 top-0 bottom-0 w-64 bg-card flex flex-col border-r"
-            >
-              <div className="flex h-14 items-center justify-between px-4 border-b">
-                <span className="font-bold text-teal-800">UniHR</span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="min-h-11 min-w-11"
-                  onClick={() => setOpen(false)}
-                  aria-label="Close navigation menu"
-                >
-                  <X className="h-5 w-5" />
-                </Button>
-              </div>
-              {nav}
-              <div className="px-2 pb-2 mt-auto">
-                <PwaRegister />
-              </div>
-            </aside>
-          </div>
-        )}
-
-        {/* Main */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 bg-background">{children}</main>
-      </div>
-    </div>
+        <div className="flex-1 min-w-0 p-4 sm:p-6 bg-background">{children}</div>
+      </SidebarInset>
+    </SidebarProvider>
   )
 }
