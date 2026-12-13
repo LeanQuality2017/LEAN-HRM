@@ -12,7 +12,7 @@
 
 ### Optional Supporting Resources & Boundaries
 The repository includes three optional supporting resources that provide design ideas and best practices:
-1. **`antislop.md`**: Optional UI-quality guidance preventing generic AI-generated interface bloat.
+1. **`./antislop.md`**: Optional UI-quality guidance preventing generic AI-generated interface bloat.
    - *Boundary:* Any antislop automated installer, script, or automatic file modification requires explicit owner approval. Never run automated install scripts.
 2. **`my-ai-skills/motionsites-web-builder/`**: Optional UI inspiration for cinematic layouts and landing pages before production.
    - *Boundary:* Inspiration only. Decorative animations, heavy 3D canvases, or unapproved styling patterns must not be added to enterprise administrative screens.
@@ -26,17 +26,34 @@ The repository includes three optional supporting resources that provide design 
 
 ## 2. Visual Consistency & Design Tokens
 
-### Token Architecture
-UniHR uses the OKLCH semantic token system configured in `src/app/globals.css`. Reuse CSS variables via Tailwind classes:
-- **Surface & Backgrounds**: `--background`, `--foreground`, `--card`, `--card-foreground`, `--muted`, `--muted-foreground`.
-- **Borders & Rings**: `--border`, `--input`, `--ring`, `--radius` (`0.625rem` / `rounded-lg`).
-- **Semantic Colors**: `--primary`, `--primary-foreground`, `--destructive`, `--destructive-foreground`.
+### Token Architecture (HEX Source of Truth -> Derived OKLCH)
+UniHR uses semantic CSS variables in `src/app/globals.css`, wired through `@theme inline` to Tailwind v4 `--color-*` utilities. **HEX values are the source of truth**; OKLCH values are derived from them. If either HEX or OKLCH is updated, the round-trip conversion **must be re-verified**.
 
-### Action Hierarchy & Palette
-- **Primary Submit / Save Actions**: Solid teal (`bg-teal-700 hover:bg-teal-800 text-white`).
-- **Finalization / Success Transitions** (e.g. Mark Paid, Approve): Solid emerald (`bg-emerald-600 hover:bg-emerald-700 text-white`).
-- **Secondary / Cancel Actions**: Semantic outline (`variant="outline"`).
-- **Destructive Actions** (e.g. Delete, Void, Terminate): Semantic destructive (`variant="destructive"` / `bg-red-600 hover:bg-red-700 text-white`).
+| Role | CSS Token | Source HEX | Derived OKLCH Value |
+| :--- | :--- | :--- | :--- |
+| **Primary Brand (Emerald 600)** | `--primary` | `#059669` | `oklch(0.596 0.127 163.225)` |
+| **Primary Foreground** | `--primary-foreground` | `#FAFAFA` | `oklch(0.985 0 0)` |
+| **App Canvas (Slate 50)** | `--background` | `#F8FAFC` | `oklch(0.984 0.003 247.858)` |
+| **Card / Modal Surface** | `--card` | `#FFFFFF` | `oklch(1 0 0)` |
+| **Sidebar Surface (Slate 900)** | `--sidebar` | `#0F172A` | `oklch(0.208 0.040 265.755)` |
+| **Sidebar Foreground** | `--sidebar-foreground` | `#E2E8F0` | `oklch(0.929 0.013 255.508)` |
+| **Sidebar Primary Accent** | `--sidebar-primary` | `#059669` | `oklch(0.596 0.127 163.225)` |
+| **Sidebar Primary Foreground** | `--sidebar-primary-foreground` | `#FAFAFA` | `oklch(0.985 0 0)` |
+| **Sidebar Hover / Active** | `--sidebar-accent` | `#1E293B` | `oklch(0.279 0.041 260.031)` |
+| **Sidebar Accent Foreground** | `--sidebar-accent-foreground` | `#F8FAFC` | `oklch(0.984 0.003 247.858)` |
+| **Sidebar Border** | `--sidebar-border` | `#1E293B` | `oklch(0.279 0.041 260.031)` |
+| **Sidebar Focus Ring** | `--sidebar-ring` | `#059669` | `oklch(0.596 0.127 163.225)` |
+| **Focus Ring** | `--ring` | `#059669` | `oklch(0.596 0.127 163.225)` |
+| **Base Radius** | `--radius` | `10px` (`0.625rem`) | `rounded-lg` (controls), `rounded-xl` (cards/dialogs) |
+
+### Strict Token Rules
+- **No Hardcoded Hex Values:** Never write raw hex colors (`#059669`, `#0F172A`, `#F8FAFC`, etc.) in TSX components or page files. Always reference semantic Tailwind tokens (`bg-primary`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `border-border`).
+- **No `teal-*` Utility Classes:** `teal-*` utility classes (`bg-teal-700`, `text-teal-800`, etc.) are **banned** in all new UI work and refreshed components. Use `bg-primary`, `text-primary`, and semantic tokens instead.
+
+### Action Hierarchy
+- **Primary Submit / Save Actions**: `variant="default"` (`bg-primary text-primary-foreground hover:bg-primary/90`).
+- **Secondary / Cancel Actions**: `variant="outline"` (`border bg-background hover:bg-accent`).
+- **Destructive Actions** (e.g. Delete, Void, Terminate): `variant="destructive"`.
 
 ### Typography & Contrast
 - Standard clean sans-serif UI font stack.
