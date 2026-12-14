@@ -71,8 +71,8 @@
   --accent: oklch(0.942 0.0052 247.879); /* #E9ECEF */
   --accent-foreground: oklch(0.262 0.0095 248.190); /* #212529 */
   --destructive: oklch(0.577 0.245 27.325);
-  --success: oklch(0.262 0.0095 248.190); /* #212529 */
-  --success-foreground: oklch(1.000 0.0000 89.876); /* #FFFFFF */
+  --success: oklch(0.596 0.127 163.225);
+  --success-foreground: oklch(0.985 0 0);
   --warning: oklch(0.666 0.179 58.318);
   --warning-foreground: oklch(0.985 0 0);
   --info: oklch(0.546 0.245 262.881);
@@ -111,7 +111,7 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --success: oklch(0.428 0.0147 248.172); /* #495057 */
+  --success: oklch(0.696 0.17 162.48);
   --success-foreground: oklch(0.985 0 0);
   --warning: oklch(0.769 0.188 70.08);
   --warning-foreground: oklch(0.205 0 0);

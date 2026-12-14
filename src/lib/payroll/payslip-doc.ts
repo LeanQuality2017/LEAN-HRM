@@ -384,7 +384,7 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
   const doc = new PdfDocument()
 
   // 1. Top Header Accent
-  doc.setFillColor(0.13, 0.15, 0.16).drawRect(40, 790, 515.28, 4)
+  doc.setFillColor(0.05, 0.45, 0.45).drawRect(40, 790, 515.28, 4)
 
   // 2. Company Information (Left)
   doc.drawText(data.company.name, 40, 765, {
@@ -429,7 +429,7 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
   doc.drawText('PAYSLIP', 430, 762, {
     font: 'Helvetica-Bold',
     size: 11,
-    color: [0.13, 0.15, 0.16],
+    color: [0.1, 0.35, 0.35],
   })
   doc.drawText(data.period.periodLabel, 430, 747, {
     font: 'Helvetica-Bold',
@@ -439,7 +439,7 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
   doc.drawText(`Status: ${data.status}`, 430, 735, {
     font: 'Helvetica',
     size: 8,
-    color: data.status === 'PAID' ? [0.13, 0.15, 0.16] : [0.42, 0.46, 0.49],
+    color: data.status === 'PAID' ? [0.1, 0.6, 0.2] : [0.5, 0.5, 0.5],
   })
 
   // 4. Employee Information Box
@@ -483,7 +483,7 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
 
   // List Earnings
   doc.setFillColor(0.97, 0.98, 0.98).drawRect(40, tableY - 14, 515.28, 16, true, false)
-  doc.drawText('EARNINGS', 50, tableY - 10, { font: 'Helvetica-Bold', size: 8, color: [0.13, 0.15, 0.16] })
+  doc.drawText('EARNINGS', 50, tableY - 10, { font: 'Helvetica-Bold', size: 8, color: [0.1, 0.5, 0.3] })
   tableY -= 20
 
   const earnings = data.items.filter((i) => i.type === 'EARNING')
@@ -500,14 +500,14 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
   }
 
   // Gross Earnings Subtotal
-  doc.setFillColor(0.91, 0.93, 0.94).drawRect(40, tableY - 14, 515.28, 18, true, false)
+  doc.setFillColor(0.95, 0.97, 0.96).drawRect(40, tableY - 14, 515.28, 18, true, false)
   doc.drawText('Gross Earnings', 50, tableY - 10, { font: 'Helvetica-Bold', size: 9 })
   doc.drawText(`INR ${serializeMoney(data.gross)}`, 440, tableY - 10, {
     font: 'Helvetica-Bold',
     size: 9,
     align: 'right',
     width: 105,
-    color: [0.13, 0.15, 0.16],
+    color: [0.05, 0.45, 0.25],
   })
   tableY -= 24
 
@@ -543,19 +543,19 @@ export function generatePayslipPdf(data: PayslipRenderData): Buffer {
   tableY -= 28
 
   // 6. Net Pay Callout Box
-  doc.setFillColor(0.91, 0.93, 0.94).drawRect(40, tableY - 20, 515.28, 28, true, false)
-  doc.setStrokeColor(0.2, 0.23, 0.25).setLineWidth(1).drawRect(40, tableY - 20, 515.28, 28, false, true)
+  doc.setFillColor(0.9, 0.95, 0.95).drawRect(40, tableY - 20, 515.28, 28, true, false)
+  doc.setStrokeColor(0.1, 0.5, 0.4).setLineWidth(1).drawRect(40, tableY - 20, 515.28, 28, false, true)
   doc.drawText('NET TAKE-HOME SALARY', 55, tableY - 12, {
     font: 'Helvetica-Bold',
     size: 11,
-    color: [0.13, 0.15, 0.16],
+    color: [0.05, 0.35, 0.35],
   })
   doc.drawText(`INR ${serializeMoney(data.netPay)}`, 420, tableY - 12, {
     font: 'Helvetica-Bold',
     size: 13,
     align: 'right',
     width: 125,
-    color: [0.13, 0.15, 0.16],
+    color: [0.05, 0.45, 0.35],
   })
 
   // 7. Footer & System Generated Note

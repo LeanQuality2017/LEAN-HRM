@@ -79,7 +79,7 @@ const STATUS_TONE_MAP: Record<string, StatusTone> = {
 }
 
 const TONE_CLASSES: Record<StatusTone, string> = {
-  success: 'border-foreground/30 bg-transparent text-foreground font-medium',
+  success: 'border-success/30 bg-success/10 text-success',
   warning: 'border-warning/30 bg-warning/10 text-warning',
   destructive: 'border-destructive/30 bg-destructive/10 text-destructive',
   info: 'border-info/30 bg-info/10 text-info',
