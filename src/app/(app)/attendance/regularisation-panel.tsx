@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { MANAGEMENT_ROLES, fmtDate, fmtTime } from '@/lib/constants'
+import { StatusBadge } from '@/components/status-badge'
 
 interface RegularisationItem {
   id: string
@@ -35,13 +36,6 @@ interface RegularisationItem {
     name: string
     email: string
   } | null
-}
-
-function statusClass(status: string): string {
-  if (status === 'APPROVED') return 'text-emerald-700 font-medium'
-  if (status === 'PENDING') return 'text-amber-700 font-medium'
-  if (status === 'REJECTED') return 'text-destructive font-medium'
-  return 'text-muted-foreground font-medium'
 }
 
 function toIsoFromDateAndTime(workDate: string, time: string): string | undefined {
@@ -235,7 +229,7 @@ export function RegularisationPanel({
                 setSubmitError(null)
                 setSubmitOpen(true)
               }}
-              className="bg-teal-700 hover:bg-teal-800 text-white min-h-11"
+              className="min-h-11"
             >
               Request regularisation
             </Button>
@@ -298,9 +292,7 @@ export function RegularisationPanel({
                         </p>
                       )}
                     </div>
-                    <span className={`text-xs shrink-0 ${statusClass(item.status)}`}>
-                      {item.status}
-                    </span>
+                    <StatusBadge value={item.status} size="sm" className="shrink-0" />
                   </div>
                 ))}
               </div>
@@ -372,7 +364,7 @@ export function RegularisationPanel({
                         setReviewComment('')
                         setReviewTarget({ item, action: 'APPROVE' })
                       }}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white min-h-11"
+                      className="bg-success hover:bg-success/90 text-success-foreground min-h-11"
                     >
                       Approve
                     </Button>
@@ -497,7 +489,7 @@ export function RegularisationPanel({
               <Button
                 type="submit"
                 disabled={submitLoading}
-                className="bg-teal-700 hover:bg-teal-800 text-white min-h-11"
+                className="min-h-11"
               >
                 {submitLoading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Submit request
@@ -577,7 +569,7 @@ export function RegularisationPanel({
                 variant={reviewTarget?.action === 'REJECT' ? 'destructive' : 'default'}
                 className={
                   reviewTarget?.action === 'APPROVE'
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white min-h-11'
+                    ? 'bg-success hover:bg-success/90 text-success-foreground min-h-11'
                     : 'min-h-11'
                 }
               >

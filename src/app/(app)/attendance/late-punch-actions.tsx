@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from '@/hooks/use-toast'
 import { Check, X } from 'lucide-react'
+import { DataTable, type DataTableColumn } from '@/components/data-table'
+import { StatusBadge } from '@/components/status-badge'
 
 export function LatePunchActions({ id, status }: { id: string; status: string }) {
   const router = useRouter()
@@ -84,7 +86,7 @@ export function LatePunchActions({ id, status }: { id: string; status: string })
             variant="ghost"
             size="sm"
             disabled={loading}
-            className="h-7 px-2 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 text-xs"
+            className="h-7 px-2 text-success hover:text-success hover:bg-success/10 text-xs"
           >
             <Check className="h-3.5 w-3.5 mr-1" /> Approve
           </Button>
@@ -116,7 +118,7 @@ export function LatePunchActions({ id, status }: { id: string; status: string })
             <Button
               disabled={loading}
               onClick={handleApprove}
-              className="w-full bg-emerald-700 hover:bg-emerald-800 text-xs text-white"
+              className="w-full bg-success hover:bg-success/90 text-xs text-success-foreground"
             >
               Confirm Approval
             </Button>
@@ -160,5 +162,74 @@ export function LatePunchActions({ id, status }: { id: string; status: string })
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+export interface LatePunchRowViewModel {
+  id: string
+  punchTimeLabel: string
+  employeeName: string
+  employeeCode: string
+  companyCode: string
+  targetMonthLabel: string
+  deviceLabel: string
+  status: string
+}
+
+export function LatePunchesTable({ rows }: { rows: LatePunchRowViewModel[] }) {
+  const columns: DataTableColumn<LatePunchRowViewModel>[] = [
+    {
+      id: 'punchTime',
+      header: 'Punch Time',
+      className: 'whitespace-nowrap tabular-nums',
+      cell: (row) => row.punchTimeLabel,
+    },
+    {
+      id: 'employee',
+      header: 'Employee',
+      cell: (row) => (
+        <div>
+          <div className="font-medium">{row.employeeName}</div>
+          <div className="text-xs font-mono text-muted-foreground">{row.employeeCode}</div>
+        </div>
+      ),
+    },
+    {
+      id: 'company',
+      header: 'Co.',
+      cell: (row) => <span className="font-mono text-xs">{row.companyCode}</span>,
+    },
+    {
+      id: 'targetMonth',
+      header: 'Target Month',
+      className: 'whitespace-nowrap tabular-nums',
+      cell: (row) => row.targetMonthLabel,
+    },
+    {
+      id: 'device',
+      header: 'Device / Source',
+      className: 'text-xs text-muted-foreground',
+      cell: (row) => row.deviceLabel,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (row) => <StatusBadge value={row.status} />,
+    },
+    {
+      id: 'actions',
+      header: 'Actions',
+      align: 'right',
+      cell: (row) => <LatePunchActions id={row.id} status={row.status} />,
+    },
+  ]
+
+  return (
+    <DataTable
+      data={rows}
+      columns={columns}
+      getRowKey={(row) => row.id}
+      emptyMessage="No late punches queued."
+    />
   )
 }
