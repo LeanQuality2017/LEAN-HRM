@@ -69,7 +69,7 @@ export function ReviewReportButton({ id, existing }: { id: string; existing?: st
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Post Review
             </Button>
           </div>
