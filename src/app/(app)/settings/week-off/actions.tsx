@@ -128,7 +128,7 @@ export function EditWeekOffButton({ company }: { company: WeekOffCompany }) {
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11" disabled={loading}>
+            <Button type="submit" className="min-h-11" disabled={loading}>
               {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Policy
             </Button>

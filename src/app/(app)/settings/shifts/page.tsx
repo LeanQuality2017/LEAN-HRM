@@ -150,7 +150,7 @@ export default async function ShiftsPage() {
                               </td>
                               <td className="p-3">
                                 {shift.isDefault ? (
-                                  <span className="text-xs font-medium text-teal-700">
+                                  <span className="text-xs font-medium text-foreground">
                                     Default
                                   </span>
                                 ) : (
