@@ -60,7 +60,7 @@ export default async function AnnouncementsPage() {
                   {a.company ? (
                     <span className="font-mono text-xs text-muted-foreground">{a.company.code}</span>
                   ) : (
-                    <span className="text-xs font-medium text-teal-700">All Companies</span>
+                    <span className="text-xs font-medium text-foreground">All Companies</span>
                   )}
                   <span className="text-xs text-muted-foreground tabular-nums sm:ml-auto">{a.createdBy.name} · {fmtDate(a.createdAt)}</span>
                 </div>

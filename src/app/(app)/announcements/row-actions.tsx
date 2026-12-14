@@ -202,7 +202,7 @@ export function AnnouncementRowActions({ announcement, companies }: Announcement
               <Button type="button" variant="outline" className="min-h-11" onClick={() => setEditOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={saving} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+              <Button type="submit" disabled={saving} className="min-h-11">
                 {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Save Changes
               </Button>
