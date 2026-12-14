@@ -58,7 +58,7 @@ export interface AdjustmentEmployeeOption {
 function statusText(s: string) {
   const map: Record<string, string> = {
     PENDING: 'text-amber-700 font-medium',
-    APPLIED: 'text-emerald-700 font-medium',
+    APPLIED: 'text-foreground font-medium',
     DROPPED: 'text-muted-foreground',
   }
   return <span className={`text-xs ${map[s] ?? 'text-muted-foreground'}`}>{s === 'DROPPED' ? 'CANCELLED' : s}</span>
@@ -343,7 +343,7 @@ export function PayrollAdjustmentsSection({
                 <Button
                   type="submit"
                   disabled={createLoading}
-                  className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11"
+                  className="flex-1 min-h-11"
                 >
                   {createLoading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                   Create Adjustment

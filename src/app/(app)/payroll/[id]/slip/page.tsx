@@ -31,7 +31,7 @@ function statusText(s: string) {
     DRAFT: 'text-muted-foreground',
     LOCKED: 'text-foreground font-medium',
     PROCESSED: 'text-amber-700 font-medium',
-    PAID: 'text-emerald-700 font-medium',
+    PAID: 'text-foreground font-medium',
   }
   return <span className={`text-xs font-medium ${map[s] ?? 'text-muted-foreground'}`}>{s}</span>
 }
@@ -221,7 +221,7 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
           <div className="pt-2 text-xs text-muted-foreground flex flex-col sm:flex-row justify-between gap-2 border-t">
             <div>
               {payslip.status === 'PAID' && (
-                <p className="font-medium text-emerald-700 tabular-nums">
+                <p className="font-medium text-foreground tabular-nums">
                   Paid on: {fmtDate(payslip.paidAt || payslip.createdAt)}
                 </p>
               )}
