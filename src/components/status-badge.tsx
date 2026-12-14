@@ -21,6 +21,7 @@ const STATUS_TONE_MAP: Record<string, StatusTone> = {
   APPLIED: 'success',
   OPEN: 'success',
   AVAILABLE: 'success',
+  ENABLED: 'success',
 
   // Warning
   LATE: 'warning',
@@ -36,6 +37,7 @@ const STATUS_TONE_MAP: Record<string, StatusTone> = {
   REAUTH_REQUIRED: 'warning',
   ONGOING: 'warning',
   UNDER_REPAIR: 'warning',
+  'NO LOGIN': 'warning',
 
   // Destructive
   ABSENT: 'destructive',
@@ -50,6 +52,7 @@ const STATUS_TONE_MAP: Record<string, StatusTone> = {
   TERMINATED: 'destructive',
   INACTIVE: 'destructive',
   LOST: 'destructive',
+  DISABLED: 'destructive',
 
   // Info
   LEAVE: 'info',
