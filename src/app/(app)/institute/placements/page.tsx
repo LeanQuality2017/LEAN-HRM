@@ -12,8 +12,8 @@ import { serializeMoney } from '@/lib/payroll/money'
 
 function placementStatusText(status: string) {
   const map: Record<string, string> = {
-    JOINED: 'text-emerald-700 font-medium',
-    PLACED: 'text-emerald-700 font-medium',
+    JOINED: 'text-foreground font-medium',
+    PLACED: 'text-foreground font-medium',
     WITHDRAWN: 'text-destructive font-medium',
   }
   return <span className={`text-xs ${map[status] ?? 'text-muted-foreground'}`}>{status}</span>

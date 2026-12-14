@@ -75,7 +75,7 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); setError(null) }}>
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Record Payment</Button>
+        <Button type="button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Record Payment</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
@@ -143,7 +143,7 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Record
             </Button>
           </div>
@@ -254,7 +254,7 @@ export function RefundButton({ paymentId, maxAmount }: { paymentId: string; maxA
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading || form.reason.trim().length < FEE_REASON_MIN} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading || form.reason.trim().length < FEE_REASON_MIN} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Record refund
             </Button>
           </div>
@@ -349,7 +349,7 @@ export function ChequeActions({ paymentId }: { paymentId: string }) {
 
   return (
     <>
-      <Button type="button" size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white min-h-11" disabled={loading !== null} onClick={() => run('CLEAR')}>
+      <Button type="button" size="sm" className="min-h-11" disabled={loading !== null} onClick={() => run('CLEAR')}>
         {loading === 'CLEAR' && <Loader2 className="h-4 w-4 animate-spin mr-1" />} Clear
       </Button>
       <Button type="button" size="sm" variant="destructive" className="min-h-11" disabled={loading !== null} onClick={() => run('BOUNCE')}>
