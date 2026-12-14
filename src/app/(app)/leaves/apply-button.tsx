@@ -93,7 +93,7 @@ export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[]
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+        <Button type="button" className="min-h-11">
           <Plus className="h-4 w-4 mr-1.5" /> Apply Leave
         </Button>
       </DialogTrigger>
@@ -199,7 +199,7 @@ export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[]
             type="button"
             onClick={submit}
             disabled={loading || isOverdrawn}
-            className="w-full min-h-11 bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50"
+            className="w-full min-h-11 disabled:opacity-50"
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Submit Application
           </Button>
