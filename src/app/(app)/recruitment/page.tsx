@@ -10,7 +10,7 @@ import { Briefcase } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
 
 function jobStatusText(status: string) {
-  const cls = status === 'OPEN' ? 'text-emerald-700 font-medium' : 'text-muted-foreground'
+  const cls = status === 'OPEN' ? 'text-foreground font-medium' : 'text-muted-foreground'
   return <span className={`text-xs ${cls}`}>{status}</span>
 }
 
