@@ -5,9 +5,12 @@ import { getAuth, getAdministeredCompanyIds, getEmployedCompanyIds } from '@/lib
 import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
 import { AttendanceWidget } from '@/components/attendance-widget'
 import { NotificationsCard } from '@/components/notifications-card'
+import { PageHeader } from '@/components/page-header'
 import { fmtDate, fmtMoney, FULL_AND_FINAL_STATUS, ROLE_LABELS, ROLES } from '@/lib/constants'
 import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips'
+import { KpiStrip, type KpiItem } from './kpi-strip'
+import { QuickActions, type QuickActionItem } from './quick-actions'
 
 function startOfToday() {
   const d = new Date()
@@ -25,11 +28,13 @@ function PendingRow({ row }: { row: ActionRow }) {
   return (
     <Link
       href={row.href}
-      className="flex items-center justify-between gap-4 px-4 py-3 min-h-11 text-sm hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex items-center justify-between gap-4 px-4 py-3 min-h-11 text-sm hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
-      <span className="font-medium text-teal-700">{row.label}</span>
+      <span className="font-medium text-foreground">{row.label}</span>
       {row.count > 0 ? (
-        <span className="font-semibold tabular-nums text-amber-700">{row.count}</span>
+        <span className="inline-flex items-center rounded-full bg-warning/10 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-warning">
+          {row.count}
+        </span>
       ) : (
         <span className="text-muted-foreground tabular-nums">None pending</span>
       )}
@@ -51,7 +56,7 @@ function RegisterRow({
   const inner = (
     <div className="flex items-center justify-between gap-4 px-4 py-3 min-h-11 text-sm">
       <div className="min-w-0">
-        <div className={href ? 'font-medium text-teal-700' : 'font-medium text-foreground'}>{label}</div>
+        <div className="font-medium text-foreground">{label}</div>
         {sub && <div className="text-xs text-muted-foreground tabular-nums">{sub}</div>}
       </div>
       <div className="font-semibold tabular-nums text-foreground shrink-0">{value}</div>
@@ -62,7 +67,7 @@ function RegisterRow({
     return (
       <Link
         href={href}
-        className="block hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="block hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {inner}
       </Link>
@@ -214,27 +219,92 @@ export default async function DashboardPage() {
       ...(canViewSettlement ? [{ label: 'Open exit / F&F cases', count: openExitCases, href: '/payroll/settlement' }] : []),
     ].sort((a, b) => b.count - a.count)
 
+    const kpiItems: KpiItem[] = isManager
+      ? [
+          { label: 'Direct Reports', value: empCount, icon: 'users', href: '/employees' },
+          {
+            label: 'Team Check-ins',
+            value: todayPresent,
+            icon: 'user-check',
+            hint: empCount > 0 ? `${todayPresent} of ${empCount} checked in` : undefined,
+            href: '/attendance',
+          },
+          {
+            label: 'Team Leave Queue',
+            value: pendingLeaves,
+            icon: 'calendar-clock',
+            tone: pendingLeaves > 0 ? 'warn' : 'default',
+          },
+          {
+            label: 'Team EOD Queue',
+            value: reportsToReview,
+            icon: 'file-text',
+            tone: reportsToReview > 0 ? 'warn' : 'default',
+          },
+        ]
+      : [
+          { label: 'Active Headcount', value: empCount, icon: 'users', href: '/employees' },
+          {
+            label: 'Today Check-ins',
+            value: todayPresent,
+            icon: 'user-check',
+            hint: empCount > 0 ? `${todayPresent} of ${empCount} active` : undefined,
+            href: '/attendance',
+          },
+          {
+            label: 'Leave Queue',
+            value: pendingLeaves,
+            icon: 'calendar-clock',
+            tone: pendingLeaves > 0 ? 'warn' : 'default',
+          },
+          {
+            label: 'Open Positions',
+            value: openJobs,
+            icon: 'briefcase',
+            hint: `${pendingApps} candidates to screen`,
+            href: '/recruitment',
+          },
+        ]
+
+    const quickActions: QuickActionItem[] = [
+      { label: 'Staff Directory', href: '/employees', icon: 'users' },
+      { label: 'Check-in Register', href: '/attendance', icon: 'calendar-check' },
+      ...(!isManager ? [{ label: 'Company Directory', href: '/companies', icon: 'building' as const }] : []),
+      ...(isSuperAdmin ? [{ label: 'Login Provisioning', href: '/accounts', icon: 'key-round' as const }] : []),
+      ...(!isManager ? [{ label: 'Asset Register', href: '/assets', icon: 'package' as const }] : []),
+      ...(isManager ? [{ label: 'Leave Requests', href: '/leaves', icon: 'calendar-x' as const }] : []),
+      ...(payrollAllowed
+        ? [{ label: isManager ? 'My Payslips' : 'Salary Runs', href: '/payroll', icon: 'wallet' as const }]
+        : []),
+      ...(hasInstituteScope ? [{ label: 'Student Directory', href: '/institute/students', icon: 'graduation-cap' as const }] : []),
+      { label: 'Notice Board', href: '/announcements', icon: 'megaphone' },
+    ]
+
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">Good day, {firstName}</h1>
-          <p className="text-sm text-muted-foreground tabular-nums">
-            {ROLE_LABELS[role]} · {scopeSubtitle} · {todayLabel}
-          </p>
-        </div>
+        <PageHeader
+          title={`Good day, ${firstName}`}
+          description={`${ROLE_LABELS[role]} · ${scopeSubtitle} · ${todayLabel}`}
+        />
 
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-foreground">Needs your action</h2>
-          <div className="rounded-lg border border-border bg-card divide-y divide-border">
+        <KpiStrip items={kpiItems} />
+
+        <section aria-labelledby="needs-action-heading" className="space-y-2">
+          <h2 id="needs-action-heading" className="text-sm font-semibold text-foreground">
+            Needs your action
+          </h2>
+          <div className="rounded-xl border border-border bg-card shadow-xs divide-y divide-border overflow-hidden">
             {actionRows.map((row) => (
               <PendingRow key={row.href} row={row} />
             ))}
           </div>
         </section>
 
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-foreground">Today</h2>
-          <div className="rounded-lg border border-border bg-card divide-y divide-border">
+        <section aria-labelledby="today-heading" className="space-y-2">
+          <h2 id="today-heading" className="text-sm font-semibold text-foreground">
+            Today
+          </h2>
+          <div className="rounded-xl border border-border bg-card shadow-xs divide-y divide-border overflow-hidden">
             <RegisterRow label="Present today" value={todayPresent} href="/attendance" />
             <RegisterRow label="Active employees" value={empCount} href="/employees" />
             {!isManager && <RegisterRow label="Open jobs" value={openJobs} href="/recruitment" />}
@@ -247,14 +317,18 @@ export default async function DashboardPage() {
           </div>
         </section>
 
+        <QuickActions items={quickActions} />
+
         <div className="grid gap-6 lg:grid-cols-2">
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold text-foreground">Latest Announcements</h2>
-            <div className="rounded-lg border border-border bg-card divide-y divide-border">
+          <section aria-labelledby="announcements-heading" className="space-y-2">
+            <h2 id="announcements-heading" className="text-sm font-semibold text-foreground">
+              Latest Announcements
+            </h2>
+            <div className="rounded-xl border border-border bg-card shadow-xs divide-y divide-border overflow-hidden">
               {announcements.map((a) => (
                 <div key={a.id} className="px-4 py-3 text-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">{a.title}</span>
+                    <span className="font-medium text-foreground">{a.title}</span>
                     <span className="text-xs text-muted-foreground shrink-0">
                       {a.company ? a.company.code : 'ALL'}
                     </span>
@@ -269,8 +343,10 @@ export default async function DashboardPage() {
             </div>
           </section>
 
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold text-foreground">Notifications</h2>
+          <section aria-labelledby="notifications-heading" className="space-y-2">
+            <h2 id="notifications-heading" className="text-sm font-semibold text-foreground">
+              Notifications
+            </h2>
             <NotificationsCard items={notifs} />
           </section>
         </div>
@@ -314,14 +390,61 @@ export default async function DashboardPage() {
     { label: 'Work reports awaiting review', count: myReports, href: '/work-reports' },
   ].sort((a, b) => b.count - a.count)
 
+  const employeeKpiItems: KpiItem[] = employeeId
+    ? [
+        {
+          label: 'Pending Leaves',
+          value: myLeaves,
+          icon: 'calendar-clock',
+          tone: myLeaves > 0 ? 'warn' : 'default',
+        },
+        {
+          label: 'Reports in Review',
+          value: myReports,
+          icon: 'file-text',
+          tone: myReports > 0 ? 'warn' : 'default',
+        },
+        {
+          label: 'Assigned KPIs',
+          value: myKpis.length,
+          icon: 'target',
+          href: '/performance',
+        },
+        ...(payrollAllowed
+          ? [
+              {
+                label: 'Latest Net Pay',
+                value: latestPayslip ? fmtMoney(latestPayslip.netPay) : 'None issued',
+                hint: latestPayslip ? `${latestPayslip.month}/${latestPayslip.year}` : undefined,
+                icon: 'wallet' as const,
+                tone: latestPayslip ? ('good' as const) : ('default' as const),
+                href: '/payroll',
+              },
+            ]
+          : [{ label: 'Recent Reports', value: recentReports.length, icon: 'file-text' as const }]),
+      ]
+    : []
+
+  const isStudent = role === ROLES.STUDENT
+  const employeeQuickActions: QuickActionItem[] = isStudent
+    ? [
+        { label: 'Notice Board', href: '/announcements', icon: 'megaphone' },
+        { label: 'Account & Docs', href: '/profile', icon: 'user-circle' },
+      ]
+    : [
+        { label: 'Check-in Register', href: '/attendance', icon: 'calendar-check' },
+        ...(payrollAllowed ? [{ label: 'My Payslips', href: '/payroll', icon: 'wallet' as const }] : []),
+        { label: 'KPI & Goals', href: '/performance', icon: 'target' },
+        { label: 'Notice Board', href: '/announcements', icon: 'megaphone' },
+        { label: 'Account & Docs', href: '/profile', icon: 'user-circle' },
+      ]
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">Good day, {firstName}</h1>
-        <p className="text-sm text-muted-foreground tabular-nums">
-          {ROLE_LABELS[role]} · Personal register · {todayLabel}
-        </p>
-      </div>
+      <PageHeader
+        title={`Good day, ${firstName}`}
+        description={`${ROLE_LABELS[role]} · Personal register · ${todayLabel}`}
+      />
 
       {role !== 'SUPER_ADMIN' && employeeId && (
         <AttendanceWidget
@@ -331,9 +454,13 @@ export default async function DashboardPage() {
         />
       )}
 
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-foreground">My requests</h2>
-        <div className="rounded-lg border border-border bg-card divide-y divide-border">
+      <KpiStrip items={employeeKpiItems} />
+
+      <section aria-labelledby="my-requests-heading" className="space-y-2">
+        <h2 id="my-requests-heading" className="text-sm font-semibold text-foreground">
+          My requests
+        </h2>
+        <div className="rounded-xl border border-border bg-card shadow-xs divide-y divide-border overflow-hidden">
           {myRequestRows.map((row) => (
             <PendingRow key={row.href} row={row} />
           ))}
@@ -349,18 +476,22 @@ export default async function DashboardPage() {
         </div>
       </section>
 
+      <QuickActions items={employeeQuickActions} />
+
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-foreground">My Recent Work Reports</h2>
-          <div className="rounded-lg border border-border bg-card divide-y divide-border">
+        <section aria-labelledby="recent-reports-heading" className="space-y-2">
+          <h2 id="recent-reports-heading" className="text-sm font-semibold text-foreground">
+            My Recent Work Reports
+          </h2>
+          <div className="rounded-xl border border-border bg-card shadow-xs divide-y divide-border overflow-hidden">
             {recentReports.map((r) => (
               <div key={r.id} className="px-4 py-3 text-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium tabular-nums">{fmtDate(r.date)}</span>
+                  <span className="font-medium tabular-nums text-foreground">{fmtDate(r.date)}</span>
                   <span
                     className={
                       r.status === 'REVIEWED'
-                        ? 'text-xs font-medium text-teal-700'
+                        ? 'text-xs font-medium text-success'
                         : 'text-xs text-muted-foreground'
                     }
                   >
@@ -369,7 +500,7 @@ export default async function DashboardPage() {
                 </div>
                 <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{r.tasks}</p>
                 {r.comments[0] && (
-                  <p className="text-xs text-teal-800 mt-1">
+                  <p className="text-xs text-secondary mt-1">
                     {r.comments[0].user.name}: {r.comments[0].comment}
                   </p>
                 )}
@@ -383,8 +514,10 @@ export default async function DashboardPage() {
           </div>
         </section>
 
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold text-foreground">Notifications</h2>
+        <section aria-labelledby="emp-notifications-heading" className="space-y-2">
+          <h2 id="emp-notifications-heading" className="text-sm font-semibold text-foreground">
+            Notifications
+          </h2>
           <NotificationsCard items={notifs} />
         </section>
       </div>
