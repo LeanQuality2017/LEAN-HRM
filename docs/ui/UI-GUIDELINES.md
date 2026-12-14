@@ -31,24 +31,29 @@ UniHR uses semantic CSS variables in `src/app/globals.css`, wired through `@them
 
 | Role | CSS Token | Source HEX | Derived OKLCH Value |
 | :--- | :--- | :--- | :--- |
-| **Primary Brand (Emerald 600)** | `--primary` | `#059669` | `oklch(0.596 0.127 163.225)` |
-| **Primary Foreground** | `--primary-foreground` | `#FAFAFA` | `oklch(0.985 0 0)` |
-| **App Canvas (Slate 50)** | `--background` | `#F8FAFC` | `oklch(0.984 0.003 247.858)` |
-| **Card / Modal Surface** | `--card` | `#FFFFFF` | `oklch(1 0 0)` |
-| **Sidebar Surface (Slate 900)** | `--sidebar` | `#0F172A` | `oklch(0.208 0.040 265.755)` |
-| **Sidebar Foreground** | `--sidebar-foreground` | `#E2E8F0` | `oklch(0.929 0.013 255.508)` |
-| **Sidebar Primary Accent** | `--sidebar-primary` | `#059669` | `oklch(0.596 0.127 163.225)` |
-| **Sidebar Primary Foreground** | `--sidebar-primary-foreground` | `#FAFAFA` | `oklch(0.985 0 0)` |
-| **Sidebar Hover / Active** | `--sidebar-accent` | `#1E293B` | `oklch(0.279 0.041 260.031)` |
-| **Sidebar Accent Foreground** | `--sidebar-accent-foreground` | `#F8FAFC` | `oklch(0.984 0.003 247.858)` |
-| **Sidebar Border** | `--sidebar-border` | `#1E293B` | `oklch(0.279 0.041 260.031)` |
-| **Sidebar Focus Ring** | `--sidebar-ring` | `#059669` | `oklch(0.596 0.127 163.225)` |
-| **Focus Ring** | `--ring` | `#059669` | `oklch(0.596 0.127 163.225)` |
+| **Primary Brand (Gold — surface/CTA only)** | `--primary` | `#F5C114` | `oklch(0.834 0.1676 88.548)` |
+| **Primary Foreground (Charcoal on Gold)** | `--primary-foreground` | `#1F1F1F` | `oklch(0.239 0.0000 89.876)` |
+| **Secondary / Accent (Brown)** | `--secondary`, `--accent` | `#6A4310` | `oklch(0.419 0.0829 68.111)` |
+| **Secondary / Accent Foreground** | `--secondary-foreground`, `--accent-foreground` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
+| **Muted Text (Brown)** | `--muted-foreground` | `#6A4310` | `oklch(0.419 0.0829 68.111)` |
+| **Neutral Text / Foreground (Charcoal)** | `--foreground`, `--card-foreground`, `--popover-foreground` | `#1F1F1F` | `oklch(0.239 0.0000 89.876)` |
+| **App Canvas (Warm Canvas)** | `--background` | `#FAFAF8` | `oklch(0.985 0.0026 106.448)` |
+| **Card / Modal Surface** | `--card`, `--popover` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
+| **Sidebar Surface (Charcoal)** | `--sidebar` | `#1F1F1F` | `oklch(0.239 0.0000 89.876)` |
+| **Sidebar Foreground** | `--sidebar-foreground` | `#FAFAF8` | `oklch(0.985 0.0026 106.448)` |
+| **Sidebar Primary Accent (Gold)** | `--sidebar-primary` | `#F5C114` | `oklch(0.834 0.1676 88.548)` |
+| **Sidebar Primary Foreground (Charcoal)** | `--sidebar-primary-foreground` | `#1F1F1F` | `oklch(0.239 0.0000 89.876)` |
+| **Sidebar Hover / Active** | `--sidebar-accent` | — | `oklch(0.320 0.0100 88.548)` |
+| **Sidebar Accent Foreground** | `--sidebar-accent-foreground` | `#FAFAF8` | `oklch(0.985 0.0026 106.448)` |
+| **Sidebar Border** | `--sidebar-border` | — | `oklch(0.330 0.0100 88.548)` |
+| **Sidebar Focus Ring (Gold)** | `--sidebar-ring` | `#F5C114` | `oklch(0.834 0.1676 88.548)` |
+| **Focus Ring (Gold)** | `--ring` | `#F5C114` | `oklch(0.834 0.1676 88.548)` |
 | **Base Radius** | `--radius` | `10px` (`0.625rem`) | `rounded-lg` (controls), `rounded-xl` (cards/dialogs) |
 
 ### Strict Token Rules
-- **No Hardcoded Hex Values:** Never write raw hex colors (`#059669`, `#0F172A`, `#F8FAFC`, etc.) in TSX components or page files. Always reference semantic Tailwind tokens (`bg-primary`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `border-border`).
-- **No `teal-*` Utility Classes:** `teal-*` utility classes (`bg-teal-700`, `text-teal-800`, etc.) are **banned** in all new UI work and refreshed components. Use `bg-primary`, `text-primary`, and semantic tokens instead.
+- **Gold Is Never a Text Colour:** Gold (`#F5C114` / `--primary`) is for surfaces, CTAs, active indicators, and focus rings only. Gold must **never** be used as a text colour on light backgrounds (`#FFFFFF` / `#FAFAF8`).
+- **No Hardcoded Hex Values:** Never write raw hex colors (`#F5C114`, `#6A4310`, `#1F1F1F`, `#FAFAF8`, etc.) in TSX components or page files. Always reference semantic Tailwind tokens (`bg-primary`, `bg-secondary`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `border-border`).
+- **No `teal-*` or `emerald-*` Utility Classes:** `teal-*` and `emerald-*` utility classes (`bg-teal-700`, `text-emerald-700`, etc.) are **banned** in all new UI work and refreshed components. Use `bg-primary`, `bg-secondary`, `text-success`, and semantic tokens instead.
 
 ### Action Hierarchy
 - **Primary Submit / Save Actions**: `variant="default"` (`bg-primary text-primary-foreground hover:bg-primary/90`).
@@ -58,7 +63,7 @@ UniHR uses semantic CSS variables in `src/app/globals.css`, wired through `@them
 ### Typography & Contrast
 - Standard clean sans-serif UI font stack.
 - **Tabular Numerals**: Enforce `tabular-nums` on all currency, timestamps, dates, counters, and table numeric cells.
-- **Contrast**: Maintain WCAG 2.1 AA contrast ratio (>= 4.5:1 for normal text, >= 3:1 for large text and interactive UI boundaries).
+- **Contrast**: Maintain WCAG 2.1 AA contrast ratio (>= 4.5:1 for normal text, >= 3:1 for large text and interactive UI boundaries). Verified palette ratios: charcoal-on-gold `9.83:1`, gold-on-charcoal `9.83:1`, brown-on-gold `5.17:1`, gold-on-brown `5.17:1`, brown-on-white `8.67:1`, charcoal-on-white `16.48:1`. Gold is never a text colour on light surfaces.
 - **Copy Restraint**: Avoid gratuitous em dashes (`—`), filler buzzwords, or marketing hyperbole in operational HR interfaces.
 
 ---
