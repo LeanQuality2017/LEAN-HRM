@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { EmployeesSummaryStrip, EmployeesToolbar } from './employees-toolbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -458,6 +459,19 @@ const LOGIN_TONE_CLASS: Record<EmployeeRowViewModel['loginTone'], string> = {
   destructive: 'text-destructive',
 }
 
+const LOGIN_DOT_CLASS: Record<EmployeeRowViewModel['loginTone'], string> = {
+  warning: 'bg-warning',
+  success: 'bg-success',
+  destructive: 'bg-destructive',
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
 export function EmployeesTable({
   rows,
   companies,
@@ -471,46 +485,115 @@ export function EmployeesTable({
   canManageRole: boolean
   canAssignSuperAdmin: boolean
 }) {
+  const [search, setSearch] = useState('')
+  const [selectedCompany, setSelectedCompany] = useState<string | null>(null)
+  const [selectedStatus, setSelectedStatus] = useState<string | null>(null)
+
+  const companyCodes = useMemo(() => {
+    const codes: string[] = []
+    const seen = new Set<string>()
+    for (const row of rows) {
+      for (const a of row.assignments) {
+        if (!seen.has(a.code)) {
+          seen.add(a.code)
+          codes.push(a.code)
+        }
+      }
+    }
+    return codes
+  }, [rows])
+
+  const statuses = useMemo(() => {
+    const list: string[] = []
+    const seen = new Set<string>()
+    for (const row of rows) {
+      if (row.status && !seen.has(row.status)) {
+        seen.add(row.status)
+        list.push(row.status)
+      }
+    }
+    return list
+  }, [rows])
+
+  const hasActiveFilters = search.trim() !== '' || selectedCompany !== null || selectedStatus !== null
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return rows.filter((row) => {
+      if (selectedCompany && !row.assignments.some((a) => a.code === selectedCompany)) {
+        return false
+      }
+      if (selectedStatus && row.status !== selectedStatus) {
+        return false
+      }
+      if (q) {
+        const matchesQuery =
+          row.name.toLowerCase().includes(q) ||
+          row.employeeCode.toLowerCase().includes(q) ||
+          row.email.toLowerCase().includes(q) ||
+          row.designation.toLowerCase().includes(q)
+        if (!matchesQuery) return false
+      }
+      return true
+    })
+  }, [rows, search, selectedCompany, selectedStatus])
+
   const columns: DataTableColumn<EmployeeRowViewModel>[] = [
     {
       id: 'employee',
       header: 'Employee',
+      sortValue: (row) => row.name,
       cell: (row) => (
-        <div>
-          <div className="font-medium">{row.name}</div>
-          <div className="text-xs text-muted-foreground">
-            <span className="font-mono">{row.employeeCode}</span> · {row.email}
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-foreground"
+          >
+            {getInitials(row.name)}
+          </span>
+          <div className="min-w-0">
+            <div className="font-medium text-foreground">{row.name}</div>
+            <div className="text-xs text-muted-foreground">
+              <span className="font-mono">{row.employeeCode}</span> · {row.email}
+            </div>
           </div>
         </div>
       ),
     },
     {
       id: 'role',
-      header: 'Role',
-      className: 'text-xs font-medium',
-      cell: (row) => row.roleLabel,
+      header: 'Role / Designation',
+      sortValue: (row) => `${row.roleLabel} ${row.designation}`,
+      cell: (row) => (
+        <div>
+          <div className="text-xs font-medium text-foreground">{row.roleLabel}</div>
+          <div className="text-xs text-muted-foreground">{row.designation}</div>
+        </div>
+      ),
     },
     {
       id: 'companies',
       header: 'Companies',
-      className: 'font-mono text-xs',
+      sortValue: (row) => row.assignments.find((a) => a.isPrimary)?.code ?? row.assignments[0]?.code ?? '',
       cell: (row) => (
-        <>
-          {row.assignments.map((a, idx) => (
-            <span key={a.id}>
-              {idx > 0 && <span className="text-muted-foreground">, </span>}
-              <span className={a.isPrimary ? 'text-primary font-medium' : 'text-foreground'}>
-                {a.code}
-              </span>
+        <div className="flex flex-wrap gap-1">
+          {row.assignments.map((a) => (
+            <span
+              key={a.id}
+              className={
+                a.isPrimary
+                  ? 'inline-flex items-center gap-1.5 rounded-md border border-secondary px-2 py-0.5 font-mono text-xs font-medium text-secondary'
+                  : 'inline-flex items-center rounded-md border border-border px-2 py-0.5 font-mono text-xs text-foreground'
+              }
+            >
+              {a.isPrimary && (
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-primary shrink-0" />
+              )}
+              {a.code}
             </span>
           ))}
-        </>
+        </div>
       ),
-    },
-    {
-      id: 'designation',
-      header: 'Designation',
-      cell: (row) => row.designation,
     },
     ...(canSeeSalaries
       ? [
@@ -537,8 +620,15 @@ export function EmployeesTable({
     {
       id: 'login',
       header: 'Login',
+      sortValue: (row) => row.loginLabel,
       cell: (row) => (
-        <span className={`text-xs font-medium ${LOGIN_TONE_CLASS[row.loginTone]}`}>
+        <span
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium ${LOGIN_TONE_CLASS[row.loginTone]}`}
+        >
+          <span
+            aria-hidden="true"
+            className={`size-1.5 rounded-full shrink-0 ${LOGIN_DOT_CLASS[row.loginTone]}`}
+          />
           {row.loginLabel}
         </span>
       ),
@@ -591,11 +681,30 @@ export function EmployeesTable({
   ]
 
   return (
-    <DataTable
-      data={rows}
-      columns={columns}
-      getRowKey={(row) => row.id}
-      emptyMessage="No employees yet."
-    />
+    <div className="space-y-4">
+      <EmployeesSummaryStrip rows={rows} />
+      <EmployeesToolbar
+        search={search}
+        onSearchChange={setSearch}
+        companyCodes={companyCodes}
+        selectedCompany={selectedCompany}
+        onSelectCompany={setSelectedCompany}
+        statuses={statuses}
+        selectedStatus={selectedStatus}
+        onSelectStatus={setSelectedStatus}
+        hasActiveFilters={hasActiveFilters}
+        onClearFilters={() => {
+          setSearch('')
+          setSelectedCompany(null)
+          setSelectedStatus(null)
+        }}
+      />
+      <DataTable
+        data={filteredRows}
+        columns={columns}
+        getRowKey={(row) => row.id}
+        emptyMessage={hasActiveFilters ? 'No employees match your filters.' : 'No employees yet.'}
+      />
+    </div>
   )
 }
