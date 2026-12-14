@@ -26,8 +26,8 @@ The repository includes three optional supporting resources that provide design 
 
 ## 2. Visual Consistency & Design Tokens
 
-### Neutral Grey Palette (HEX Source of Truth -> Derived OKLCH)
-UniHR uses a strict neutral grey palette in `src/app/globals.css`, wired through `@theme inline` to Tailwind v4 `--color-*` utilities. There is **no green anywhere** in the UI. **HEX values are the source of truth**; OKLCH values are derived from them.
+### Neutral Grey Brand Palette (HEX Source of Truth -> Derived OKLCH)
+UniHR uses a neutral grey brand palette in `src/app/globals.css`, wired through `@theme inline` to Tailwind v4 `--color-*` utilities. **Green is used exclusively for semantic success** (`--success`), separate from the neutral grey brand scale. **HEX values are the source of truth**; OKLCH values are derived from them.
 
 **10 Approved Neutral Values:** Bright Snow `#F8F9FA`, Platinum `#E9ECEF`, Alabaster Grey `#DEE2E6`, Pale Slate `#CED4DA`, Pale Slate 2 `#ADB5BD`, Slate Grey `#6C757D`, Iron Grey `#495057`, Gunmetal `#343A40`, Carbon Black `#212529`, White `#FFFFFF`.
 
@@ -35,8 +35,6 @@ UniHR uses a strict neutral grey palette in `src/app/globals.css`, wired through
 | :--- | :--- | :--- | :--- |
 | **Primary CTA / Heading (Carbon Black)** | `--primary` | `#212529` | `oklch(0.262 0.0095 248.190)` |
 | **Primary Foreground (White)** | `--primary-foreground` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
-| **Success (Carbon Black + check icon)** | `--success` | `#212529` | `oklch(0.262 0.0095 248.190)` |
-| **Success Foreground (White)** | `--success-foreground` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
 | **Secondary / Muted / Accent (Platinum)** | `--secondary`, `--muted`, `--accent` | `#E9ECEF` | `oklch(0.942 0.0052 247.879)` |
 | **Secondary / Accent Foreground (Carbon Black)** | `--secondary-foreground`, `--accent-foreground` | `#212529` | `oklch(0.262 0.0095 248.190)` |
 | **Muted Text / Focus Ring (Iron Grey)** | `--muted-foreground`, `--ring` | `#495057` | `oklch(0.428 0.0147 248.172)` |
@@ -55,10 +53,10 @@ UniHR uses a strict neutral grey palette in `src/app/globals.css`, wired through
 | **Base Radius** | `--radius` | `10px` (`0.625rem`) | `rounded-lg` (controls), `rounded-xl` (cards/dialogs) |
 
 ### Strict Token & Semantic Colour Rules
-- **No Green Anywhere:** There is no green anywhere across the UI, dark mode, emails, PDFs, or metadata; all chromatic green utility classes and green hex values are **banned**.
-- **Success = Carbon Black + Check Icon:** Completed/approved/paid states use Carbon Black (`#212529`, `--success`) paired with a check icon (`StatusBadge`), never green.
-- **Semantic Colours Preserved:** Red (`--destructive`), amber (`--warning`), and blue (`--info`) stay as the only non-neutral semantic colours for destructive, warning, and informational states.
-- **No Hardcoded Hex Values in Components:** Never write raw hex colors in TSX components or page files. Reference semantic Tailwind tokens (`bg-primary`, `bg-secondary`, `bg-muted`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `border-border`). Inline hex is permitted only in transactional HTML emails, PDF generators, and web manifest/metadata.
+- **Neutral Grey Brand Palette:** Brand surfaces, navigation, buttons, and typography use only the 10 neutral grey tokens listed above; chromatic green brand classes (`bg-teal-*`, `text-emerald-*`, etc.) are not used for brand chrome.
+- **Green Exclusively for Semantic Success:** `--success` (`oklch(0.596 0.127 163.225)` light / `oklch(0.696 0.17 162.48)` dark, with `--success-foreground` `oklch(0.985 0 0)`) paired with a check icon (`StatusBadge`) represents semantic success states (approved, paid, completed).
+- **Other Semantic Status Colours:** Red (`--destructive`), amber (`--warning`), and blue (`--info`) remain semantic status colours for destructive, warning, and informational states.
+- **No Hardcoded Hex Values in Components:** Never write raw hex colors in TSX components or page files. Reference semantic Tailwind tokens (`bg-primary`, `bg-secondary`, `bg-muted`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `text-success`, `border-border`). Inline hex is permitted only in transactional HTML emails, PDF generators, and web manifest/metadata.
 
 ### Action Hierarchy
 - **Primary Submit / Save Actions**: `variant="default"` (`bg-primary text-primary-foreground hover:bg-primary/90`).

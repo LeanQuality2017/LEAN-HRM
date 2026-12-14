@@ -47,9 +47,9 @@ export function fullAndFinalStatusClass(status: string): string {
     case FULL_AND_FINAL_STATUS.PREPARED:
       return 'text-foreground font-medium'
     case FULL_AND_FINAL_STATUS.APPROVED:
-      return 'text-foreground font-semibold'
+      return 'text-success font-semibold'
     case FULL_AND_FINAL_STATUS.PAID:
-      return 'text-foreground font-medium'
+      return 'text-success font-medium'
     default:
       return 'text-muted-foreground'
   }

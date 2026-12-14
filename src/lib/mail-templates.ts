@@ -109,8 +109,8 @@ export function renderEmployeeInviteEmail(data: EmployeeInviteTemplateData): str
 
 export function renderLeaveStatusEmail(data: LeaveStatusTemplateData): string {
   const isApproved = data.status === 'APPROVED'
-  const badgeColor = isApproved ? '#212529' : '#dc2626'
-  const badgeBg = isApproved ? '#E9ECEF' : '#fef2f2'
+  const badgeColor = isApproved ? '#16a34a' : '#dc2626'
+  const badgeBg = isApproved ? '#f0fdf4' : '#fef2f2'
 
   const content = `
     <h2 style="font-size: 18px; font-weight: 600; margin-top: 0; color: #0f172a;">Leave Request Update</h2>

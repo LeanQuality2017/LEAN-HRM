@@ -4,7 +4,7 @@ This document is the locked direction for all Phase 7 UI work on UniHR. It imple
 
 ## 1. Design Read
 
-A dense, tabular, calm register surface for daily HR staff, managers, employees, and students on desktop and mobile, using an all-neutral grey palette with no green anywhere. Dials: **ENERGY 1 / RHYTHM 2 / MOTION 1**.
+A dense, tabular, calm register surface for daily HR staff, managers, employees, and students on desktop and mobile, using a neutral grey brand palette with green reserved exclusively for semantic success. Dials: **ENERGY 1 / RHYTHM 2 / MOTION 1**.
 
 ## 2. Identity & motif
 
@@ -20,7 +20,7 @@ Concretely:
 
 ## 3. Palette
 
-Reuse the neutral grey OKLCH semantic tokens defined in `src/app/globals.css` (mapped from the 10 approved neutral hex values). There is **no green anywhere** in the palette.
+Reuse the neutral grey OKLCH brand tokens defined in `src/app/globals.css` (mapped from the 10 approved neutral hex values). **Green is reserved exclusively for semantic success** (`--success`), separate from the neutral grey brand palette.
 
 **Approved neutral scale (10 values):**
 - Bright Snow `#F8F9FA` (`--background`, `--sidebar-foreground`)
@@ -31,21 +31,21 @@ Reuse the neutral grey OKLCH semantic tokens defined in `src/app/globals.css` (m
 - Slate Grey `#6C757D` (`--chart-3`)
 - Iron Grey `#495057` (`--muted-foreground`, `--ring`, `--chart-2`)
 - Gunmetal `#343A40` (`--sidebar-accent`, `--sidebar-border`)
-- Carbon Black `#212529` (`--foreground`, `--primary`, `--success`, `--sidebar`, `--chart-1`)
-- White `#FFFFFF` (`--card`, `--popover`, `--primary-foreground`, `--success-foreground`)
+- Carbon Black `#212529` (`--foreground`, `--primary`, `--sidebar`, `--chart-1`)
+- White `#FFFFFF` (`--card`, `--popover`, `--primary-foreground`)
 
 **Action and status colors (`UI-GUIDELINES §2`):**
 
 - **Primary action** — default `Button` (`bg-primary text-primary-foreground hover:bg-primary/90`, Carbon Black `#212529` with White `#FFFFFF` text). Also matches `themeColor: "#212529"` in `src/app/layout.tsx`.
-- **Success** — Carbon Black `#212529` (`--success`) paired with a check icon (`StatusBadge`); never green.
-- **Outline = secondary**, and semantic **red** (`--destructive`), **amber** (`--warning`), and **blue** (`--info`) stay as the only non-neutral semantic colours (`destructive` for delete/void/terminate, `warning` for pending/late, `info` for informational states).
+- **Success** — semantic green (`--success`: `oklch(0.596 0.127 163.225)` light / `oklch(0.696 0.17 162.48)` dark, `--success-foreground`: `oklch(0.985 0 0)`) paired with a check icon (`StatusBadge`) and semantic success text/emails.
+- **Outline = secondary**, and semantic **green** (`--success`), **red** (`--destructive`), **amber** (`--warning`), and **blue** (`--info`) are the semantic status colours (`success` for approved/paid/completed, `destructive` for delete/void/terminate, `warning` for pending/late, `info` for informational states).
 
 **Palette rules:**
 - `--chart-1` through `--chart-5` are data-visualisation **only** (charts and graphs). They must never be used for buttons, badges, cards, backgrounds, or regular body text.
 - `--sidebar*` tokens are layout surface colors, not an extra palette lane. They are reused as-is from `globals.css` for the navigation surface and do not contribute new hues.
-- No green hues, no marketing palettes, and no unapproved accents.
+- Keep brand surfaces and primary actions neutral grey; reserve green strictly for semantic success, with no marketing palettes or unapproved accents.
 
-Forbidden moves: adding green utilities or hex values in components, or hard-coding `#RRGGBB` outside email/PDF/manifest metadata.
+Forbidden moves: using green for brand chrome or non-success actions, adding raw hex values in components, or hard-coding `#RRGGBB` outside email/PDF/manifest metadata.
 
 ## 4. Typography
 
