@@ -59,14 +59,14 @@ export function PwaRegister() {
   }
 
   return (
-    <div className="p-2 border border-teal-200/60 bg-teal-50/70 rounded-md flex items-center justify-between gap-1 text-xs">
+    <div className="p-2 border border-border bg-muted rounded-md flex items-center justify-between gap-1 text-xs">
       <Button
         variant="ghost"
         size="sm"
         onClick={handleInstall}
-        className="h-7 px-1.5 text-xs font-medium text-teal-800 hover:text-teal-900 hover:bg-teal-100/70 flex items-center gap-1.5 flex-1 justify-start"
+        className="h-7 px-1.5 text-xs font-medium text-foreground hover:text-foreground hover:bg-muted flex items-center gap-1.5 flex-1 justify-start"
       >
-        <Download className="h-3.5 w-3.5 text-teal-700 shrink-0" />
+        <Download className="h-3.5 w-3.5 text-foreground shrink-0" />
         <span className="truncate">Install UniHR</span>
       </Button>
       <button

@@ -28,7 +28,7 @@ export function AttendanceWidget({ checkIn, checkOut, canPunch = true }: { check
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-medium flex items-center gap-2"><CalendarCheck className="h-4 w-4 text-teal-700" /> Today&apos;s Attendance</CardTitle>
+        <CardTitle className="text-sm font-medium flex items-center gap-2"><CalendarCheck className="h-4 w-4 text-foreground" /> Today&apos;s Attendance</CardTitle>
       </CardHeader>
       <CardContent className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex gap-6 text-sm">
@@ -42,7 +42,7 @@ export function AttendanceWidget({ checkIn, checkOut, canPunch = true }: { check
           </div>
         </div>
         {canPunch && (
-          <Button onClick={toggle} disabled={loading || (checkIn !== null && checkOut !== null)} className="bg-teal-700 hover:bg-teal-800">
+          <Button onClick={toggle} disabled={loading || (checkIn !== null && checkOut !== null)}>
             {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : checkIn ? <LogOut className="h-4 w-4 mr-2" /> : <LogIn className="h-4 w-4 mr-2" />}
             {!checkIn ? 'Check In' : !checkOut ? 'Check Out' : 'Done for today'}
           </Button>
