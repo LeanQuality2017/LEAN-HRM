@@ -10,7 +10,7 @@ import { fmtDate } from '@/lib/constants'
 import { Target } from 'lucide-react'
 
 function reviewStatusText(status: string) {
-  const cls = status === 'COMPLETED' ? 'text-emerald-700 font-medium' : 'text-amber-700 font-medium'
+  const cls = status === 'COMPLETED' ? 'text-foreground font-medium' : 'text-amber-700 font-medium'
   return <span className={`text-xs ${cls}`}>{status}</span>
 }
 
@@ -150,7 +150,7 @@ export default async function PerformancePage() {
                 <p className="text-sm whitespace-pre-line">{r.goals}</p>
                 {r.status === 'COMPLETED' && (
                   <div className="mt-2 flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-medium text-emerald-700 tabular-nums">Rating: {r.rating}/5</span>
+                    <span className="text-xs font-medium text-foreground tabular-nums">Rating: {r.rating}/5</span>
                     {r.comments && <p className="text-xs text-muted-foreground line-clamp-2">{r.comments}</p>}
                   </div>
                 )}
@@ -176,7 +176,7 @@ export default async function PerformancePage() {
                 <CardContent>
                   <div className="flex items-center justify-between text-sm mb-1.5">
                     <span className="font-semibold tabular-nums">{k.achieved} / {k.target} {k.unit}</span>
-                    <span className={`text-xs font-medium tabular-nums ${pct >= 100 ? 'text-emerald-700' : pct >= 70 ? 'text-amber-700' : 'text-destructive'}`}>{pct}%</span>
+                    <span className={`text-xs font-medium tabular-nums ${pct >= 100 ? 'text-foreground' : pct >= 70 ? 'text-amber-700' : 'text-destructive'}`}>{pct}%</span>
                   </div>
                   <Progress value={pct} className="h-2" />
                 </CardContent>
