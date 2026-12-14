@@ -26,38 +26,39 @@ The repository includes three optional supporting resources that provide design 
 
 ## 2. Visual Consistency & Design Tokens
 
-### Token Architecture (HEX Source of Truth -> Derived OKLCH)
-UniHR uses semantic CSS variables in `src/app/globals.css`, wired through `@theme inline` to Tailwind v4 `--color-*` utilities. **HEX values are the source of truth**; OKLCH values are derived from them. If either HEX or OKLCH is updated, the round-trip conversion **must be re-verified**.
+### Neutral Grey Palette (HEX Source of Truth -> Derived OKLCH)
+UniHR uses a strict neutral grey palette in `src/app/globals.css`, wired through `@theme inline` to Tailwind v4 `--color-*` utilities. There is **no green anywhere** in the UI. **HEX values are the source of truth**; OKLCH values are derived from them.
+
+**10 Approved Neutral Values:** Bright Snow `#F8F9FA`, Platinum `#E9ECEF`, Alabaster Grey `#DEE2E6`, Pale Slate `#CED4DA`, Pale Slate 2 `#ADB5BD`, Slate Grey `#6C757D`, Iron Grey `#495057`, Gunmetal `#343A40`, Carbon Black `#212529`, White `#FFFFFF`.
 
 | Role | CSS Token | Source HEX | Derived OKLCH Value |
 | :--- | :--- | :--- | :--- |
-| **Primary Brand (Maroon — CTA/heading/ring)** | `--primary` | `#571C2B` | `oklch(0.3231 0.0881 7.898)` |
-| **Primary Foreground (White on Maroon)** | `--primary-foreground` | `#FFFFFF` | `oklch(1.0000 0.0000 89.876)` |
-| **Secondary (Tan — surface/tint only)** | `--secondary` | `#D2B078` | `oklch(0.7744 0.0830 79.524)` |
-| **Secondary Foreground (Charcoal on Tan)** | `--secondary-foreground` | `#1F1F1F` | `oklch(0.2393 0.0000 89.876)` |
-| **Accent (Pale Tan)** | `--accent` | `#F1E4CC` | `oklch(0.9229 0.0348 82.909)` |
-| **Accent Foreground (Charcoal)** | `--accent-foreground` | `#1F1F1F` | `oklch(0.2393 0.0000 89.876)` |
-| **Muted Surface (Warm Sand)** | `--muted` | `#F1E8D9` | `oklch(0.9340 0.0222 80.686)` |
-| **Muted Text (Warm Grey)** | `--muted-foreground` | `#5C5147` | `oklch(0.4427 0.0216 64.515)` |
-| **Neutral Text / Foreground (Charcoal)** | `--foreground`, `--card-foreground`, `--popover-foreground` | `#1F1F1F` | `oklch(0.239 0.0000 89.876)` |
-| **App Canvas (Cream)** | `--background` | `#F8F2E8` | `oklch(0.9631 0.0148 80.708)` |
-| **Card / Modal Surface** | `--card`, `--popover` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
-| **Border / Input (Warm Border)** | `--border`, `--input` | `#E5D9C6` | `oklch(0.8898 0.0287 79.464)` |
-| **Sidebar Surface (Maroon)** | `--sidebar` | `#571C2B` | `oklch(0.3231 0.0881 7.898)` |
-| **Sidebar Foreground (Cream)** | `--sidebar-foreground` | `#F8F2E8` | `oklch(0.9631 0.0148 80.708)` |
-| **Sidebar Primary Accent (Tan)** | `--sidebar-primary` | `#D2B078` | `oklch(0.7744 0.0830 79.524)` |
-| **Sidebar Primary Foreground (Charcoal)** | `--sidebar-primary-foreground` | `#1F1F1F` | `oklch(0.2393 0.0000 89.876)` |
-| **Sidebar Hover / Active** | `--sidebar-accent` | `#6E2A3B` | `oklch(0.3878 0.0978 7.337)` |
-| **Sidebar Accent Foreground (Cream)** | `--sidebar-accent-foreground` | `#F8F2E8` | `oklch(0.9631 0.0148 80.708)` |
-| **Sidebar Border** | `--sidebar-border` | `#7A3A4A` | `oklch(0.4363 0.0906 5.741)` |
-| **Sidebar Focus Ring (Tan)** | `--sidebar-ring` | `#D2B078` | `oklch(0.7744 0.0830 79.524)` |
-| **Focus Ring (Maroon)** | `--ring` | `#571C2B` | `oklch(0.3231 0.0881 7.898)` |
+| **Primary CTA / Heading (Carbon Black)** | `--primary` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **Primary Foreground (White)** | `--primary-foreground` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
+| **Success (Carbon Black + check icon)** | `--success` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **Success Foreground (White)** | `--success-foreground` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
+| **Secondary / Muted / Accent (Platinum)** | `--secondary`, `--muted`, `--accent` | `#E9ECEF` | `oklch(0.942 0.0052 247.879)` |
+| **Secondary / Accent Foreground (Carbon Black)** | `--secondary-foreground`, `--accent-foreground` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **Muted Text / Focus Ring (Iron Grey)** | `--muted-foreground`, `--ring` | `#495057` | `oklch(0.428 0.0147 248.172)` |
+| **Neutral Text / Foreground (Carbon Black)** | `--foreground`, `--card-foreground`, `--popover-foreground` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **App Canvas (Bright Snow)** | `--background` | `#F8F9FA` | `oklch(0.982 0.0017 247.839)` |
+| **Card / Modal Surface (White)** | `--card`, `--popover` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
+| **Border (Alabaster Grey)** | `--border` | `#DEE2E6` | `oklch(0.911 0.0070 247.901)` |
+| **Input (Pale Slate)** | `--input` | `#CED4DA` | `oklch(0.867 0.0106 247.949)` |
+| **Sidebar Surface (Carbon Black)** | `--sidebar` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **Sidebar Foreground / Primary (Bright Snow)** | `--sidebar-foreground`, `--sidebar-primary` | `#F8F9FA` | `oklch(0.982 0.0017 247.839)` |
+| **Sidebar Primary Foreground (Carbon Black)** | `--sidebar-primary-foreground` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **Sidebar Hover / Border (Gunmetal)** | `--sidebar-accent`, `--sidebar-border` | `#343A40` | `oklch(0.345 0.0133 248.212)` |
+| **Sidebar Accent Foreground (Bright Snow)** | `--sidebar-accent-foreground` | `#F8F9FA` | `oklch(0.982 0.0017 247.839)` |
+| **Sidebar Focus Ring (Pale Slate 2)** | `--sidebar-ring` | `#ADB5BD` | `oklch(0.769 0.0145 248.017)` |
+| **Chart Scale (Carbon Black -> Pale Slate)** | `--chart-1`..`--chart-5` | `#212529`, `#495057`, `#6C757D`, `#ADB5BD`, `#CED4DA` | Neutral OKLCH steps |
 | **Base Radius** | `--radius` | `10px` (`0.625rem`) | `rounded-lg` (controls), `rounded-xl` (cards/dialogs) |
 
-### Strict Token Rules
-- **Tan Is a Surface/Tint Colour Only:** Tan (`#D2B078`) is a surface/tint colour only — never text, never a button background carrying light text. Tan supports charcoal text at 8.02:1. Maroon (`#571C2B`) is the primary CTA/heading/ring colour (white text 13.07:1, on cream 11.74:1). Cream (`#F8F2E8`) is the canvas.
-- **No Hardcoded Hex Values:** Never write raw hex colors (`#571C2B`, `#D2B078`, `#F8F2E8`, `#1F1F1F`, etc.) in TSX components or page files. Always reference semantic Tailwind tokens (`bg-primary`, `bg-secondary`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `border-border`).
-- **No `teal-*` or `emerald-*` Utility Classes:** `teal-*` and `emerald-*` utility classes (`bg-teal-700`, `text-emerald-700`, etc.) are **banned** in all new UI work and refreshed components. Use `bg-primary`, `bg-secondary`, `text-success`, and semantic tokens instead.
+### Strict Token & Semantic Colour Rules
+- **No Green Anywhere:** There is no green anywhere across the UI, dark mode, emails, PDFs, or metadata; all chromatic green utility classes and green hex values are **banned**.
+- **Success = Carbon Black + Check Icon:** Completed/approved/paid states use Carbon Black (`#212529`, `--success`) paired with a check icon (`StatusBadge`), never green.
+- **Semantic Colours Preserved:** Red (`--destructive`), amber (`--warning`), and blue (`--info`) stay as the only non-neutral semantic colours for destructive, warning, and informational states.
+- **No Hardcoded Hex Values in Components:** Never write raw hex colors in TSX components or page files. Reference semantic Tailwind tokens (`bg-primary`, `bg-secondary`, `bg-muted`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `border-border`). Inline hex is permitted only in transactional HTML emails, PDF generators, and web manifest/metadata.
 
 ### Action Hierarchy
 - **Primary Submit / Save Actions**: `variant="default"` (`bg-primary text-primary-foreground hover:bg-primary/90`).
@@ -67,7 +68,7 @@ UniHR uses semantic CSS variables in `src/app/globals.css`, wired through `@them
 ### Typography & Contrast
 - Standard clean sans-serif UI font stack.
 - **Tabular Numerals**: Enforce `tabular-nums` on all currency, timestamps, dates, counters, and table numeric cells.
-- **Contrast**: Maintain WCAG 2.1 AA contrast ratio (>= 4.5:1 for normal text, >= 3:1 for large text and interactive UI boundaries). Verified palette ratios: white-on-maroon `13.07:1`, maroon-on-cream `11.74:1`, charcoal-on-tan `8.02:1`, warm-grey-on-cream `6.93:1`, tan-on-maroon `6.36:1`, charcoal-on-white `16.48:1`. Tan is never a text colour on light surfaces.
+- **Contrast**: Maintain WCAG 2.1 AA contrast ratio (>= 4.5:1 for normal text, >= 3:1 for large text and interactive UI boundaries) across Carbon Black (`#212529`) on White (`#FFFFFF`) / Bright Snow (`#F8F9FA`) / Platinum (`#E9ECEF`), Iron Grey (`#495057`) on light surfaces, and White (`#FFFFFF`) / Bright Snow (`#F8F9FA`) on Carbon Black (`#212529`).
 - **Copy Restraint**: Avoid gratuitous em dashes (`—`), filler buzzwords, or marketing hyperbole in operational HR interfaces.
 
 ---
