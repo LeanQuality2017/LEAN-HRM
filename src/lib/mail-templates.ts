@@ -42,7 +42,7 @@ function baseLayout(content: string): string {
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b;">
   <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 560px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
     <tr>
-      <td style="background-color: #0f766e; padding: 20px 24px; text-align: left;">
+      <td style="background-color: #212529; padding: 20px 24px; text-align: left;">
         <span style="color: #ffffff; font-size: 20px; font-weight: bold; letter-spacing: -0.5px;">UniHR</span>
       </td>
     </tr>
@@ -70,7 +70,7 @@ export function renderPasswordResetEmail(data: PasswordResetTemplateData): strin
       We received a request to reset the password for your UniHR account. Click the button below to choose a new password:
     </p>
     <div style="margin: 24px 0; text-align: center;">
-      <a href="${data.resetUrl}" style="background-color: #0f766e; color: #ffffff; padding: 12px 24px; font-size: 14px; font-weight: 500; text-decoration: none; border-radius: 6px; display: inline-block;">
+      <a href="${data.resetUrl}" style="background-color: #212529; color: #ffffff; padding: 12px 24px; font-size: 14px; font-weight: 500; text-decoration: none; border-radius: 6px; display: inline-block;">
         Reset Password
       </a>
     </div>
@@ -94,12 +94,12 @@ export function renderEmployeeInviteEmail(data: EmployeeInviteTemplateData): str
     ${
       data.tempPassword
         ? `<div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px 16px; margin: 16px 0;">
-            <p style="margin: 0; font-size: 13px; color: #475569;">Temporary Password: <code style="font-size: 14px; font-weight: bold; color: #0f766e;">${escapeHtml(data.tempPassword)}</code></p>
+            <p style="margin: 0; font-size: 13px; color: #475569;">Temporary Password: <code style="font-size: 14px; font-weight: bold; color: #212529;">${escapeHtml(data.tempPassword)}</code></p>
           </div>`
         : ''
     }
     <div style="margin: 24px 0; text-align: center;">
-      <a href="${data.loginUrl}" style="background-color: #0f766e; color: #ffffff; padding: 12px 24px; font-size: 14px; font-weight: 500; text-decoration: none; border-radius: 6px; display: inline-block;">
+      <a href="${data.loginUrl}" style="background-color: #212529; color: #ffffff; padding: 12px 24px; font-size: 14px; font-weight: 500; text-decoration: none; border-radius: 6px; display: inline-block;">
         Sign In to Your Account
       </a>
     </div>
@@ -109,8 +109,8 @@ export function renderEmployeeInviteEmail(data: EmployeeInviteTemplateData): str
 
 export function renderLeaveStatusEmail(data: LeaveStatusTemplateData): string {
   const isApproved = data.status === 'APPROVED'
-  const badgeColor = isApproved ? '#16a34a' : '#dc2626'
-  const badgeBg = isApproved ? '#f0fdf4' : '#fef2f2'
+  const badgeColor = isApproved ? '#212529' : '#dc2626'
+  const badgeBg = isApproved ? '#E9ECEF' : '#fef2f2'
 
   const content = `
     <h2 style="font-size: 18px; font-weight: 600; margin-top: 0; color: #0f172a;">Leave Request Update</h2>
@@ -141,12 +141,12 @@ export function renderPayslipReadyEmail(data: PayslipReadyTemplateData): string 
     <p style="font-size: 14px; line-height: 1.5; color: #334155;">
       Your payslip for <strong>${data.month}/${data.year}</strong> has been generated and is now ready for viewing.
     </p>
-    <div style="background-color: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 6px; padding: 16px; margin: 16px 0; text-align: center;">
-      <span style="font-size: 12px; text-transform: uppercase; color: #0f766e; font-weight: 600;">Net Salary</span>
-      <div style="font-size: 24px; font-weight: bold; color: #115e59; margin-top: 4px;">₹${data.netPay}</div>
+    <div style="background-color: #E9ECEF; border: 1px solid #DEE2E6; border-radius: 6px; padding: 16px; margin: 16px 0; text-align: center;">
+      <span style="font-size: 12px; text-transform: uppercase; color: #495057; font-weight: 600;">Net Salary</span>
+      <div style="font-size: 24px; font-weight: bold; color: #212529; margin-top: 4px;">₹${data.netPay}</div>
     </div>
     <div style="margin: 24px 0; text-align: center;">
-      <a href="${data.viewUrl}" style="background-color: #0f766e; color: #ffffff; padding: 12px 24px; font-size: 14px; font-weight: 500; text-decoration: none; border-radius: 6px; display: inline-block;">
+      <a href="${data.viewUrl}" style="background-color: #212529; color: #ffffff; padding: 12px 24px; font-size: 14px; font-weight: 500; text-decoration: none; border-radius: 6px; display: inline-block;">
         View Payslip
       </a>
     </div>
