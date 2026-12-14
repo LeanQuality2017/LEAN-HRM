@@ -14,7 +14,7 @@ import { PaginationControls } from '@/components/pagination-controls'
 function reportStatusText(status: string) {
   const cls =
     status === 'REVIEWED'
-      ? 'text-foreground font-medium'
+      ? 'text-success font-medium'
       : status === 'SUBMITTED'
         ? 'text-amber-700 font-medium'
         : 'text-muted-foreground'

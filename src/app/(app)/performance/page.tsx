@@ -10,7 +10,7 @@ import { fmtDate } from '@/lib/constants'
 import { Target } from 'lucide-react'
 
 function reviewStatusText(status: string) {
-  const cls = status === 'COMPLETED' ? 'text-foreground font-medium' : 'text-amber-700 font-medium'
+  const cls = status === 'COMPLETED' ? 'text-success font-medium' : 'text-amber-700 font-medium'
   return <span className={`text-xs ${cls}`}>{status}</span>
 }
 
@@ -176,7 +176,7 @@ export default async function PerformancePage() {
                 <CardContent>
                   <div className="flex items-center justify-between text-sm mb-1.5">
                     <span className="font-semibold tabular-nums">{k.achieved} / {k.target} {k.unit}</span>
-                    <span className={`text-xs font-medium tabular-nums ${pct >= 100 ? 'text-foreground' : pct >= 70 ? 'text-amber-700' : 'text-destructive'}`}>{pct}%</span>
+                    <span className={`text-xs font-medium tabular-nums ${pct >= 100 ? 'text-success' : pct >= 70 ? 'text-amber-700' : 'text-destructive'}`}>{pct}%</span>
                   </div>
                   <Progress value={pct} className="h-2" />
                 </CardContent>

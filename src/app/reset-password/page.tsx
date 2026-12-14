@@ -74,8 +74,8 @@ function ResetPasswordForm() {
         <CardContent>
           {success ? (
             <div className="space-y-4">
-              <div className="flex items-start gap-2.5 p-3 rounded-lg border border-border bg-muted text-foreground text-sm">
-                <CheckCircle2 className="h-5 w-5 text-foreground shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2.5 p-3 rounded-lg border border-success/30 bg-success/10 text-success text-sm">
+                <CheckCircle2 className="h-5 w-5 text-success shrink-0 mt-0.5" />
                 <span>Your password has been successfully reset. You can now sign in with your new password.</span>
               </div>
               <div className="pt-2">

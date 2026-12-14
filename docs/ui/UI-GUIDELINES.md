@@ -54,7 +54,7 @@ UniHR uses a neutral grey brand palette in `src/app/globals.css`, wired through 
 
 ### Strict Token & Semantic Colour Rules
 - **Neutral Grey Brand Palette:** Brand surfaces, navigation, buttons, and typography use only the 10 neutral grey tokens listed above; chromatic green brand classes (`bg-teal-*`, `text-emerald-*`, etc.) are not used for brand chrome.
-- **Green Exclusively for Semantic Success:** `--success` (`oklch(0.596 0.127 163.225)` light / `oklch(0.696 0.17 162.48)` dark, with `--success-foreground` `oklch(0.985 0 0)`) paired with a check icon (`StatusBadge`) represents semantic success states (approved, paid, completed).
+- **Green Exclusively for Semantic Success:** `--success` (`oklch(0.4318 0.0865 166.9128)` / `#065F46` light with `--success-foreground` `oklch(0.985 0 0)` / `#FFFFFF`; `oklch(0.696 0.17 162.48)` / `#00BC7D` dark with `--success-foreground` `oklch(0.262 0.0095 248.190)` / `#212529`) paired with a check icon (`StatusBadge`) represents semantic success states (approved, paid, completed).
 - **Other Semantic Status Colours:** Red (`--destructive`), amber (`--warning`), and blue (`--info`) remain semantic status colours for destructive, warning, and informational states.
 - **No Hardcoded Hex Values in Components:** Never write raw hex colors in TSX components or page files. Reference semantic Tailwind tokens (`bg-primary`, `bg-secondary`, `bg-muted`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `text-success`, `border-border`). Inline hex is permitted only in transactional HTML emails, PDF generators, and web manifest/metadata.
 

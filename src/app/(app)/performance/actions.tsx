@@ -130,7 +130,7 @@ export function CompleteReviewButton({ id }: { id: string }) {
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="min-h-11">
+            <Button type="submit" disabled={loading} className="bg-success text-success-foreground hover:bg-success/90 min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Submit Review
             </Button>
           </div>

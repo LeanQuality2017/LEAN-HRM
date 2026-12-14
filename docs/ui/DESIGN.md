@@ -37,7 +37,7 @@ Reuse the neutral grey OKLCH brand tokens defined in `src/app/globals.css` (mapp
 **Action and status colors (`UI-GUIDELINES §2`):**
 
 - **Primary action** — default `Button` (`bg-primary text-primary-foreground hover:bg-primary/90`, Carbon Black `#212529` with White `#FFFFFF` text). Also matches `themeColor: "#212529"` in `src/app/layout.tsx`.
-- **Success** — semantic green (`--success`: `oklch(0.596 0.127 163.225)` light / `oklch(0.696 0.17 162.48)` dark, `--success-foreground`: `oklch(0.985 0 0)`) paired with a check icon (`StatusBadge`) and semantic success text/emails.
+- **Success** — semantic green (`--success`: `oklch(0.4318 0.0865 166.9128)` / `#065F46` light with `--success-foreground`: `oklch(0.985 0 0)` / `#FFFFFF`, and `--success`: `oklch(0.696 0.17 162.48)` / `#00BC7D` dark with `--success-foreground`: `oklch(0.262 0.0095 248.190)` / `#212529`) paired with a check icon (`StatusBadge`) and semantic success text/emails (`#065F46` on `#E6EFEC` for approved badges).
 - **Outline = secondary**, and semantic **green** (`--success`), **red** (`--destructive`), **amber** (`--warning`), and **blue** (`--info`) are the semantic status colours (`success` for approved/paid/completed, `destructive` for delete/void/terminate, `warning` for pending/late, `info` for informational states).
 
 **Palette rules:**

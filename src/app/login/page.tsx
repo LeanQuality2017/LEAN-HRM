@@ -176,6 +176,7 @@ function LoginForm() {
                 type="submit"
                 disabled={loading}
                 className="w-full rounded-lg min-h-11 text-[0.9375rem] font-medium
+                           bg-primary text-primary-foreground hover:bg-primary/90
                            focus-visible:ring-2 focus-visible:ring-ring
                            focus-visible:ring-offset-2
                            [@media(pointer:coarse)]:min-h-12"

@@ -407,7 +407,7 @@ export function EmployeeDocumentsPanel({
           <div
             role="status"
             aria-live="polite"
-            className="flex items-center gap-1.5 text-xs text-foreground bg-muted p-2.5 rounded-lg border border-border"
+            className="flex items-center gap-1.5 text-xs text-success bg-success/10 p-2.5 rounded-lg border border-success/30"
           >
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
             <span>{uploadSuccess}</span>

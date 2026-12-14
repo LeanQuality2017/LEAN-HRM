@@ -112,7 +112,7 @@ export function EmployeeQuickProfileButton({
                 <span className="text-xs text-muted-foreground">Status</span>
                 <span
                   className={`text-xs font-medium ${
-                    profile.status === 'ACTIVE' ? 'text-foreground' : 'text-muted-foreground'
+                    profile.status === 'ACTIVE' ? 'text-success' : 'text-muted-foreground'
                   }`}
                 >
                   {profile.status}
