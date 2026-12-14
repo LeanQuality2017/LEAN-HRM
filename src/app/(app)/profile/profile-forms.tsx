@@ -54,7 +54,7 @@ export function ProfileForms({ name, phone, email }: { name: string; phone: stri
               <Label htmlFor="profile-phone">Phone</Label>
               <Input id="profile-phone" name="phone" className="min-h-11" value={info.phone} onChange={(e) => setInfo({ ...info, phone: e.target.value })} placeholder="+91 ..." />
             </div>
-            <Button type="submit" disabled={loading} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />} Save
             </Button>
           </form>
