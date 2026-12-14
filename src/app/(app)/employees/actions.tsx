@@ -106,7 +106,7 @@ export function AddEmployeeButton({
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+        <Button type="button" className="min-h-11">
           <Plus className="h-4 w-4 mr-1.5" /> Add Employee
         </Button>
       </DialogTrigger>
@@ -177,7 +177,7 @@ export function AddEmployeeButton({
               {companies.map((c) => (
                 <button
                   key={c.id} type="button" onClick={() => toggleCompany(c.id)}
-                  className={`min-h-11 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${companyIds.includes(c.id) ? 'bg-teal-700 text-white border-teal-700' : 'bg-background hover:bg-muted'}`}
+                  className={`min-h-11 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${companyIds.includes(c.id) ? 'bg-foreground text-background border-border' : 'bg-background hover:bg-muted'}`}
                 >
                   {c.code} <span className="opacity-70">{companyIds.indexOf(c.id) === 0 ? '· primary' : ''}</span>
                 </button>
@@ -204,7 +204,7 @@ export function AddEmployeeButton({
             <Button type="button" variant="outline" onClick={() => setOpen(false)} className="min-h-11">
               Cancel
             </Button>
-            <Button type="button" onClick={submit} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="button" onClick={submit} disabled={loading} className="flex-1 min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Employee
             </Button>
           </div>
@@ -371,7 +371,7 @@ export function EditEmployeeButton({
               {companies.map((c) => (
                 <button
                   key={c.id} type="button" onClick={() => toggleCompany(c.id)}
-                  className={`min-h-11 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${companyIds.includes(c.id) ? 'bg-teal-700 text-white border-teal-700' : 'bg-background hover:bg-muted'}`}
+                  className={`min-h-11 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${companyIds.includes(c.id) ? 'bg-foreground text-background border-border' : 'bg-background hover:bg-muted'}`}
                 >
                   {c.code}
                 </button>
@@ -382,7 +382,7 @@ export function EditEmployeeButton({
             <Button type="button" variant="outline" onClick={() => setOpen(false)} className="min-h-11">
               Cancel
             </Button>
-            <Button type="button" onClick={submit} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="button" onClick={submit} disabled={loading} className="flex-1 min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save Changes
             </Button>
           </div>
