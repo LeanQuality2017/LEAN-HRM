@@ -367,7 +367,7 @@ export function PayrollRowActions({
               <Button type="button" variant="outline" className="flex-1 min-h-11" disabled={loading} onClick={resetDialogState}>
                 Back
               </Button>
-              <Button type="submit" disabled={loading || !paidPassword || !paidPaymentMode || !paidPaymentReference.trim()} className="flex-1 min-h-11">
+              <Button type="submit" disabled={loading || !paidPassword || !paidPaymentMode || !paidPaymentReference.trim()} className="flex-1 bg-success text-success-foreground hover:bg-success/90 min-h-11">
                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
                 Confirm Paid
               </Button>

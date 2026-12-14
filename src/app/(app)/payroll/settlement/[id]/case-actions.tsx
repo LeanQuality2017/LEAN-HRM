@@ -387,7 +387,7 @@ export function CaseActions({
               type="button"
               onClick={approveCase}
               disabled={statusLoading}
-              className="min-h-11"
+              className="min-h-11 bg-success text-success-foreground hover:bg-success/90"
             >
               {statusLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               Confirm approval
@@ -481,7 +481,7 @@ export function CaseActions({
               <Button
                 type="submit"
                 disabled={paidLoading || !paidPassword}
-                className="min-h-11"
+                className="min-h-11 bg-success text-success-foreground hover:bg-success/90"
               >
                 {paidLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 Confirm paid

@@ -58,7 +58,7 @@ export interface AdjustmentEmployeeOption {
 function statusText(s: string) {
   const map: Record<string, string> = {
     PENDING: 'text-amber-700 font-medium',
-    APPLIED: 'text-foreground font-medium',
+    APPLIED: 'text-success font-medium',
     DROPPED: 'text-muted-foreground',
   }
   return <span className={`text-xs ${map[s] ?? 'text-muted-foreground'}`}>{s === 'DROPPED' ? 'CANCELLED' : s}</span>

@@ -112,7 +112,7 @@ export function PayrollRunsSection({
       DRAFT: 'text-muted-foreground',
       LOCKED: 'text-foreground font-medium',
       PROCESSED: 'text-amber-700 font-medium',
-      PAID: 'text-foreground font-medium',
+      PAID: 'text-success font-medium',
     }
     return <span className={`text-xs font-medium ${map[s] || 'text-muted-foreground'}`}>{s}</span>
   }
@@ -599,7 +599,7 @@ export function PayrollRunsSection({
               <Button
                 type="submit"
                 disabled={loadingRunId !== null || !paidPassword || !paidPaymentMode || !paidPaymentReference.trim()}
-                className="min-h-11"
+                className="bg-success text-success-foreground hover:bg-success/90 min-h-11"
               >
                 {loadingRunId !== null && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
                 Confirm Paid
