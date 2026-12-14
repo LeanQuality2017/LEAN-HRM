@@ -31,28 +31,32 @@ UniHR uses semantic CSS variables in `src/app/globals.css`, wired through `@them
 
 | Role | CSS Token | Source HEX | Derived OKLCH Value |
 | :--- | :--- | :--- | :--- |
-| **Primary Brand (Gold — surface/CTA only)** | `--primary` | `#F5C114` | `oklch(0.834 0.1676 88.548)` |
-| **Primary Foreground (Charcoal on Gold)** | `--primary-foreground` | `#1F1F1F` | `oklch(0.239 0.0000 89.876)` |
-| **Secondary / Accent (Brown)** | `--secondary`, `--accent` | `#6A4310` | `oklch(0.419 0.0829 68.111)` |
-| **Secondary / Accent Foreground** | `--secondary-foreground`, `--accent-foreground` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
-| **Muted Text (Brown)** | `--muted-foreground` | `#6A4310` | `oklch(0.419 0.0829 68.111)` |
+| **Primary Brand (Maroon — CTA/heading/ring)** | `--primary` | `#571C2B` | `oklch(0.3231 0.0881 7.898)` |
+| **Primary Foreground (White on Maroon)** | `--primary-foreground` | `#FFFFFF` | `oklch(1.0000 0.0000 89.876)` |
+| **Secondary (Tan — surface/tint only)** | `--secondary` | `#D2B078` | `oklch(0.7744 0.0830 79.524)` |
+| **Secondary Foreground (Charcoal on Tan)** | `--secondary-foreground` | `#1F1F1F` | `oklch(0.2393 0.0000 89.876)` |
+| **Accent (Pale Tan)** | `--accent` | `#F1E4CC` | `oklch(0.9229 0.0348 82.909)` |
+| **Accent Foreground (Charcoal)** | `--accent-foreground` | `#1F1F1F` | `oklch(0.2393 0.0000 89.876)` |
+| **Muted Surface (Warm Sand)** | `--muted` | `#F1E8D9` | `oklch(0.9340 0.0222 80.686)` |
+| **Muted Text (Warm Grey)** | `--muted-foreground` | `#5C5147` | `oklch(0.4427 0.0216 64.515)` |
 | **Neutral Text / Foreground (Charcoal)** | `--foreground`, `--card-foreground`, `--popover-foreground` | `#1F1F1F` | `oklch(0.239 0.0000 89.876)` |
-| **App Canvas (Warm Canvas)** | `--background` | `#FAFAF8` | `oklch(0.985 0.0026 106.448)` |
+| **App Canvas (Cream)** | `--background` | `#F8F2E8` | `oklch(0.9631 0.0148 80.708)` |
 | **Card / Modal Surface** | `--card`, `--popover` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
-| **Sidebar Surface (Charcoal)** | `--sidebar` | `#1F1F1F` | `oklch(0.239 0.0000 89.876)` |
-| **Sidebar Foreground** | `--sidebar-foreground` | `#FAFAF8` | `oklch(0.985 0.0026 106.448)` |
-| **Sidebar Primary Accent (Gold)** | `--sidebar-primary` | `#F5C114` | `oklch(0.834 0.1676 88.548)` |
-| **Sidebar Primary Foreground (Charcoal)** | `--sidebar-primary-foreground` | `#1F1F1F` | `oklch(0.239 0.0000 89.876)` |
-| **Sidebar Hover / Active** | `--sidebar-accent` | — | `oklch(0.320 0.0100 88.548)` |
-| **Sidebar Accent Foreground** | `--sidebar-accent-foreground` | `#FAFAF8` | `oklch(0.985 0.0026 106.448)` |
-| **Sidebar Border** | `--sidebar-border` | — | `oklch(0.330 0.0100 88.548)` |
-| **Sidebar Focus Ring (Gold)** | `--sidebar-ring` | `#F5C114` | `oklch(0.834 0.1676 88.548)` |
-| **Focus Ring (Gold)** | `--ring` | `#F5C114` | `oklch(0.834 0.1676 88.548)` |
+| **Border / Input (Warm Border)** | `--border`, `--input` | `#E5D9C6` | `oklch(0.8898 0.0287 79.464)` |
+| **Sidebar Surface (Maroon)** | `--sidebar` | `#571C2B` | `oklch(0.3231 0.0881 7.898)` |
+| **Sidebar Foreground (Cream)** | `--sidebar-foreground` | `#F8F2E8` | `oklch(0.9631 0.0148 80.708)` |
+| **Sidebar Primary Accent (Tan)** | `--sidebar-primary` | `#D2B078` | `oklch(0.7744 0.0830 79.524)` |
+| **Sidebar Primary Foreground (Charcoal)** | `--sidebar-primary-foreground` | `#1F1F1F` | `oklch(0.2393 0.0000 89.876)` |
+| **Sidebar Hover / Active** | `--sidebar-accent` | `#6E2A3B` | `oklch(0.3878 0.0978 7.337)` |
+| **Sidebar Accent Foreground (Cream)** | `--sidebar-accent-foreground` | `#F8F2E8` | `oklch(0.9631 0.0148 80.708)` |
+| **Sidebar Border** | `--sidebar-border` | `#7A3A4A` | `oklch(0.4363 0.0906 5.741)` |
+| **Sidebar Focus Ring (Tan)** | `--sidebar-ring` | `#D2B078` | `oklch(0.7744 0.0830 79.524)` |
+| **Focus Ring (Maroon)** | `--ring` | `#571C2B` | `oklch(0.3231 0.0881 7.898)` |
 | **Base Radius** | `--radius` | `10px` (`0.625rem`) | `rounded-lg` (controls), `rounded-xl` (cards/dialogs) |
 
 ### Strict Token Rules
-- **Gold Is Never a Text Colour:** Gold (`#F5C114` / `--primary`) is for surfaces, CTAs, active indicators, and focus rings only. Gold must **never** be used as a text colour on light backgrounds (`#FFFFFF` / `#FAFAF8`).
-- **No Hardcoded Hex Values:** Never write raw hex colors (`#F5C114`, `#6A4310`, `#1F1F1F`, `#FAFAF8`, etc.) in TSX components or page files. Always reference semantic Tailwind tokens (`bg-primary`, `bg-secondary`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `border-border`).
+- **Tan Is a Surface/Tint Colour Only:** Tan (`#D2B078`) is a surface/tint colour only — never text, never a button background carrying light text. Tan supports charcoal text at 8.02:1. Maroon (`#571C2B`) is the primary CTA/heading/ring colour (white text 13.07:1, on cream 11.74:1). Cream (`#F8F2E8`) is the canvas.
+- **No Hardcoded Hex Values:** Never write raw hex colors (`#571C2B`, `#D2B078`, `#F8F2E8`, `#1F1F1F`, etc.) in TSX components or page files. Always reference semantic Tailwind tokens (`bg-primary`, `bg-secondary`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `border-border`).
 - **No `teal-*` or `emerald-*` Utility Classes:** `teal-*` and `emerald-*` utility classes (`bg-teal-700`, `text-emerald-700`, etc.) are **banned** in all new UI work and refreshed components. Use `bg-primary`, `bg-secondary`, `text-success`, and semantic tokens instead.
 
 ### Action Hierarchy
@@ -63,7 +67,7 @@ UniHR uses semantic CSS variables in `src/app/globals.css`, wired through `@them
 ### Typography & Contrast
 - Standard clean sans-serif UI font stack.
 - **Tabular Numerals**: Enforce `tabular-nums` on all currency, timestamps, dates, counters, and table numeric cells.
-- **Contrast**: Maintain WCAG 2.1 AA contrast ratio (>= 4.5:1 for normal text, >= 3:1 for large text and interactive UI boundaries). Verified palette ratios: charcoal-on-gold `9.83:1`, gold-on-charcoal `9.83:1`, brown-on-gold `5.17:1`, gold-on-brown `5.17:1`, brown-on-white `8.67:1`, charcoal-on-white `16.48:1`. Gold is never a text colour on light surfaces.
+- **Contrast**: Maintain WCAG 2.1 AA contrast ratio (>= 4.5:1 for normal text, >= 3:1 for large text and interactive UI boundaries). Verified palette ratios: white-on-maroon `13.07:1`, maroon-on-cream `11.74:1`, charcoal-on-tan `8.02:1`, warm-grey-on-cream `6.93:1`, tan-on-maroon `6.36:1`, charcoal-on-white `16.48:1`. Tan is never a text colour on light surfaces.
 - **Copy Restraint**: Avoid gratuitous em dashes (`—`), filler buzzwords, or marketing hyperbole in operational HR interfaces.
 
 ---

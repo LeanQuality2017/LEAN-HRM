@@ -664,7 +664,7 @@ export default async function DashboardPage() {
                 </div>
                 <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{r.tasks}</p>
                 {r.comments[0] && (
-                  <p className="text-xs text-secondary mt-1">
+                  <p className="text-xs text-primary mt-1">
                     {r.comments[0].user.name}: {r.comments[0].comment}
                   </p>
                 )}

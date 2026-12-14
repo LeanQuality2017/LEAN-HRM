@@ -582,7 +582,7 @@ export function EmployeesTable({
               key={a.id}
               className={
                 a.isPrimary
-                  ? 'inline-flex items-center gap-1.5 rounded-md border border-secondary px-2 py-0.5 font-mono text-xs font-medium text-secondary'
+                  ? 'inline-flex items-center gap-1.5 rounded-md border border-secondary bg-secondary/20 px-2 py-0.5 font-mono text-xs font-medium text-primary'
                   : 'inline-flex items-center rounded-md border border-border px-2 py-0.5 font-mono text-xs text-foreground'
               }
             >

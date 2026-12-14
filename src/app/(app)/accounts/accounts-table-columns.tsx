@@ -76,7 +76,7 @@ export function AccountsTable({
           row.employee.companies.map((c, idx) => (
             <span key={c.id}>
               {idx > 0 && <span className="text-muted-foreground">, </span>}
-              <span className={c.isPrimary ? 'text-secondary font-medium' : 'text-foreground'}>
+              <span className={c.isPrimary ? 'text-primary font-medium' : 'text-foreground'}>
                 {c.code}
               </span>
             </span>
