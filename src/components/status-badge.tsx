@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 
@@ -78,11 +79,22 @@ const STATUS_TONE_MAP: Record<string, StatusTone> = {
 }
 
 const TONE_CLASSES: Record<StatusTone, string> = {
-  success: 'border-success/30 bg-success/10 text-success',
+  success: 'border-foreground/30 bg-transparent text-foreground font-medium',
   warning: 'border-warning/30 bg-warning/10 text-warning',
   destructive: 'border-destructive/30 bg-destructive/10 text-destructive',
   info: 'border-info/30 bg-info/10 text-info',
-  neutral: 'border-border bg-muted text-muted-foreground',
+  neutral: 'border-transparent bg-muted text-muted-foreground',
+}
+
+const TONE_ICONS: Record<
+  StatusTone,
+  React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }> | null
+> = {
+  success: CheckCircle2,
+  warning: AlertTriangle,
+  destructive: XCircle,
+  info: Info,
+  neutral: null,
 }
 
 export interface StatusBadgeProps {
@@ -99,6 +111,7 @@ export function StatusBadge({
   const normalized = typeof value === 'string' ? value.trim().toUpperCase() : ''
   const tone: StatusTone = STATUS_TONE_MAP[normalized] ?? 'neutral'
   const label = normalized ? normalized.replaceAll('_', ' ') : '—'
+  const Icon = TONE_ICONS[tone]
 
   return (
     <Badge
@@ -110,6 +123,7 @@ export function StatusBadge({
         className
       )}
     >
+      {Icon ? <Icon className="h-3 w-3 shrink-0" aria-hidden={true} /> : null}
       {label}
     </Badge>
   )
