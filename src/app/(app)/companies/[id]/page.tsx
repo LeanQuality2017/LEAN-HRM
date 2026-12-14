@@ -370,7 +370,7 @@ export default async function CompanyDrillDownPage({
                             </span>
                           </td>
                           <td className="py-2 px-3">
-                            <span className={a.employee.status === 'ACTIVE' ? 'text-foreground font-medium' : 'text-muted-foreground'}>
+                            <span className={a.employee.status === 'ACTIVE' ? 'text-success font-medium' : 'text-muted-foreground'}>
                               {a.employee.status}
                             </span>
                           </td>
@@ -464,7 +464,7 @@ export default async function CompanyDrillDownPage({
                                 <span
                                   className={
                                     stu.status === 'PLACED'
-                                      ? 'text-foreground font-medium'
+                                      ? 'text-success font-medium'
                                       : stu.status === 'ENROLLED'
                                         ? 'text-foreground font-medium'
                                         : 'text-muted-foreground'
