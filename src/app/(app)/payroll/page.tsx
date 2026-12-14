@@ -4,29 +4,20 @@ import Link from 'next/link'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
-import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { GeneratePayrollButton, PayrollRowActions } from './actions'
+import { PageHeader } from '@/components/page-header'
+import { GeneratePayrollButton } from './actions'
+import { PayrollTable, type PayrollRowViewModel } from './payroll-table-columns'
 import { PayrollRunsSection, type PayrollRunData } from './payroll-runs-section'
 import { PayrollAdjustmentsSection, type AdjustmentRow } from './adjustments-section'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { normalizeLineBreakdownStrings, type PayslipTableRow } from '@/lib/payroll/employee-payslips'
 import { serializeMoney } from '@/lib/payroll'
 import { fmtMoney, PAYROLL_STATUS } from '@/lib/constants'
-import { Download, Wallet, AlertTriangle } from 'lucide-react'
+import { Download, AlertTriangle } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-function statusText(s: string) {
-  const map: Record<string, string> = {
-    DRAFT: 'text-muted-foreground',
-    LOCKED: 'text-foreground font-medium',
-    PROCESSED: 'text-amber-700 font-medium',
-    PAID: 'text-emerald-700 font-medium',
-  }
-  return <span className={`text-xs font-medium ${map[s] || 'text-muted-foreground'}`}>{s}</span>
-}
 
 export default async function PayrollPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
@@ -309,26 +300,50 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       .filter((cid) => isSuperAdmin || (administeredCompanyIds?.includes(cid) ?? false)),
   }))
 
+  const payrollRows: PayrollRowViewModel[] = serializedPayslips.map((p) => {
+    const canViewSlip = Boolean(isPayrollAdmin || (employeeId && employeeId === p.employeeId))
+    const showLegacyActions = Boolean(isPayrollAdmin && p.isLegacy)
+    return {
+      id: p.id,
+      employeeName: p.employee.user.name,
+      employeeCode: p.employee.employeeCode,
+      periodLabel: `${MONTHS[p.month - 1]} ${p.year}`,
+      basicDisplay: fmtMoney(p.basic),
+      allowancesDisplay: p.allowances != null ? fmtMoney(p.allowances) : '-',
+      deductionsDisplay: fmtMoney(p.deductions),
+      netPayDisplay: fmtMoney(p.netPay),
+      status: p.status,
+      ...(canViewSlip ? { slipHref: `/payroll/${p.id}/slip` } : {}),
+      showLegacyActions,
+      ...(showLegacyActions
+        ? {
+            legacyBasic: Number(p.basic),
+            legacyAllowances: Number(p.allowances),
+            legacyDeductions: Number(p.deductions),
+          }
+        : {}),
+    }
+  })
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <h1 className="text-xl font-bold">Payroll</h1>
-          <p className="text-sm text-muted-foreground tabular-nums">
-            {isPayrollAdmin ? `${totalCount} payslips · Paid: ${fmtMoney(totals.paid)} · Draft: ${fmtMoney(totals.draft)}` : 'Your payslips'}
-          </p>
-        </div>
-        <div className="flex gap-2 items-center flex-wrap">
-          {isPayrollAdmin && (
-            <Button asChild variant="outline" size="sm" className="min-h-11">
-              <a href="/api/export/payroll" download>
-                <Download className="h-4 w-4 mr-1" /> Export CSV
-              </a>
-            </Button>
-          )}
-          {isPayrollAdmin && <GeneratePayrollButton />}
-        </div>
-      </div>
+      <PageHeader
+        title="Payroll"
+        description={isPayrollAdmin ? `${totalCount} payslips · Paid: ${fmtMoney(totals.paid)} · Draft: ${fmtMoney(totals.draft)}` : 'Your payslips'}
+        breadcrumbs={[{ label: 'Payroll' }]}
+        actions={
+          isPayrollAdmin ? (
+            <>
+              <Button asChild variant="outline" size="sm" className="min-h-11">
+                <a href="/api/export/payroll" download>
+                  <Download className="h-4 w-4 mr-1" /> Export CSV
+                </a>
+              </Button>
+              <GeneratePayrollButton />
+            </>
+          ) : undefined
+        }
+      />
 
       {pendingLatePunchesCount > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-border bg-card text-sm">
@@ -361,73 +376,16 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
         />
       )}
 
-      <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
-                <tr>
-                  {isPayrollAdmin && <th scope="col" className="p-3 font-medium">Employee</th>}
-                  <th scope="col" className="p-3 font-medium">Period</th>
-                  <th scope="col" className="p-3 font-medium text-right">Basic</th>
-                  <th scope="col" className="p-3 font-medium text-right">Allowances</th>
-                  <th scope="col" className="p-3 font-medium text-right">Deductions</th>
-                  <th scope="col" className="p-3 font-medium text-right">Net Pay</th>
-                  <th scope="col" className="p-3 font-medium">Status</th>
-                  <th scope="col" className="p-3 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {serializedPayslips.map((p) => {
-                  const canViewSlip = isPayrollAdmin || (employeeId && employeeId === p.employeeId)
-                  return (
-                    <tr key={p.id} className="border-t hover:bg-muted/40">
-                      {isPayrollAdmin && (
-                        <td className="p-3">
-                          <div className="font-medium">{p.employee.user.name}</div>
-                          <div className="text-xs text-muted-foreground font-mono">{p.employee.employeeCode}</div>
-                        </td>
-                      )}
-                      <td className="p-3 whitespace-nowrap font-medium tabular-nums">{MONTHS[p.month - 1]} {p.year}</td>
-                      <td className="p-3 text-right tabular-nums">{fmtMoney(p.basic)}</td>
-                      <td className="p-3 text-right tabular-nums">{p.allowances != null ? fmtMoney(p.allowances) : '-'}</td>
-                      <td className="p-3 text-right text-destructive tabular-nums">{fmtMoney(p.deductions)}</td>
-                      <td className="p-3 text-right font-bold tabular-nums">{fmtMoney(p.netPay)}</td>
-                      <td className="p-3">{statusText(p.status)}</td>
-                      <td className="p-3 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {canViewSlip && (
-                            <Button asChild variant="ghost" size="sm" className="min-h-11 px-3 text-xs">
-                              <Link href={`/payroll/${p.id}/slip`}>
-                                Payslip
-                              </Link>
-                            </Button>
-                          )}
-                          {isPayrollAdmin && p.isLegacy && (
-                            <PayrollRowActions
-                              id={p.id}
-                              status={p.status}
-                              basic={Number(p.basic)}
-                              allowances={Number(p.allowances)}
-                              deductions={Number(p.deductions)}
-                              canFinalize={isSuperAdmin}
-                              userEmail={userEmail}
-                            />
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-                {!serializedPayslips.length && (
-                  <tr><td colSpan={isPayrollAdmin ? 8 : 7} className="p-10 text-center text-muted-foreground"><Wallet className="h-8 w-8 mx-auto mb-2 opacity-40" />No payslips yet.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <PaginationControls page={page} pageSize={pageSize} total={totalCount} baseUrl="/payroll" />
-        </CardContent>
-      </Card>
+      <div className="space-y-2 min-w-0">
+        <PayrollTable
+          rows={payrollRows}
+          emptyMessage="No payslips yet."
+          isPayrollAdmin={isPayrollAdmin}
+          isSuperAdmin={isSuperAdmin}
+          userEmail={userEmail}
+        />
+        <PaginationControls page={page} pageSize={pageSize} total={totalCount} baseUrl="/payroll" />
+      </div>
     </div>
   )
 }
