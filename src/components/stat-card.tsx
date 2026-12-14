@@ -9,6 +9,8 @@ export function StatCard({
   value,
   sub,
   hint,
+  emptyLabel,
+  footer,
   icon: Icon,
   tone = 'default',
   href,
@@ -17,6 +19,8 @@ export function StatCard({
   value: string | number
   sub?: string
   hint?: string
+  emptyLabel?: string
+  footer?: React.ReactNode
   icon?: LucideIcon
   tone?: StatCardTone
   href?: string
@@ -30,24 +34,42 @@ export function StatCard({
     neutral: 'bg-muted text-muted-foreground',
   }
   const subtitle = sub ?? hint
+  const isZero = value === 0 || value === '0'
 
   const content = (
     <div
       className={cn(
-        'rounded-xl border border-border bg-card p-4 shadow-xs flex items-start justify-between gap-3 h-full',
+        'rounded-xl border border-border bg-card p-4 shadow-xs flex flex-col justify-between gap-2 h-full',
         href && 'transition-colors hover:bg-muted/40 hover:border-secondary/40'
       )}
     >
-      <div className="min-w-0">
-        <div className="text-xs font-medium text-muted-foreground truncate">{title}</div>
-        <div className="text-2xl font-bold tracking-tight text-foreground mt-1 truncate tabular-nums">{value}</div>
-        {subtitle && <div className="text-xs text-muted-foreground mt-0.5 truncate tabular-nums">{subtitle}</div>}
-      </div>
-      {Icon && (
-        <div className={cn('rounded-lg p-2 shrink-0', tones[tone])}>
-          <Icon className="h-5 w-5" aria-hidden="true" />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-muted-foreground truncate">{title}</div>
+          <div className="mt-1 flex flex-wrap items-baseline gap-2">
+            <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums">{value}</span>
+            {isZero && emptyLabel && (
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0',
+                  emptyLabel === 'All clear'
+                    ? 'bg-success/10 text-success'
+                    : 'bg-muted text-muted-foreground'
+                )}
+              >
+                {emptyLabel}
+              </span>
+            )}
+          </div>
+          {subtitle && <div className="text-xs text-muted-foreground mt-0.5 truncate tabular-nums">{subtitle}</div>}
         </div>
-      )}
+        {Icon && (
+          <div className={cn('rounded-lg p-2 shrink-0', tones[tone])}>
+            <Icon className="h-5 w-5" aria-hidden="true" />
+          </div>
+        )}
+      </div>
+      {footer}
     </div>
   )
 
