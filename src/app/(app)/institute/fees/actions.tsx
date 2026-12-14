@@ -349,7 +349,7 @@ export function ChequeActions({ paymentId }: { paymentId: string }) {
 
   return (
     <>
-      <Button type="button" size="sm" className="min-h-11" disabled={loading !== null} onClick={() => run('CLEAR')}>
+      <Button type="button" size="sm" className="bg-success text-success-foreground hover:bg-success/90 min-h-11" disabled={loading !== null} onClick={() => run('CLEAR')}>
         {loading === 'CLEAR' && <Loader2 className="h-4 w-4 animate-spin mr-1" />} Clear
       </Button>
       <Button type="button" size="sm" variant="destructive" className="min-h-11" disabled={loading !== null} onClick={() => run('BOUNCE')}>

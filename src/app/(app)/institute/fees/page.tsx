@@ -14,7 +14,7 @@ import { toZonedParts } from '@/lib/attendance/timezone'
 
 function feeStatusText(status: string) {
   const map: Record<string, string> = {
-    [FEE_STATUS.CONFIRMED]: 'text-foreground font-medium',
+    [FEE_STATUS.CONFIRMED]: 'text-success font-medium',
     [FEE_STATUS.PENDING]: 'text-amber-700 font-medium',
     [FEE_STATUS.BOUNCED]: 'text-destructive font-medium',
     [FEE_STATUS.VOID]: 'text-destructive font-medium',
