@@ -43,7 +43,7 @@ export function NewReviewButton({ employees }: { employees: { id: string; name: 
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); setError(null) }}>
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Assign Review</Button>
+        <Button type="button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Assign Review</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>New Performance Review</DialogTitle></DialogHeader>
@@ -70,7 +70,7 @@ export function NewReviewButton({ employees }: { employees: { id: string; name: 
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Assign
             </Button>
           </div>
@@ -110,7 +110,7 @@ export function CompleteReviewButton({ id }: { id: string }) {
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); setError(null) }}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" className="min-h-11 bg-emerald-600 hover:bg-emerald-700 text-white">Complete</Button>
+        <Button type="button" size="sm" className="min-h-11">Complete</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-xs">
         <DialogHeader><DialogTitle>Complete Review</DialogTitle></DialogHeader>
@@ -130,7 +130,7 @@ export function CompleteReviewButton({ id }: { id: string }) {
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-emerald-600 hover:bg-emerald-700 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="bg-success text-success-foreground hover:bg-success/90 min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Submit Review
             </Button>
           </div>
@@ -197,7 +197,7 @@ export function NewKpiButton({ employees }: { employees: { id: string; name: str
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create KPI
             </Button>
           </div>
@@ -250,7 +250,7 @@ export function UpdateKpiButton({ id, achieved, target }: { id: string; achieved
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save
             </Button>
           </div>

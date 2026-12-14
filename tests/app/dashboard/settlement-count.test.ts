@@ -19,14 +19,14 @@ const {
     notification: { findMany: vi.fn() },
     announcement: { findMany: vi.fn() },
     employee: { count: vi.fn() },
-    attendance: { count: vi.fn(), findUnique: vi.fn() },
+    attendance: { count: vi.fn(), findUnique: vi.fn(), groupBy: vi.fn() },
     leaveRequest: { count: vi.fn() },
     dailyWorkReport: { count: vi.fn(), findMany: vi.fn() },
     jobOpening: { count: vi.fn() },
     jobApplication: { count: vi.fn() },
     fullAndFinalCase: { count: vi.fn() },
     student: { count: vi.fn() },
-    company: { count: vi.fn(), findUnique: vi.fn() },
+    company: { count: vi.fn(), findUnique: vi.fn(), findMany: vi.fn() },
     kPI: { findMany: vi.fn() },
   }
 
@@ -93,6 +93,7 @@ function setupBaseCounts() {
   mockDb.employee.count.mockResolvedValue(5)
   mockDb.attendance.count.mockResolvedValue(3)
   mockDb.attendance.findUnique.mockResolvedValue(null)
+  mockDb.attendance.groupBy.mockResolvedValue([])
   mockDb.leaveRequest.count.mockResolvedValue(1)
   mockDb.dailyWorkReport.count.mockResolvedValue(0)
   mockDb.dailyWorkReport.findMany.mockResolvedValue([])
@@ -100,6 +101,7 @@ function setupBaseCounts() {
   mockDb.jobApplication.count.mockResolvedValue(4)
   mockDb.company.count.mockResolvedValue(0)
   mockDb.company.findUnique.mockResolvedValue({ timezone: 'Asia/Kolkata' })
+  mockDb.company.findMany.mockResolvedValue([])
   mockDb.kPI.findMany.mockResolvedValue([])
   mockDb.fullAndFinalCase.count.mockResolvedValue(0)
 }

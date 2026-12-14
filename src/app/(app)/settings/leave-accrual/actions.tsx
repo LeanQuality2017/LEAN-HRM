@@ -239,7 +239,7 @@ export function RunLeaveAccrualButton({
             </Button>
             <Button
               type="submit"
-              className="bg-teal-700 hover:bg-teal-800 text-white min-h-11"
+              className="min-h-11"
               disabled={loading}
             >
               {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}

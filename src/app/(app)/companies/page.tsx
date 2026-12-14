@@ -57,12 +57,12 @@ export default async function CompaniesPage() {
             <CardHeader className="pb-2 flex-row items-start justify-between space-y-0">
               <div>
                 <CardTitle className="text-sm flex items-center gap-2">
-                  <Building2 className="h-4 w-4 text-teal-700" /> {c.name}
+                  <Building2 className="h-4 w-4 text-foreground" /> {c.name}
                 </CardTitle>
                 <p className="text-xs text-muted-foreground mt-0.5 tabular-nums"><span className="font-mono">{c.code}</span> · joined {fmtDate(c.createdAt)}</p>
               </div>
               <div className="flex flex-col items-end gap-0.5 text-right">
-                <span className={`text-xs font-medium ${c.type === 'INSTITUTE' ? 'text-teal-700' : 'text-muted-foreground'}`}>
+                <span className={`text-xs font-medium ${c.type === 'INSTITUTE' ? 'text-foreground' : 'text-muted-foreground'}`}>
                   {c.type === 'INSTITUTE' ? 'Training & Placement' : 'Company'}
                 </span>
                 {!c.isActive && <span className="text-xs font-medium text-destructive">DISABLED</span>}

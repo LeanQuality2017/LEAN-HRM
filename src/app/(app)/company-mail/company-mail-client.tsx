@@ -351,7 +351,7 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
       </div>
 
       {actionMsg && (
-        <div className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-700 dark:text-emerald-300">
+        <div className="rounded-md border border-success/40 bg-success/10 px-4 py-2 text-sm text-success">
           {actionMsg}
         </div>
       )}

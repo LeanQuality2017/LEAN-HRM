@@ -18,7 +18,7 @@ export default function SettlementError({
       <Button
         type="button"
         onClick={reset}
-        className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white"
+        className="min-h-11"
       >
         Try again
       </Button>

@@ -36,7 +36,7 @@ export function ReviewButtons({ id }: { id: string }) {
       <Button
         type="button"
         size="sm"
-        className="min-h-11 bg-emerald-600 hover:bg-emerald-700 text-white"
+        className="min-h-11"
         disabled={loading !== null}
         onClick={() => act('APPROVED')}
       >

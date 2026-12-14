@@ -98,7 +98,7 @@ export function GeneratePayrollButton() {
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+        <Button type="button" className="min-h-11">
           <Wallet className="h-4 w-4 mr-1.5" /> Generate Payroll
         </Button>
       </DialogTrigger>
@@ -153,7 +153,7 @@ export function GeneratePayrollButton() {
             <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={loading} className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="flex-1 min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Generate
             </Button>
           </div>
@@ -173,7 +173,7 @@ export function GeneratePayrollButton() {
                   </div>
                   <Link
                     href={`/employees/${s.employeeId}`}
-                    className="text-teal-700 underline font-medium hover:text-teal-800 shrink-0 min-h-11 inline-flex items-center"
+                    className="text-foreground underline font-medium shrink-0 min-h-11 inline-flex items-center"
                   >
                     Fix Profile
                   </Link>
@@ -367,7 +367,7 @@ export function PayrollRowActions({
               <Button type="button" variant="outline" className="flex-1 min-h-11" disabled={loading} onClick={resetDialogState}>
                 Back
               </Button>
-              <Button type="submit" disabled={loading || !paidPassword || !paidPaymentMode || !paidPaymentReference.trim()} className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white min-h-11">
+              <Button type="submit" disabled={loading || !paidPassword || !paidPaymentMode || !paidPaymentReference.trim()} className="flex-1 bg-success text-success-foreground hover:bg-success/90 min-h-11">
                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
                 Confirm Paid
               </Button>
@@ -402,12 +402,12 @@ export function PayrollRowActions({
                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />} Save
               </Button>
               {status === 'DRAFT' && (
-                <Button type="button" onClick={() => save('LOCKED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+                <Button type="button" onClick={() => save('LOCKED')} disabled={loading} className="flex-1 min-h-11">
                   {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />} Lock
                 </Button>
               )}
               {status === 'LOCKED' && (
-                <Button type="button" onClick={() => save('PROCESSED')} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+                <Button type="button" onClick={() => save('PROCESSED')} disabled={loading} className="flex-1 min-h-11">
                   {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />} Process
                 </Button>
               )}
@@ -420,7 +420,7 @@ export function PayrollRowActions({
                     setConfirmPaid(true)
                   }}
                   disabled={loading}
-                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white min-h-11"
+                  className="flex-1 min-h-11"
                 >
                   Mark Paid
                 </Button>

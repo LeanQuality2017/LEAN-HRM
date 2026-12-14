@@ -4,8 +4,8 @@
   "description": "Unified multi-company HRMS: attendance, leaves, payroll, recruitment, performance, training & placement.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#0f766e",
+  "background_color": "#F8F9FA",
+  "theme_color": "#212529",
   "orientation": "portrait",
   "icons": [
     {

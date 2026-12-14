@@ -10,6 +10,8 @@ import { Label } from '@/components/ui/label'
 import { Pencil } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import { ATTENDANCE_STATUSES } from '@/lib/constants'
+import { DataTable, type DataTableColumn } from '@/components/data-table'
+import { StatusBadge } from '@/components/status-badge'
 
 export function AttendanceEditButton({ id, status, note }: { id: string; status: string; note: string | null }) {
   const router = useRouter()
@@ -51,9 +53,106 @@ export function AttendanceEditButton({ id, status, note }: { id: string; status:
             <Label>Note</Label>
             <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Reason for manual change" />
           </div>
-          <Button onClick={save} disabled={loading} className="w-full bg-teal-700 hover:bg-teal-800">Save</Button>
+          <Button onClick={save} disabled={loading} className="w-full">Save</Button>
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+export interface AttendanceRowViewModel {
+  id: string
+  dateLabel: string
+  employeeName: string
+  employeeCode: string
+  companyCode: string
+  checkInLabel: string
+  checkOutLabel: string
+  displayStatus: string
+  status: string
+  note: string | null
+  source: string
+}
+
+export function AttendanceRecordsTable({
+  rows,
+  isAdmin,
+  canEdit,
+}: {
+  rows: AttendanceRowViewModel[]
+  isAdmin: boolean
+  canEdit: boolean
+}) {
+  const columns: DataTableColumn<AttendanceRowViewModel>[] = [
+    {
+      id: 'date',
+      header: 'Date',
+      className: 'whitespace-nowrap tabular-nums',
+      cell: (row) => row.dateLabel,
+    },
+    ...(isAdmin
+      ? [
+          {
+            id: 'employee',
+            header: 'Employee',
+            cell: (row: AttendanceRowViewModel) => (
+              <div>
+                <div className="font-medium">{row.employeeName}</div>
+                <div className="text-xs font-mono text-muted-foreground">{row.employeeCode}</div>
+              </div>
+            ),
+          },
+          {
+            id: 'company',
+            header: 'Co.',
+            cell: (row: AttendanceRowViewModel) => (
+              <span className="font-mono text-xs">{row.companyCode}</span>
+            ),
+          },
+        ]
+      : []),
+    {
+      id: 'checkIn',
+      header: 'In',
+      className: 'whitespace-nowrap tabular-nums',
+      cell: (row) => row.checkInLabel,
+    },
+    {
+      id: 'checkOut',
+      header: 'Out',
+      className: 'whitespace-nowrap tabular-nums',
+      cell: (row) => row.checkOutLabel,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (row) => <StatusBadge value={row.displayStatus} />,
+    },
+    {
+      id: 'source',
+      header: 'Source',
+      className: 'text-xs text-muted-foreground',
+      cell: (row) => row.source,
+    },
+    ...(canEdit
+      ? [
+          {
+            id: 'actions',
+            header: '',
+            cell: (row: AttendanceRowViewModel) => (
+              <AttendanceEditButton id={row.id} status={row.status} note={row.note} />
+            ),
+          },
+        ]
+      : []),
+  ]
+
+  return (
+    <DataTable
+      data={rows}
+      columns={columns}
+      getRowKey={(row) => row.id}
+      emptyMessage="No attendance records found."
+    />
   )
 }

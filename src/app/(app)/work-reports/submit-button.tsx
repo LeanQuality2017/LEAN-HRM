@@ -44,7 +44,7 @@ export function SubmitReportButton() {
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); setError(null) }}>
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Submit EOD Report</Button>
+        <Button type="button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Submit EOD Report</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Daily Work Report</DialogTitle></DialogHeader>
@@ -74,7 +74,7 @@ export function SubmitReportButton() {
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Submit Report
             </Button>
           </div>

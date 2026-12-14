@@ -71,9 +71,9 @@ const COMPLIANCE_BADGE: Record<DerivedComplianceState, string> = {
   OVERDUE: 'text-destructive font-semibold',
   EXPIRED: 'text-destructive font-semibold',
   EXPIRING_SOON: 'text-amber-700 font-semibold',
-  COMPLIANT: 'text-emerald-700 font-medium',
+  COMPLIANT: 'text-success font-medium',
   WAIVED: 'text-muted-foreground font-medium',
-  PENDING: 'text-teal-700 font-medium',
+  PENDING: 'text-warning font-medium',
 }
 
 function toDateInput(iso: string | null): string {

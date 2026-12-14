@@ -3,40 +3,18 @@ export const dynamic = 'force-dynamic'
 import Link from 'next/link'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
-import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/page-header'
 import { AttendanceWidget } from '@/components/attendance-widget'
-import { AttendanceEditButton } from './edit-button'
-import { LatePunchActions } from './late-punch-actions'
+import { AttendanceRecordsTable, type AttendanceRowViewModel } from './edit-button'
+import { LatePunchesTable, type LatePunchRowViewModel } from './late-punch-actions'
 import { RegularisationPanel } from './regularisation-panel'
 import { fmtDate, fmtTime, HR_ROLES } from '@/lib/constants'
-import { CalendarCheck, Download, Search } from 'lucide-react'
+import { Download, Search } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
 import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
-
-function statusText(s: string) {
-  const cls =
-    s === 'PRESENT'
-      ? 'text-emerald-700'
-      : s === 'LATE' || s === 'HALF_DAY'
-        ? 'text-amber-700'
-        : s === 'ABSENT' || s === 'LOP'
-          ? 'text-destructive'
-          : 'text-muted-foreground'
-  return <span className={`font-medium text-xs ${cls}`}>{s.replaceAll('_', ' ')}</span>
-}
-
-function latePunchStatusText(s: string) {
-  const cls =
-    s === 'APPLIED'
-      ? 'text-emerald-700'
-      : s === 'PENDING'
-        ? 'text-amber-700'
-        : 'text-destructive'
-  return <span className={`font-medium text-xs ${cls}`}>{s}</span>
-}
 
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<{ date?: string; companyId?: string; page?: string; tab?: string }> }) {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
@@ -168,19 +146,48 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const exportFrom = sp.date || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
   const exportTo = sp.date || new Date().toISOString().slice(0, 10)
   const exportUrl = `/api/export/attendance?from=${exportFrom}&to=${exportTo}`
+  const canEditAttendance = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)
+
+  const attendanceRows: AttendanceRowViewModel[] = records.map((r) => ({
+    id: r.id,
+    dateLabel: fmtDate(r.date),
+    employeeName: r.employee.user.name,
+    employeeCode: r.employee.employeeCode,
+    companyCode: r.company.code,
+    checkInLabel: fmtTime(r.checkIn),
+    checkOutLabel: fmtTime(r.checkOut),
+    displayStatus: r.isLop ? 'LOP' : r.status,
+    status: r.status,
+    note: r.note,
+    source: r.source,
+  }))
+
+  const latePunchRows: LatePunchRowViewModel[] = latePunches.map((lp) => ({
+    id: lp.id,
+    punchTimeLabel: `${fmtDate(lp.punchTime)} ${fmtTime(lp.punchTime)}`,
+    employeeName: lp.employee.user.name,
+    employeeCode: lp.employee.employeeCode,
+    companyCode: lp.company.code,
+    targetMonthLabel: `${lp.targetMonth}/${lp.targetYear}`,
+    deviceLabel: lp.deviceId || 'BIOMETRIC',
+    status: lp.status,
+  }))
 
   return (
     <div className="space-y-4 min-w-0">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <h1 className="text-xl font-bold">Attendance</h1>
-        {HR_ROLES.includes(role) && !isLatePunchTab && (
-          <Button asChild variant="outline" size="sm">
-            <a href={exportUrl} download>
-              <Download className="h-4 w-4 mr-1" /> Export CSV
-            </a>
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="Attendance"
+        breadcrumbs={[{ label: 'Attendance' }]}
+        actions={
+          HR_ROLES.includes(role) && !isLatePunchTab ? (
+            <Button asChild variant="outline" size="sm">
+              <a href={exportUrl} download>
+                <Download className="h-4 w-4 mr-1" /> Export CSV
+              </a>
+            </Button>
+          ) : undefined
+        }
+      />
 
       {canManageLatePunches && (
         <div className="flex flex-wrap border-b text-sm">
@@ -188,7 +195,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
             href="/attendance"
             className={`px-4 py-2 font-medium border-b-2 -mb-px transition-colors ${
               !isLatePunchTab
-                ? 'border-teal-600 text-teal-700'
+                ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -198,13 +205,13 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
             href="/attendance?tab=late-punches"
             className={`px-4 py-2 font-medium border-b-2 -mb-px transition-colors flex items-center gap-1.5 ${
               isLatePunchTab
-                ? 'border-teal-600 text-teal-700'
+                ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             }`}
           >
             Late Punches Queue
             {pendingLatePunchesCount > 0 && (
-              <span className="text-xs font-semibold tabular-nums text-amber-700">
+              <span className="text-xs font-semibold tabular-nums text-warning">
                 {pendingLatePunchesCount}
               </span>
             )}
@@ -240,109 +247,31 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       )}
 
       {isLatePunchTab ? (
-        <Card className="min-w-0">
-          <CardContent className="p-0 min-w-0">
-            <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
-                  <tr>
-                    <th className="p-3 font-medium">Punch Time</th>
-                    <th className="p-3 font-medium">Employee</th>
-                    <th className="p-3 font-medium">Co.</th>
-                    <th className="p-3 font-medium">Target Month</th>
-                    <th className="p-3 font-medium">Device / Source</th>
-                    <th className="p-3 font-medium">Status</th>
-                    <th className="p-3 font-medium text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {latePunches.map((lp) => (
-                    <tr key={lp.id} className="border-t hover:bg-muted/40">
-                      <td className="p-3 whitespace-nowrap tabular-nums">{fmtDate(lp.punchTime)} {fmtTime(lp.punchTime)}</td>
-                      <td className="p-3">
-                        <div className="font-medium">{lp.employee.user.name}</div>
-                        <div className="text-xs font-mono text-muted-foreground">{lp.employee.employeeCode}</div>
-                      </td>
-                      <td className="p-3">
-                        <span className="font-mono text-xs">{lp.company.code}</span>
-                      </td>
-                      <td className="p-3 whitespace-nowrap tabular-nums">{lp.targetMonth}/{lp.targetYear}</td>
-                      <td className="p-3 text-xs text-muted-foreground">{lp.deviceId || 'BIOMETRIC'}</td>
-                      <td className="p-3">
-                        {latePunchStatusText(lp.status)}
-                      </td>
-                      <td className="p-3 text-right">
-                        <LatePunchActions id={lp.id} status={lp.status} />
-                      </td>
-                    </tr>
-                  ))}
-                  {!latePunches.length && (
-                    <tr>
-                      <td colSpan={7} className="p-8 text-center text-muted-foreground">
-                        <CalendarCheck className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                        No late punches queued.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <PaginationControls
-              page={page}
-              pageSize={pageSize}
-              total={latePunchTotal}
-              baseUrl="/attendance"
-              searchParams={{ tab: 'late-punches', companyId: sp.companyId }}
-            />
-          </CardContent>
-        </Card>
+        <div className="space-y-2 min-w-0">
+          <LatePunchesTable rows={latePunchRows} />
+          <PaginationControls
+            page={page}
+            pageSize={pageSize}
+            total={latePunchTotal}
+            baseUrl="/attendance"
+            searchParams={{ tab: 'late-punches', companyId: sp.companyId }}
+          />
+        </div>
       ) : (
-        <Card className="min-w-0">
-          <CardContent className="p-0 min-w-0">
-            <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
-                  <tr>
-                    <th className="p-3 font-medium">Date</th>
-                    {isAdmin && <th className="p-3 font-medium">Employee</th>}
-                    {isAdmin && <th className="p-3 font-medium">Co.</th>}
-                    <th className="p-3 font-medium">In</th>
-                    <th className="p-3 font-medium">Out</th>
-                    <th className="p-3 font-medium">Status</th>
-                    <th className="p-3 font-medium">Source</th>
-                    {['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role) && <th className="p-3 font-medium"></th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {records.map((r) => (
-                    <tr key={r.id} className="border-t hover:bg-muted/40">
-                      <td className="p-3 whitespace-nowrap tabular-nums">{fmtDate(r.date)}</td>
-                      {isAdmin && <td className="p-3"><div className="font-medium">{r.employee.user.name}</div><div className="text-xs font-mono text-muted-foreground">{r.employee.employeeCode}</div></td>}
-                      {isAdmin && <td className="p-3"><span className="font-mono text-xs">{r.company.code}</span></td>}
-                      <td className="p-3 whitespace-nowrap tabular-nums">{fmtTime(r.checkIn)}</td>
-                      <td className="p-3 whitespace-nowrap tabular-nums">{fmtTime(r.checkOut)}</td>
-                      <td className="p-3">{statusText(r.isLop ? 'LOP' : r.status)}</td>
-                      <td className="p-3 text-xs text-muted-foreground">{r.source}</td>
-                      {['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role) && (
-                        <td className="p-3"><AttendanceEditButton id={r.id} status={r.status} note={r.note} /></td>
-                      )}
-                    </tr>
-                  ))}
-                  {!records.length && (
-                    <tr><td colSpan={8} className="p-8 text-center text-muted-foreground"><CalendarCheck className="h-8 w-8 mx-auto mb-2 opacity-40" />No attendance records found.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <PaginationControls
-              page={page}
-              pageSize={pageSize}
-              total={total}
-              baseUrl="/attendance"
-              searchParams={{ date: sp.date, companyId: sp.companyId }}
-            />
-          </CardContent>
-        </Card>
+        <div className="space-y-2 min-w-0">
+          <AttendanceRecordsTable
+            rows={attendanceRows}
+            isAdmin={isAdmin}
+            canEdit={canEditAttendance}
+          />
+          <PaginationControls
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            baseUrl="/attendance"
+            searchParams={{ date: sp.date, companyId: sp.companyId }}
+          />
+        </div>
       )}
 
       {!isLatePunchTab && <RegularisationPanel role={role} employeeId={employeeId} />}

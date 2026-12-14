@@ -17,7 +17,7 @@ function statusText(s: string) {
     [STUDENT_STATUS.ENROLLED]: 'text-foreground font-medium',
     [STUDENT_STATUS.IN_TRAINING]: 'text-foreground font-medium',
     [STUDENT_STATUS.TRAINED]: 'text-foreground font-medium',
-    [STUDENT_STATUS.PLACED]: 'text-emerald-700 font-medium',
+    [STUDENT_STATUS.PLACED]: 'text-success font-medium',
     [STUDENT_STATUS.DROPPED]: 'text-muted-foreground',
   }
   return <span className={`text-xs ${map[s] ?? 'text-muted-foreground'}`}>{s.replaceAll('_', ' ')}</span>

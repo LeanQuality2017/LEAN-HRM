@@ -4,7 +4,7 @@ This document is the locked direction for all Phase 7 UI work on UniHR. It imple
 
 ## 1. Design Read
 
-A dense, tabular, calm register surface for daily HR staff, managers, employees, and students on desktop and mobile, using neutral surfaces with teal actions and emerald finalizations. Dials: **ENERGY 1 / RHYTHM 2 / MOTION 1**.
+A dense, tabular, calm register surface for daily HR staff, managers, employees, and students on desktop and mobile, using a neutral grey brand palette with green reserved exclusively for semantic success. Dials: **ENERGY 1 / RHYTHM 2 / MOTION 1**.
 
 ## 2. Identity & motif
 
@@ -20,30 +20,32 @@ Concretely:
 
 ## 3. Palette
 
-Reuse the OKLCH semantic tokens already defined in `src/app/globals.css` and the action utilities already fixed by `UI-GUIDELINES §2`. No new hues.
+Reuse the neutral grey OKLCH brand tokens defined in `src/app/globals.css` (mapped from the 10 approved neutral hex values). **Green is reserved exclusively for semantic success** (`--success`), separate from the neutral grey brand palette.
 
-**Neutral core (3 tokens from `globals.css`):**
+**Approved neutral scale (10 values):**
+- Bright Snow `#F8F9FA` (`--background`, `--sidebar-foreground`)
+- Platinum `#E9ECEF` (`--secondary`, `--muted`, `--accent`)
+- Alabaster Grey `#DEE2E6` (`--border`)
+- Pale Slate `#CED4DA` (`--input`, `--chart-5`)
+- Pale Slate 2 `#ADB5BD` (`--chart-4`, `--sidebar-ring`)
+- Slate Grey `#6C757D` (`--chart-3`)
+- Iron Grey `#495057` (`--muted-foreground`, `--ring`, `--chart-2`)
+- Gunmetal `#343A40` (`--sidebar-accent`, `--sidebar-border`)
+- Carbon Black `#212529` (`--foreground`, `--primary`, `--sidebar`, `--chart-1`)
+- White `#FFFFFF` (`--card`, `--popover`, `--primary-foreground`)
 
-- `--background` (light surface, light mode)
-- `--foreground` (light reading text, light mode)
-- `--border` (hairline separators, table rules)
+**Action and status colors (`UI-GUIDELINES §2`):**
 
-**One accent for ledger emphasis:**
-
-- `--muted` (table headers, banding, inactive rows)
-
-**Action colors (Tailwind utilities, mandated by `UI-GUIDELINES §2`):**
-
-- **Teal = primary action** — `bg-teal-700 hover:bg-teal-800 text-white` on every Save / Submit / Create button. Already appears as `themeColor: "#0f766e"` in `src/app/layout.tsx`, so the brand signal is consistent.
-- **Emerald = finalization only** — `bg-emerald-600 hover:bg-emerald-700 text-white` exclusively on state transitions that finalize state (Mark Paid, Approve, Confirm). Never on Save, Submit, or Create.
-- **Outline = secondary**, **destructive** for delete/void/terminate — per `UI-GUIDELINES §2`.
+- **Primary action** — default `Button` (`bg-primary text-primary-foreground hover:bg-primary/90`, Carbon Black `#212529` with White `#FFFFFF` text). Also matches `themeColor: "#212529"` in `src/app/layout.tsx`.
+- **Success** — semantic green (`--success`: `oklch(0.4318 0.0865 166.9128)` / `#065F46` light with `--success-foreground`: `oklch(0.985 0 0)` / `#FFFFFF`, and `--success`: `oklch(0.696 0.17 162.48)` / `#00BC7D` dark with `--success-foreground`: `oklch(0.262 0.0095 248.190)` / `#212529`) paired with a check icon (`StatusBadge`) and semantic success text/emails (`#065F46` on `#E6EFEC` for approved badges).
+- **Outline = secondary**, and semantic **green** (`--success`), **red** (`--destructive`), **amber** (`--warning`), and **blue** (`--info`) are the semantic status colours (`success` for approved/paid/completed, `destructive` for delete/void/terminate, `warning` for pending/late, `info` for informational states).
 
 **Palette rules:**
-- `--chart-1` through `--chart-5` are data-visualisation **only** (charts and graphs). They must never be used for buttons, badges, cards, backgrounds, or text. Regular screens use only the neutral surface tokens plus teal primary and emerald finalization.
+- `--chart-1` through `--chart-5` are data-visualisation **only** (charts and graphs). They must never be used for buttons, badges, cards, backgrounds, or regular body text.
 - `--sidebar*` tokens are layout surface colors, not an extra palette lane. They are reused as-is from `globals.css` for the navigation surface and do not contribute new hues.
-- No new hex values, marketing palette, or fourth accent.
+- Keep brand surfaces and primary actions neutral grey; reserve green strictly for semantic success, with no marketing palettes or unapproved accents.
 
-Forbidden palette moves: adding hex values to `globals.css`, importing a marketing palette, or hard-coding `#RRGGBB` outside `src/app/layout.tsx`.
+Forbidden moves: using green for brand chrome or non-success actions, adding raw hex values in components, or hard-coding `#RRGGBB` outside email/PDF/manifest metadata.
 
 ## 4. Typography
 

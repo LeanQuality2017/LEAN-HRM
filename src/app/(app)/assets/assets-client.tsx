@@ -2,11 +2,12 @@
 
 import { useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
-import { Laptop, Plus, History, ArrowRightLeft, Pencil } from 'lucide-react'
+import { Plus, History, ArrowRightLeft, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent } from '@/components/ui/card'
+import { DataTable, type DataTableColumn } from '@/components/data-table'
+import { StatusBadge } from '@/components/status-badge'
 import {
   Dialog,
   DialogContent,
@@ -93,14 +94,6 @@ interface AssetHistoryDetail extends AssetRow {
     issuedBy: { id: string; name: string }
     closedBy: { id: string; name: string } | null
   }>
-}
-
-const STATUS_BADGE: Record<string, string> = {
-  AVAILABLE: 'text-emerald-700',
-  ISSUED: 'text-teal-700',
-  UNDER_REPAIR: 'text-amber-700',
-  LOST: 'text-destructive',
-  RETIRED: 'text-muted-foreground',
 }
 
 export function RegisterAssetButton({ companies }: { companies: AssetCompanyOption[] }) {
@@ -682,75 +675,79 @@ export function AssetsTableClient({
   assets: AssetRow[]
   employees: AssetEmployeeOption[]
 }) {
-  return (
-    <Card>
-      <CardContent className="p-0">
-        <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-muted/80 backdrop-blur text-left">
-              <tr>
-                <th scope="col" className="p-3 font-medium">Tag / Model</th>
-                <th scope="col" className="p-3 font-medium">Company</th>
-                <th scope="col" className="p-3 font-medium">Category</th>
-                <th scope="col" className="p-3 font-medium">Condition</th>
-                <th scope="col" className="p-3 font-medium">Status</th>
-                <th scope="col" className="p-3 font-medium">Issued To</th>
-                <th scope="col" className="p-3 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {assets.map((a) => {
-                const active = a.assignments[0]
-                return (
-                  <tr key={a.id} className="border-t hover:bg-muted/40">
-                    <td className="p-3">
-                      <div className="font-mono font-medium">{a.assetTag}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {a.make ? `${a.make} ` : ''}{a.model}
-                        {a.serialNumber ? ` · ${a.serialNumber}` : ''}
-                      </div>
-                    </td>
-                    <td className="p-3 font-mono text-xs">{a.company.code}</td>
-                    <td className="p-3 text-xs">{a.category}</td>
-                    <td className="p-3 text-xs">{a.condition}</td>
-                    <td className="p-3">
-                      <span className={`text-xs font-medium ${STATUS_BADGE[a.status] ?? 'text-foreground'}`}>
-                        {a.status}
-                      </span>
-                    </td>
-                    <td className="p-3 text-xs">
-                      {active ? (
-                        <div>
-                          <div className="font-medium">{active.employee.user.name}</div>
-                          <div className="text-muted-foreground font-mono">{active.employee.employeeCode}</div>
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground">-</span>
-                      )}
-                    </td>
-                    <td className="p-3">
-                      <div className="flex items-center justify-end gap-1">
-                        <AssetHistoryButton asset={a} />
-                        <IssueReturnAssetButton asset={a} employees={employees} />
-                        <EditAssetButton asset={a} />
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-              {assets.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="p-10 text-center text-muted-foreground">
-                    <Laptop className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                    No assets registered yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+  const columns: DataTableColumn<AssetRow>[] = [
+    {
+      id: 'tag',
+      header: 'Tag / Model',
+      cell: (a) => (
+        <>
+          <div className="font-mono font-medium">{a.assetTag}</div>
+          <div className="text-xs text-muted-foreground">
+            {a.make ? `${a.make} ` : ''}{a.model}
+            {a.serialNumber ? ` · ${a.serialNumber}` : ''}
+          </div>
+        </>
+      ),
+    },
+    {
+      id: 'company',
+      header: 'Company',
+      className: 'font-mono text-xs',
+      cell: (a) => a.company.code,
+    },
+    {
+      id: 'category',
+      header: 'Category',
+      className: 'text-xs',
+      cell: (a) => a.category,
+    },
+    {
+      id: 'condition',
+      header: 'Condition',
+      className: 'text-xs',
+      cell: (a) => a.condition,
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (a) => <StatusBadge value={a.status} />,
+    },
+    {
+      id: 'issuedTo',
+      header: 'Issued To',
+      className: 'text-xs',
+      cell: (a) => {
+        const active = a.assignments[0]
+        return active ? (
+          <div>
+            <div className="font-medium">{active.employee.user.name}</div>
+            <div className="text-muted-foreground font-mono">{active.employee.employeeCode}</div>
+          </div>
+        ) : (
+          <span className="text-muted-foreground">-</span>
+        )
+      },
+    },
+    {
+      id: 'actions',
+      header: '',
+      cell: (a) => (
+        <div className="flex items-center justify-end gap-1">
+          <AssetHistoryButton asset={a} />
+          <IssueReturnAssetButton asset={a} employees={employees} />
+          <EditAssetButton asset={a} />
         </div>
-      </CardContent>
-    </Card>
+      ),
+    },
+  ]
+
+  return (
+    <DataTable
+      data={assets}
+      columns={columns}
+      getRowKey={(a) => a.id}
+      emptyMessage="No assets registered yet."
+    />
   )
 }
 

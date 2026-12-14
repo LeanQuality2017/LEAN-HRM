@@ -112,7 +112,7 @@ export function PayrollRunsSection({
       DRAFT: 'text-muted-foreground',
       LOCKED: 'text-foreground font-medium',
       PROCESSED: 'text-amber-700 font-medium',
-      PAID: 'text-emerald-700 font-medium',
+      PAID: 'text-success font-medium',
     }
     return <span className={`text-xs font-medium ${map[s] || 'text-muted-foreground'}`}>{s}</span>
   }
@@ -315,7 +315,7 @@ export function PayrollRunsSection({
                         size="sm"
                         disabled={loadingRunId === run.id || exceptionCount > 0}
                         onClick={() => processRun(run.id, run.status)}
-                        className="min-h-11 text-xs bg-teal-700 hover:bg-teal-800 text-white disabled:opacity-50"
+                        className="min-h-11 text-xs disabled:opacity-50"
                         title={exceptionCount > 0 ? `Cannot process: ${exceptionCount} unresolved attendance exception(s)` : 'Process run'}
                       >
                         {loadingRunId === run.id ? (
@@ -408,7 +408,7 @@ export function PayrollRunsSection({
                           setPaidError(null)
                           setPaidDialogRunId(run.id)
                         }}
-                        className="min-h-11 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                        className="min-h-11 text-xs"
                       >
                         {loadingRunId === run.id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
@@ -473,7 +473,7 @@ export function PayrollRunsSection({
                               variant="outline"
                               disabled={isItemResolving}
                               onClick={() => resolveException(run.id, item, 'REGULARIZE')}
-                              className="min-h-11 px-3 text-[11px] text-emerald-700 border-border hover:bg-muted"
+                              className="min-h-11 px-3 text-[11px] text-foreground border-border hover:bg-muted"
                             >
                               {isItemResolving && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
                               Regularize
@@ -484,7 +484,7 @@ export function PayrollRunsSection({
                               variant="outline"
                               disabled={isItemResolving}
                               onClick={() => resolveException(run.id, item, 'REGULARIZE_HALF_DAY')}
-                              className="min-h-11 px-3 text-[11px] text-teal-700 border-border hover:bg-muted"
+                              className="min-h-11 px-3 text-[11px] text-foreground border-border hover:bg-muted"
                             >
                               {isItemResolving && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
                               Half Day
@@ -599,7 +599,7 @@ export function PayrollRunsSection({
               <Button
                 type="submit"
                 disabled={loadingRunId !== null || !paidPassword || !paidPaymentMode || !paidPaymentReference.trim()}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white min-h-11"
+                className="bg-success text-success-foreground hover:bg-success/90 min-h-11"
               >
                 {loadingRunId !== null && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
                 Confirm Paid

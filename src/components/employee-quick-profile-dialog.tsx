@@ -112,7 +112,7 @@ export function EmployeeQuickProfileButton({
                 <span className="text-xs text-muted-foreground">Status</span>
                 <span
                   className={`text-xs font-medium ${
-                    profile.status === 'ACTIVE' ? 'text-emerald-700' : 'text-muted-foreground'
+                    profile.status === 'ACTIVE' ? 'text-success' : 'text-muted-foreground'
                   }`}
                 >
                   {profile.status}
@@ -151,7 +151,7 @@ export function EmployeeQuickProfileButton({
                       )}
                     </div>
                     {a.isPrimary && (
-                      <span className="text-xs font-medium text-teal-700">Primary</span>
+                      <span className="text-xs font-medium text-foreground">Primary</span>
                     )}
                   </div>
                 ))}

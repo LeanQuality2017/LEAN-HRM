@@ -189,7 +189,7 @@ export function LineItemsSection({
                   type="button"
                   size="sm"
                   onClick={openAddDialog}
-                  className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white"
+                  className="min-h-11"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   Add component
@@ -343,7 +343,7 @@ export function LineItemsSection({
                     <Button
                       type="submit"
                       disabled={addLoading}
-                      className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white"
+                      className="min-h-11"
                     >
                       {addLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                       Add component

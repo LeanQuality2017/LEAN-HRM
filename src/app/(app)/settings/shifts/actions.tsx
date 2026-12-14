@@ -185,7 +185,7 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11" disabled={companies.length === 0}>
+        <Button type="button" className="min-h-11" disabled={companies.length === 0}>
           <Plus className="h-4 w-4 mr-1.5" /> New Shift
         </Button>
       </DialogTrigger>
@@ -321,7 +321,7 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="flex-1 min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Shift
             </Button>
           </div>
@@ -539,7 +539,7 @@ export function EditShiftButton({
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="flex-1 min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save Changes
             </Button>
           </div>
@@ -879,7 +879,7 @@ export function AssignShiftButton({
             <Button
               type="submit"
               disabled={selectedIds.length === 0 || loading}
-              className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11"
+              className="flex-1 min-h-11"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Assign Shift
             </Button>

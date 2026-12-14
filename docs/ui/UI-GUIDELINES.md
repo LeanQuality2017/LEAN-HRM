@@ -12,7 +12,7 @@
 
 ### Optional Supporting Resources & Boundaries
 The repository includes three optional supporting resources that provide design ideas and best practices:
-1. **`antislop.md`**: Optional UI-quality guidance preventing generic AI-generated interface bloat.
+1. **`./antislop.md`**: Optional UI-quality guidance preventing generic AI-generated interface bloat.
    - *Boundary:* Any antislop automated installer, script, or automatic file modification requires explicit owner approval. Never run automated install scripts.
 2. **`my-ai-skills/motionsites-web-builder/`**: Optional UI inspiration for cinematic layouts and landing pages before production.
    - *Boundary:* Inspiration only. Decorative animations, heavy 3D canvases, or unapproved styling patterns must not be added to enterprise administrative screens.
@@ -26,22 +26,47 @@ The repository includes three optional supporting resources that provide design 
 
 ## 2. Visual Consistency & Design Tokens
 
-### Token Architecture
-UniHR uses the OKLCH semantic token system configured in `src/app/globals.css`. Reuse CSS variables via Tailwind classes:
-- **Surface & Backgrounds**: `--background`, `--foreground`, `--card`, `--card-foreground`, `--muted`, `--muted-foreground`.
-- **Borders & Rings**: `--border`, `--input`, `--ring`, `--radius` (`0.625rem` / `rounded-lg`).
-- **Semantic Colors**: `--primary`, `--primary-foreground`, `--destructive`, `--destructive-foreground`.
+### Neutral Grey Brand Palette (HEX Source of Truth -> Derived OKLCH)
+UniHR uses a neutral grey brand palette in `src/app/globals.css`, wired through `@theme inline` to Tailwind v4 `--color-*` utilities. **Green is used exclusively for semantic success** (`--success`), separate from the neutral grey brand scale. **HEX values are the source of truth**; OKLCH values are derived from them.
 
-### Action Hierarchy & Palette
-- **Primary Submit / Save Actions**: Solid teal (`bg-teal-700 hover:bg-teal-800 text-white`).
-- **Finalization / Success Transitions** (e.g. Mark Paid, Approve): Solid emerald (`bg-emerald-600 hover:bg-emerald-700 text-white`).
-- **Secondary / Cancel Actions**: Semantic outline (`variant="outline"`).
-- **Destructive Actions** (e.g. Delete, Void, Terminate): Semantic destructive (`variant="destructive"` / `bg-red-600 hover:bg-red-700 text-white`).
+**10 Approved Neutral Values:** Bright Snow `#F8F9FA`, Platinum `#E9ECEF`, Alabaster Grey `#DEE2E6`, Pale Slate `#CED4DA`, Pale Slate 2 `#ADB5BD`, Slate Grey `#6C757D`, Iron Grey `#495057`, Gunmetal `#343A40`, Carbon Black `#212529`, White `#FFFFFF`.
+
+| Role | CSS Token | Source HEX | Derived OKLCH Value |
+| :--- | :--- | :--- | :--- |
+| **Primary CTA / Heading (Carbon Black)** | `--primary` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **Primary Foreground (White)** | `--primary-foreground` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
+| **Secondary / Muted / Accent (Platinum)** | `--secondary`, `--muted`, `--accent` | `#E9ECEF` | `oklch(0.942 0.0052 247.879)` |
+| **Secondary / Accent Foreground (Carbon Black)** | `--secondary-foreground`, `--accent-foreground` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **Muted Text / Focus Ring (Iron Grey)** | `--muted-foreground`, `--ring` | `#495057` | `oklch(0.428 0.0147 248.172)` |
+| **Neutral Text / Foreground (Carbon Black)** | `--foreground`, `--card-foreground`, `--popover-foreground` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **App Canvas (Bright Snow)** | `--background` | `#F8F9FA` | `oklch(0.982 0.0017 247.839)` |
+| **Card / Modal Surface (White)** | `--card`, `--popover` | `#FFFFFF` | `oklch(1.000 0.0000 89.876)` |
+| **Border (Alabaster Grey)** | `--border` | `#DEE2E6` | `oklch(0.911 0.0070 247.901)` |
+| **Input (Pale Slate)** | `--input` | `#CED4DA` | `oklch(0.867 0.0106 247.949)` |
+| **Sidebar Surface (Carbon Black)** | `--sidebar` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **Sidebar Foreground / Primary (Bright Snow)** | `--sidebar-foreground`, `--sidebar-primary` | `#F8F9FA` | `oklch(0.982 0.0017 247.839)` |
+| **Sidebar Primary Foreground (Carbon Black)** | `--sidebar-primary-foreground` | `#212529` | `oklch(0.262 0.0095 248.190)` |
+| **Sidebar Hover / Border (Gunmetal)** | `--sidebar-accent`, `--sidebar-border` | `#343A40` | `oklch(0.345 0.0133 248.212)` |
+| **Sidebar Accent Foreground (Bright Snow)** | `--sidebar-accent-foreground` | `#F8F9FA` | `oklch(0.982 0.0017 247.839)` |
+| **Sidebar Focus Ring (Pale Slate 2)** | `--sidebar-ring` | `#ADB5BD` | `oklch(0.769 0.0145 248.017)` |
+| **Chart Scale (Carbon Black -> Pale Slate)** | `--chart-1`..`--chart-5` | `#212529`, `#495057`, `#6C757D`, `#ADB5BD`, `#CED4DA` | Neutral OKLCH steps |
+| **Base Radius** | `--radius` | `10px` (`0.625rem`) | `rounded-lg` (controls), `rounded-xl` (cards/dialogs) |
+
+### Strict Token & Semantic Colour Rules
+- **Neutral Grey Brand Palette:** Brand surfaces, navigation, buttons, and typography use only the 10 neutral grey tokens listed above; chromatic green brand classes (`bg-teal-*`, `text-emerald-*`, etc.) are not used for brand chrome.
+- **Green Exclusively for Semantic Success:** `--success` (`oklch(0.4318 0.0865 166.9128)` / `#065F46` light with `--success-foreground` `oklch(0.985 0 0)` / `#FFFFFF`; `oklch(0.696 0.17 162.48)` / `#00BC7D` dark with `--success-foreground` `oklch(0.262 0.0095 248.190)` / `#212529`) paired with a check icon (`StatusBadge`) represents semantic success states (approved, paid, completed).
+- **Other Semantic Status Colours:** Red (`--destructive`), amber (`--warning`), and blue (`--info`) remain semantic status colours for destructive, warning, and informational states.
+- **No Hardcoded Hex Values in Components:** Never write raw hex colors in TSX components or page files. Reference semantic Tailwind tokens (`bg-primary`, `bg-secondary`, `bg-muted`, `bg-background`, `bg-card`, `bg-sidebar`, `text-foreground`, `text-muted-foreground`, `text-success`, `border-border`). Inline hex is permitted only in transactional HTML emails, PDF generators, and web manifest/metadata.
+
+### Action Hierarchy
+- **Primary Submit / Save Actions**: `variant="default"` (`bg-primary text-primary-foreground hover:bg-primary/90`).
+- **Secondary / Cancel Actions**: `variant="outline"` (`border bg-background hover:bg-accent`).
+- **Destructive Actions** (e.g. Delete, Void, Terminate): `variant="destructive"`.
 
 ### Typography & Contrast
 - Standard clean sans-serif UI font stack.
 - **Tabular Numerals**: Enforce `tabular-nums` on all currency, timestamps, dates, counters, and table numeric cells.
-- **Contrast**: Maintain WCAG 2.1 AA contrast ratio (>= 4.5:1 for normal text, >= 3:1 for large text and interactive UI boundaries).
+- **Contrast**: Maintain WCAG 2.1 AA contrast ratio (>= 4.5:1 for normal text, >= 3:1 for large text and interactive UI boundaries) across Carbon Black (`#212529`) on White (`#FFFFFF`) / Bright Snow (`#F8F9FA`) / Platinum (`#E9ECEF`), Iron Grey (`#495057`) on light surfaces, and White (`#FFFFFF`) / Bright Snow (`#F8F9FA`) on Carbon Black (`#212529`).
 - **Copy Restraint**: Avoid gratuitous em dashes (`—`), filler buzzwords, or marketing hyperbole in operational HR interfaces.
 
 ---

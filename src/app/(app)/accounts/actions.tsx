@@ -116,7 +116,7 @@ export function ProvisionLoginButton({
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="default" className="min-h-11 sm:min-h-9 bg-teal-700 hover:bg-teal-800 text-white">
+        <Button size="sm" variant="default" className="min-h-11 sm:min-h-9">
           <UserPlus className="h-3.5 w-3.5 mr-1.5" />
           Provision Login
         </Button>
@@ -210,7 +210,7 @@ export function ProvisionLoginButton({
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
               Provision Account
             </Button>
@@ -376,7 +376,7 @@ export function ResetPasswordButton({
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
               {user.isSelf ? 'Update Password' : 'Reset Password'}
             </Button>

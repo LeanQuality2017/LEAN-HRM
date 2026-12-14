@@ -14,7 +14,7 @@ import { PaginationControls } from '@/components/pagination-controls'
 function reportStatusText(status: string) {
   const cls =
     status === 'REVIEWED'
-      ? 'text-emerald-700 font-medium'
+      ? 'text-success font-medium'
       : status === 'SUBMITTED'
         ? 'text-amber-700 font-medium'
         : 'text-muted-foreground'
@@ -117,7 +117,7 @@ export default async function WorkReportsPage({ searchParams }: { searchParams: 
                     <p className="text-sm mt-1.5 whitespace-pre-line">{r.tasks}</p>
                     {r.blockers && <p className="text-xs text-destructive mt-1">Blocker: {r.blockers}</p>}
                     {r.comments.map((c) => (
-                      <p key={c.id} className="text-xs text-foreground/90 mt-1.5 border-l-2 border-teal-700/40 pl-2 py-0.5"><span className="font-medium">{c.user.name}</span>: {c.comment}</p>
+                      <p key={c.id} className="text-xs text-foreground/90 mt-1.5 border-l-2 border-border pl-2 py-0.5"><span className="font-medium">{c.user.name}</span>: {c.comment}</p>
                     ))}
                   </div>
                   {canReview && scope === 'team' && (

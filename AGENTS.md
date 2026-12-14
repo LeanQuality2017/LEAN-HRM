@@ -29,7 +29,7 @@ Follow this precedence order without exception:
 
 ## Non-negotiable constraints
 1. **Administrative Scope vs. Employment Assignment**: Never substitute employment (`EmployeeCompanyAssignment`) for administrative authority (`UserCompanyScope`). `getAdministeredCompanyIds` and `getEmployedCompanyIds` represent distinct concerns.
-2. **UI stays simple.** Functional tables + forms. No redesigns, no fancy animations. Upgrade later. UI craft must comply with `docs/ui/UI-GUIDELINES.md` and `antislop.md`.
+2. Visual refresh of existing layouts is permitted; do not change information architecture or API contracts. UI craft must comply with docs/ui/UI-GUIDELINES.md and antislop.md
 3. **Workflow performance is king.** Server-side auth checks on every route, DB unique constraints, transactions for multi-step writes, indexes on FK columns, pagination on lists.
 4. All status values come from `src/lib/constants.ts`. Always use the shared status constants where defined; never hardcode a status string.
 5. Passwords: scrypt via `src/lib/password.ts` (node:crypto). No new deps for hashing.

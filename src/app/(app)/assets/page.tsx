@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { ASSET_ASSIGNMENT_OUTCOME, ASSET_STATUSES } from '@/lib/constants'
+import { PageHeader } from '@/components/page-header'
 import {
   AssetsFilterBar,
   AssetsTableClient,
@@ -128,15 +129,12 @@ export default async function AssetsPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <h1 className="text-xl font-bold">Asset Register</h1>
-          <p className="text-sm text-muted-foreground">
-            {assets.length} assets · company-owned hardware and custody history
-          </p>
-        </div>
-        <RegisterAssetButton companies={companies} />
-      </div>
+      <PageHeader
+        title="Asset Register"
+        description={`${assets.length} assets · company-owned hardware and custody history`}
+        breadcrumbs={[{ label: 'Assets' }]}
+        actions={<RegisterAssetButton companies={companies} />}
+      />
 
       <AssetsFilterBar
         companies={companies}

@@ -141,7 +141,7 @@ export function NewSettlementCaseButton({
           type="button"
           size="sm"
           disabled={companies.length === 0 || employees.length === 0}
-          className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white"
+          className="min-h-11"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           {label}
@@ -268,7 +268,7 @@ export function NewSettlementCaseButton({
             <Button
               type="submit"
               disabled={disabled}
-              className="flex-1 min-h-11 bg-teal-700 hover:bg-teal-800 text-white"
+              className="flex-1 min-h-11"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               Create case

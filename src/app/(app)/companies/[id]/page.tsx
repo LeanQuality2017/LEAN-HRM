@@ -196,10 +196,10 @@ export default async function CompanyDrillDownPage({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl font-bold flex items-center gap-2">
-                <Building2 className="h-5 w-5 text-teal-700" />
+                <Building2 className="h-5 w-5 text-foreground" />
                 {company.name}
               </h1>
-              <span className={`text-xs font-medium ${isInstitute ? 'text-teal-700' : 'text-muted-foreground'}`}>
+              <span className={`text-xs font-medium ${isInstitute ? 'text-foreground' : 'text-muted-foreground'}`}>
                 {isInstitute ? 'Training & Placement' : 'Company'}
               </span>
               {!company.isActive && (
@@ -250,7 +250,7 @@ export default async function CompanyDrillDownPage({
       <div className="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
         <Card className="p-3">
           <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-teal-700" />
+            <Users className="h-4 w-4 text-foreground" />
             <div className="text-xs text-muted-foreground">Headcount</div>
           </div>
           <div className="text-xl font-bold mt-1 tabular-nums">{headcount}</div>
@@ -258,10 +258,10 @@ export default async function CompanyDrillDownPage({
 
         <Card className="p-3">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            <CheckCircle2 className="h-4 w-4 text-foreground" />
             <div className="text-xs text-muted-foreground">Present</div>
           </div>
-          <div className="text-xl font-bold mt-1 text-emerald-700 tabular-nums">{presentCount}</div>
+          <div className="text-xl font-bold mt-1 text-foreground tabular-nums">{presentCount}</div>
         </Card>
 
         <Card className="p-3">
@@ -350,7 +350,7 @@ export default async function CompanyDrillDownPage({
                     ) : (
                       company.assignments.map((a) => (
                         <tr key={a.id} className="border-t border-border hover:bg-muted/20">
-                          <td className="py-2 px-3 font-mono text-[11px] font-semibold text-teal-800">
+                          <td className="py-2 px-3 font-mono text-[11px] font-semibold text-foreground">
                             {a.employee.employeeCode}
                           </td>
                           <td className="py-2 px-3">
@@ -365,12 +365,12 @@ export default async function CompanyDrillDownPage({
                             {a.designation}
                           </td>
                           <td className="py-2 px-3">
-                            <span className={a.isPrimary ? 'text-teal-700 font-medium' : 'text-muted-foreground'}>
+                            <span className={a.isPrimary ? 'text-foreground font-medium' : 'text-muted-foreground'}>
                               {a.isPrimary ? 'Primary' : 'Secondary'}
                             </span>
                           </td>
                           <td className="py-2 px-3">
-                            <span className={a.employee.status === 'ACTIVE' ? 'text-emerald-700 font-medium' : 'text-muted-foreground'}>
+                            <span className={a.employee.status === 'ACTIVE' ? 'text-success font-medium' : 'text-muted-foreground'}>
                               {a.employee.status}
                             </span>
                           </td>
@@ -446,7 +446,7 @@ export default async function CompanyDrillDownPage({
                               key={stu.id}
                               className="border-t border-border hover:bg-muted/20"
                             >
-                              <td className="py-2 px-3 font-mono text-[11px] font-semibold text-teal-800">
+                              <td className="py-2 px-3 font-mono text-[11px] font-semibold text-foreground">
                                 {stu.code}
                               </td>
                               <td className="py-2 px-3">
@@ -464,7 +464,7 @@ export default async function CompanyDrillDownPage({
                                 <span
                                   className={
                                     stu.status === 'PLACED'
-                                      ? 'text-emerald-700 font-medium'
+                                      ? 'text-success font-medium'
                                       : stu.status === 'ENROLLED'
                                         ? 'text-foreground font-medium'
                                         : 'text-muted-foreground'

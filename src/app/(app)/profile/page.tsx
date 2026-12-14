@@ -49,7 +49,7 @@ export default async function ProfilePage() {
           <div className="divide-y divide-border text-sm">
             <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs text-muted-foreground">Role</span>
-              <span className="font-medium text-teal-700">{ROLE_LABELS[user.role]}</span>
+              <span className="font-medium text-foreground">{ROLE_LABELS[user.role]}</span>
             </div>
             {user.employee && (
               <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
@@ -62,7 +62,7 @@ export default async function ProfilePage() {
                 <span className="text-xs text-muted-foreground">Companies</span>
                 <span className="text-xs space-x-2">
                   {user.employee.assignments.map((a) => (
-                    <span key={a.id} className={a.isPrimary ? 'font-mono font-medium text-teal-700' : 'font-mono text-muted-foreground'}>
+                    <span key={a.id} className={a.isPrimary ? 'font-mono font-medium text-foreground' : 'font-mono text-muted-foreground'}>
                       {a.company.code}{a.isPrimary ? ' (primary)' : ''}
                     </span>
                   ))}

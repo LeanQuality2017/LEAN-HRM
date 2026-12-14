@@ -407,7 +407,7 @@ export function EmployeeDocumentsPanel({
           <div
             role="status"
             aria-live="polite"
-            className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 p-2.5 rounded-lg border border-emerald-200"
+            className="flex items-center gap-1.5 text-xs text-success bg-success/10 p-2.5 rounded-lg border border-success/30"
           >
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
             <span>{uploadSuccess}</span>
@@ -466,7 +466,7 @@ export function EmployeeDocumentsPanel({
         <Button
           type="submit"
           disabled={uploading}
-          className="w-full sm:w-auto bg-teal-700 hover:bg-teal-800 text-white min-h-11"
+          className="w-full sm:w-auto min-h-11"
         >
           {uploading ? (
             <Loader2 className="h-4 w-4 animate-spin mr-2" />

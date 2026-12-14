@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { EmployeesSummaryStrip, EmployeesToolbar } from './employees-toolbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -11,6 +12,9 @@ import { toast } from '@/hooks/use-toast'
 import { Loader2, Plus, Pencil, AlertCircle, FileText } from 'lucide-react'
 import { ROLES, ROLE_LABELS } from '@/lib/constants'
 import { EmployeeDocumentsPanel } from '@/components/employee-documents'
+import { EmployeeQuickProfileButton } from '@/components/employee-quick-profile-dialog'
+import { DataTable, type DataTableColumn } from '@/components/data-table'
+import { StatusBadge } from '@/components/status-badge'
 
 interface CompanyOpt { id: string; name: string; code: string }
 interface EmpOpt { id: string; name: string; code: string }
@@ -102,7 +106,7 @@ export function AddEmployeeButton({
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+        <Button type="button" className="min-h-11">
           <Plus className="h-4 w-4 mr-1.5" /> Add Employee
         </Button>
       </DialogTrigger>
@@ -173,7 +177,7 @@ export function AddEmployeeButton({
               {companies.map((c) => (
                 <button
                   key={c.id} type="button" onClick={() => toggleCompany(c.id)}
-                  className={`min-h-11 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${companyIds.includes(c.id) ? 'bg-teal-700 text-white border-teal-700' : 'bg-background hover:bg-muted'}`}
+                  className={`min-h-11 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${companyIds.includes(c.id) ? 'bg-foreground text-background border-border' : 'bg-background hover:bg-muted'}`}
                 >
                   {c.code} <span className="opacity-70">{companyIds.indexOf(c.id) === 0 ? '· primary' : ''}</span>
                 </button>
@@ -200,7 +204,7 @@ export function AddEmployeeButton({
             <Button type="button" variant="outline" onClick={() => setOpen(false)} className="min-h-11">
               Cancel
             </Button>
-            <Button type="button" onClick={submit} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="button" onClick={submit} disabled={loading} className="flex-1 min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Employee
             </Button>
           </div>
@@ -367,7 +371,7 @@ export function EditEmployeeButton({
               {companies.map((c) => (
                 <button
                   key={c.id} type="button" onClick={() => toggleCompany(c.id)}
-                  className={`min-h-11 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${companyIds.includes(c.id) ? 'bg-teal-700 text-white border-teal-700' : 'bg-background hover:bg-muted'}`}
+                  className={`min-h-11 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${companyIds.includes(c.id) ? 'bg-foreground text-background border-border' : 'bg-background hover:bg-muted'}`}
                 >
                   {c.code}
                 </button>
@@ -378,7 +382,7 @@ export function EditEmployeeButton({
             <Button type="button" variant="outline" onClick={() => setOpen(false)} className="min-h-11">
               Cancel
             </Button>
-            <Button type="button" onClick={submit} disabled={loading} className="flex-1 bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="button" onClick={submit} disabled={loading} className="flex-1 min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save Changes
             </Button>
           </div>
@@ -425,5 +429,282 @@ export function EmployeeDocumentsButton({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+export interface EmployeeRowViewModel {
+  id: string
+  name: string
+  employeeCode: string
+  email: string
+  phone: string | null
+  role: string
+  roleLabel: string
+  assignments: { id: string; code: string; isPrimary: boolean }[]
+  companyIds: string[]
+  designation: string
+  salaryDisplay: string
+  baseSalary?: number
+  rowSalaryAllowed: boolean
+  managerName: string
+  joinedAtLabel: string
+  loginLabel: string
+  loginTone: 'warning' | 'success' | 'destructive'
+  status: string
+}
+
+const LOGIN_TONE_CLASS: Record<EmployeeRowViewModel['loginTone'], string> = {
+  warning: 'text-warning',
+  success: 'text-success',
+  destructive: 'text-destructive',
+}
+
+const LOGIN_DOT_CLASS: Record<EmployeeRowViewModel['loginTone'], string> = {
+  warning: 'bg-warning',
+  success: 'bg-success',
+  destructive: 'bg-destructive',
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
+export function EmployeesTable({
+  rows,
+  companies,
+  canSeeSalaries,
+  canManageRole,
+  canAssignSuperAdmin,
+}: {
+  rows: EmployeeRowViewModel[]
+  companies: CompanyOpt[]
+  canSeeSalaries: boolean
+  canManageRole: boolean
+  canAssignSuperAdmin: boolean
+}) {
+  const [search, setSearch] = useState('')
+  const [selectedCompany, setSelectedCompany] = useState<string | null>(null)
+  const [selectedStatus, setSelectedStatus] = useState<string | null>(null)
+
+  const companyCodes = useMemo(() => {
+    const codes: string[] = []
+    const seen = new Set<string>()
+    for (const row of rows) {
+      for (const a of row.assignments) {
+        if (!seen.has(a.code)) {
+          seen.add(a.code)
+          codes.push(a.code)
+        }
+      }
+    }
+    return codes
+  }, [rows])
+
+  const statuses = useMemo(() => {
+    const list: string[] = []
+    const seen = new Set<string>()
+    for (const row of rows) {
+      if (row.status && !seen.has(row.status)) {
+        seen.add(row.status)
+        list.push(row.status)
+      }
+    }
+    return list
+  }, [rows])
+
+  const hasActiveFilters = search.trim() !== '' || selectedCompany !== null || selectedStatus !== null
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return rows.filter((row) => {
+      if (selectedCompany && !row.assignments.some((a) => a.code === selectedCompany)) {
+        return false
+      }
+      if (selectedStatus && row.status !== selectedStatus) {
+        return false
+      }
+      if (q) {
+        const matchesQuery =
+          row.name.toLowerCase().includes(q) ||
+          row.employeeCode.toLowerCase().includes(q) ||
+          row.email.toLowerCase().includes(q) ||
+          row.designation.toLowerCase().includes(q)
+        if (!matchesQuery) return false
+      }
+      return true
+    })
+  }, [rows, search, selectedCompany, selectedStatus])
+
+  const columns: DataTableColumn<EmployeeRowViewModel>[] = [
+    {
+      id: 'employee',
+      header: 'Employee',
+      sortValue: (row) => row.name,
+      cell: (row) => (
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-foreground"
+          >
+            {getInitials(row.name)}
+          </span>
+          <div className="min-w-0">
+            <div className="font-medium text-foreground">{row.name}</div>
+            <div className="text-xs text-muted-foreground">
+              <span className="font-mono">{row.employeeCode}</span> · {row.email}
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'role',
+      header: 'Role / Designation',
+      sortValue: (row) => `${row.roleLabel} ${row.designation}`,
+      cell: (row) => (
+        <div>
+          <div className="text-xs font-medium text-foreground">{row.roleLabel}</div>
+          <div className="text-xs text-muted-foreground">{row.designation}</div>
+        </div>
+      ),
+    },
+    {
+      id: 'companies',
+      header: 'Companies',
+      sortValue: (row) => row.assignments.find((a) => a.isPrimary)?.code ?? row.assignments[0]?.code ?? '',
+      cell: (row) => (
+        <div className="flex flex-wrap gap-1">
+          {row.assignments.map((a) => (
+            <span
+              key={a.id}
+              className={
+                a.isPrimary
+                  ? 'inline-flex items-center gap-1.5 rounded-md border border-secondary bg-secondary/20 px-2 py-0.5 font-mono text-xs font-medium text-primary'
+                  : 'inline-flex items-center rounded-md border border-border px-2 py-0.5 font-mono text-xs text-foreground'
+              }
+            >
+              {a.isPrimary && (
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-primary shrink-0" />
+              )}
+              {a.code}
+            </span>
+          ))}
+        </div>
+      ),
+    },
+    ...(canSeeSalaries
+      ? [
+          {
+            id: 'salary',
+            header: 'Salary',
+            align: 'right' as const,
+            cell: (row: EmployeeRowViewModel) => row.salaryDisplay,
+          },
+        ]
+      : []),
+    {
+      id: 'manager',
+      header: 'Manager',
+      className: 'text-xs',
+      cell: (row) => row.managerName,
+    },
+    {
+      id: 'joined',
+      header: 'Joined',
+      className: 'whitespace-nowrap text-xs text-muted-foreground tabular-nums',
+      cell: (row) => row.joinedAtLabel,
+    },
+    {
+      id: 'login',
+      header: 'Login',
+      sortValue: (row) => row.loginLabel,
+      cell: (row) => (
+        <span
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium ${LOGIN_TONE_CLASS[row.loginTone]}`}
+        >
+          <span
+            aria-hidden="true"
+            className={`size-1.5 rounded-full shrink-0 ${LOGIN_DOT_CLASS[row.loginTone]}`}
+          />
+          {row.loginLabel}
+        </span>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (row) => <StatusBadge value={row.status} />,
+    },
+    {
+      id: 'actions',
+      header: '',
+      cell: (row) => (
+        <div className="flex items-center justify-end gap-1">
+          <EmployeeQuickProfileButton
+            employee={{
+              id: row.id,
+              name: row.name,
+              employeeCode: row.employeeCode,
+            }}
+          />
+          <EmployeeDocumentsButton
+            employee={{
+              id: row.id,
+              name: row.name,
+              employeeCode: row.employeeCode,
+            }}
+          />
+          <EditEmployeeButton
+            companies={companies}
+            canManageSalary={row.rowSalaryAllowed}
+            canManageRole={canManageRole}
+            canAssignSuperAdmin={canAssignSuperAdmin}
+            employee={{
+              id: row.id,
+              name: row.name,
+              phone: row.phone,
+              role: row.role,
+              designation: row.designation,
+              ...(row.rowSalaryAllowed && row.baseSalary !== undefined
+                ? { baseSalary: row.baseSalary }
+                : {}),
+              status: row.status,
+              companyIds: row.companyIds,
+            }}
+          />
+        </div>
+      ),
+    },
+  ]
+
+  return (
+    <div className="space-y-4">
+      <EmployeesSummaryStrip rows={rows} />
+      <EmployeesToolbar
+        search={search}
+        onSearchChange={setSearch}
+        companyCodes={companyCodes}
+        selectedCompany={selectedCompany}
+        onSelectCompany={setSelectedCompany}
+        statuses={statuses}
+        selectedStatus={selectedStatus}
+        onSelectStatus={setSelectedStatus}
+        hasActiveFilters={hasActiveFilters}
+        onClearFilters={() => {
+          setSearch('')
+          setSelectedCompany(null)
+          setSelectedStatus(null)
+        }}
+      />
+      <DataTable
+        data={filteredRows}
+        columns={columns}
+        getRowKey={(row) => row.id}
+        emptyMessage={hasActiveFilters ? 'No employees match your filters.' : 'No employees yet.'}
+      />
+    </div>
   )
 }

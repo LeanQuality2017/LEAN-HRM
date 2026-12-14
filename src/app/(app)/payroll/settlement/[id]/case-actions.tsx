@@ -262,7 +262,7 @@ export function CaseActions({
             type="button"
             onClick={computeSalary}
             disabled={busy}
-            className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white"
+            className="min-h-11"
           >
             {computeLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             {salaryComputed ? 'Recompute final salary' : 'Compute final salary'}
@@ -290,7 +290,7 @@ export function CaseActions({
             type="button"
             onClick={prepareCase}
             disabled={busy}
-            className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white"
+            className="min-h-11"
           >
             {statusLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             Mark as prepared
@@ -302,7 +302,7 @@ export function CaseActions({
             type="button"
             onClick={() => setApproveOpen(true)}
             disabled={busy}
-            className="min-h-11 bg-emerald-600 hover:bg-emerald-700 text-white"
+            className="min-h-11"
           >
             Approve settlement
           </Button>
@@ -318,7 +318,7 @@ export function CaseActions({
               setPaidOpen(true)
             }}
             disabled={busy}
-            className="min-h-11 bg-emerald-600 hover:bg-emerald-700 text-white"
+            className="min-h-11"
           >
             Record external payment
           </Button>
@@ -387,7 +387,7 @@ export function CaseActions({
               type="button"
               onClick={approveCase}
               disabled={statusLoading}
-              className="min-h-11 bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="min-h-11 bg-success text-success-foreground hover:bg-success/90"
             >
               {statusLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               Confirm approval
@@ -481,7 +481,7 @@ export function CaseActions({
               <Button
                 type="submit"
                 disabled={paidLoading || !paidPassword}
-                className="min-h-11 bg-emerald-600 hover:bg-emerald-700 text-white"
+                className="min-h-11 bg-success text-success-foreground hover:bg-success/90"
               >
                 {paidLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 Confirm paid
@@ -554,7 +554,7 @@ export function CaseActions({
               <Button
                 type="submit"
                 disabled={overlapLoading || overlapNote.trim().length < FULL_AND_FINAL_REASON_MIN}
-                className="min-h-11 bg-teal-700 hover:bg-teal-800 text-white"
+                className="min-h-11"
               >
                 {overlapLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 Record review

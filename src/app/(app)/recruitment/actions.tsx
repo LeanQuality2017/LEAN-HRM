@@ -43,7 +43,7 @@ export function NewJobButton({ companies }: { companies: { id: string; name: str
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); setError(null) }}>
       <DialogTrigger asChild>
-        <Button type="button" className="bg-teal-700 hover:bg-teal-800 text-white min-h-11"><Plus className="h-4 w-4 mr-1.5" /> New Job</Button>
+        <Button type="button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> New Job</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>New Job Opening</DialogTitle></DialogHeader>
@@ -80,7 +80,7 @@ export function NewJobButton({ companies }: { companies: { id: string; name: str
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Opening
             </Button>
           </div>
@@ -155,7 +155,7 @@ export function AddCandidateButton({ jobs }: { jobs: { id: string; title: string
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-teal-700 hover:bg-teal-800 text-white min-h-11">
+            <Button type="submit" disabled={loading} className="min-h-11">
               {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Add to Pipeline
             </Button>
           </div>
