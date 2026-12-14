@@ -155,7 +155,7 @@ export function CompanyActionButtons({
               <input
                 type="checkbox"
                 id="isPrimary"
-                className="h-4 w-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                className="h-4 w-4 rounded border-gray-300 text-foreground focus-visible:ring-ring"
                 checked={assignIsPrimary}
                 onChange={(e) => setAssignIsPrimary(e.target.checked)}
               />
@@ -168,7 +168,7 @@ export function CompanyActionButtons({
               <Button type="button" variant="ghost" onClick={() => setAssignOpen(false)} disabled={loading}>
                 Cancel
               </Button>
-              <Button type="submit" className="bg-teal-700 hover:bg-teal-800" disabled={loading}>
+              <Button type="submit" disabled={loading}>
                 {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                 Save Assignment
               </Button>
@@ -291,7 +291,7 @@ export function AssignmentRowActions({
               <input
                 type="checkbox"
                 id="edit-isPrimary"
-                className="h-4 w-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                className="h-4 w-4 rounded border-gray-300 text-foreground focus-visible:ring-ring"
                 checked={isPrimary}
                 onChange={(e) => setIsPrimary(e.target.checked)}
               />
@@ -304,7 +304,7 @@ export function AssignmentRowActions({
               <Button type="button" variant="ghost" onClick={() => setEditOpen(false)} disabled={loading}>
                 Cancel
               </Button>
-              <Button type="submit" className="bg-teal-700 hover:bg-teal-800" disabled={loading}>
+              <Button type="submit" disabled={loading}>
                 {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                 Save
               </Button>

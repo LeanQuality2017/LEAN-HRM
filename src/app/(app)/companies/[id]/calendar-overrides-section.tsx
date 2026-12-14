@@ -102,7 +102,7 @@ export function CalendarOverridesSection({
       case 'WEEK_OFF':
         return <Badge className="bg-blue-100 text-blue-800 border-0 text-[10px]">WEEK OFF</Badge>
       case 'WORKING_DAY':
-        return <Badge className="bg-emerald-100 text-emerald-800 border-0 text-[10px]">WORKING DAY</Badge>
+        return <Badge className="bg-muted text-foreground border-0 text-[10px]">WORKING DAY</Badge>
       default:
         return <Badge variant="outline" className="text-[10px]">{t}</Badge>
     }
@@ -114,7 +114,7 @@ export function CalendarOverridesSection({
         <Card>
           <CardHeader className="py-3 px-4 border-b">
             <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <Plus className="h-4 w-4 text-teal-700" />
+              <Plus className="h-4 w-4 text-foreground" />
               Add Calendar Override
             </CardTitle>
           </CardHeader>
@@ -162,7 +162,7 @@ export function CalendarOverridesSection({
                   type="submit"
                   size="sm"
                   disabled={loading}
-                  className="h-8 w-full bg-teal-700 hover:bg-teal-800 text-xs"
+                  className="h-8 w-full text-xs"
                 >
                   {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Plus className="h-3.5 w-3.5 mr-1" />}
                   Add Override
@@ -177,7 +177,7 @@ export function CalendarOverridesSection({
         <CardHeader className="py-3 px-4 border-b">
           <CardTitle className="text-sm font-semibold flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-teal-700" />
+              <Calendar className="h-4 w-4 text-foreground" />
               Calendar Overrides
             </div>
             <span className="text-xs font-normal text-muted-foreground">
