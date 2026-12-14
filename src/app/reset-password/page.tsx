@@ -63,7 +63,7 @@ function ResetPasswordForm() {
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
-          <div className="mx-auto w-12 h-12 rounded-lg bg-teal-700 text-white flex items-center justify-center text-lg font-bold mb-2">
+          <div className="mx-auto w-12 h-12 rounded-lg bg-foreground text-background flex items-center justify-center text-lg font-bold mb-2">
             U
           </div>
           <CardTitle className="text-xl">Set new password</CardTitle>
@@ -74,12 +74,12 @@ function ResetPasswordForm() {
         <CardContent>
           {success ? (
             <div className="space-y-4">
-              <div className="flex items-start gap-2.5 p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm">
-                <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2.5 p-3 rounded-lg border border-border bg-muted text-foreground text-sm">
+                <CheckCircle2 className="h-5 w-5 text-foreground shrink-0 mt-0.5" />
                 <span>Your password has been successfully reset. You can now sign in with your new password.</span>
               </div>
               <div className="pt-2">
-                <Button asChild className="w-full rounded-lg min-h-11 bg-teal-700 text-white hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                <Button asChild className="w-full rounded-lg min-h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                   <Link href="/login">Sign in now</Link>
                 </Button>
               </div>
@@ -139,7 +139,7 @@ function ResetPasswordForm() {
               </div>
               <Button
                 type="submit"
-                className="w-full rounded-lg min-h-11 bg-teal-700 text-white hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="w-full rounded-lg min-h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 disabled={loading}
               >
                 {loading ? (
@@ -152,7 +152,7 @@ function ResetPasswordForm() {
               <div className="text-center pt-1">
                 <Link
                   href="/login"
-                  className="inline-flex items-center text-xs text-muted-foreground hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                  className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                 >
                   <ArrowLeft className="h-3.5 w-3.5 mr-1" />
                   Back to sign in
