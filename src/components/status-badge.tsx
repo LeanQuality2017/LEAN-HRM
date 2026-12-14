@@ -35,6 +35,7 @@ const STATUS_TONE_MAP: Record<string, StatusTone> = {
   SCREENING: 'warning',
   REAUTH_REQUIRED: 'warning',
   ONGOING: 'warning',
+  UNDER_REPAIR: 'warning',
 
   // Destructive
   ABSENT: 'destructive',
@@ -70,6 +71,7 @@ const STATUS_TONE_MAP: Record<string, StatusTone> = {
   CANCELLED: 'neutral',
   CLOSED: 'neutral',
   IDLE: 'neutral',
+  RETIRED: 'neutral',
 }
 
 const TONE_CLASSES: Record<StatusTone, string> = {
