@@ -5,8 +5,14 @@ import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent } from '@/components/ui/card'
 import { ApplyLeaveButton } from './apply-button'
+import { PageHeader } from '@/components/page-header'
+import {
+  LeaveBalanceTable,
+  MyLeavesTable,
+  type LeaveBalanceRowViewModel,
+  type LeaveRequestRowViewModel,
+} from './leaves-table-columns'
 import { fmtDate } from '@/lib/constants'
-import { CalendarX } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { PaginationControls } from '@/components/pagination-controls'
@@ -15,18 +21,6 @@ import {
   getLeaveYear,
   getLeaveYearBoundaries,
 } from '@/lib/leave'
-
-function statusText(s: string) {
-  const cls =
-    s === 'PENDING'
-      ? 'text-amber-700'
-      : s === 'APPROVED'
-        ? 'text-emerald-700'
-        : s === 'REJECTED'
-          ? 'text-destructive'
-          : 'text-muted-foreground'
-  return <span className={`font-medium text-xs ${cls}`}>{s}</span>
-}
 
 export default async function LeavesPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
@@ -121,102 +115,65 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
     }
   })
 
+  const balanceRows: LeaveBalanceRowViewModel[] = balanceCards.map((bc) => ({
+    id: bc.id,
+    name: bc.name,
+    isUnpaid: bc.isUnpaid,
+    creditedDisplay: bc.isUnpaid ? '-' : String(bc.credited),
+    usedDisplay: bc.isUnpaid ? '-' : String(bc.used),
+    pendingDisplay: bc.isUnpaid ? '-' : String(bc.pending),
+    availableDisplay: bc.isUnpaid ? '-' : String(bc.available),
+  }))
+
+  const leaveRows: LeaveRequestRowViewModel[] = myLeaves.map((l) => ({
+    id: l.id,
+    leaveTypeName: l.leaveType.name,
+    startDateLabel: fmtDate(l.startDate),
+    endDateLabel: fmtDate(l.endDate),
+    daysDisplay: String(l.days),
+    reason: l.reason,
+    status: l.status,
+    reviewerLabel: `${l.reviewedBy?.name ?? '-'}${l.reviewComment ? ` · ${l.reviewComment}` : ''}`,
+  }))
+
+  const hasApplyButton = Boolean(employeeId) && balanceCards.length > 0
+  const hasHeaderActions = isAdmin || hasApplyButton
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <h1 className="text-xl font-bold">My Leaves</h1>
-        <div className="flex gap-2">
-          {isAdmin && <Button asChild variant="outline" className="min-h-11"><Link href="/leaves/approvals">Review Requests</Link></Button>}
-          {employeeId && balanceCards.length > 0 && <ApplyLeaveButton leaveTypes={balanceCards} />}
-        </div>
-      </div>
+      <PageHeader
+        title="My Leaves"
+        breadcrumbs={[{ label: 'Leaves' }]}
+        actions={
+          hasHeaderActions ? (
+            <>
+              {isAdmin && <Button asChild variant="outline" className="min-h-11"><Link href="/leaves/approvals">Review Requests</Link></Button>}
+              {hasApplyButton && <ApplyLeaveButton leaveTypes={balanceCards} />}
+            </>
+          ) : undefined
+        }
+      />
 
       {employeeId && balanceCards.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold text-foreground">Leave balance</h2>
           <Card>
             <CardContent className="p-0">
-              <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 border-b border-border">
-                    <tr>
-                      <th scope="col" className="p-3 text-left font-medium">Leave type</th>
-                      <th scope="col" className="p-3 text-right font-medium">Credited</th>
-                      <th scope="col" className="p-3 text-right font-medium">Used</th>
-                      <th scope="col" className="p-3 text-right font-medium">Pending</th>
-                      <th scope="col" className="p-3 text-right font-medium">Available</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {balanceCards.map((bc) => (
-                      <tr key={bc.id} className="border-t hover:bg-muted/40">
-                        <td className="p-3 font-medium">
-                          {bc.name}
-                          {bc.isUnpaid && <span className="ml-2 text-xs font-normal text-muted-foreground">Unpaid</span>}
-                        </td>
-                        <td className="p-3 text-right tabular-nums text-muted-foreground">
-                          {bc.isUnpaid ? '-' : bc.credited}
-                        </td>
-                        <td className="p-3 text-right tabular-nums text-muted-foreground">
-                          {bc.isUnpaid ? '-' : bc.used}
-                        </td>
-                        <td className="p-3 text-right tabular-nums text-muted-foreground">
-                          {bc.isUnpaid ? '-' : bc.pending}
-                        </td>
-                        <td className="p-3 text-right font-semibold tabular-nums">
-                          {bc.isUnpaid ? '-' : bc.available}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <LeaveBalanceTable rows={balanceRows} />
             </CardContent>
           </Card>
         </section>
       )}
 
-      <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto max-h-[70vh] overflow-y-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-muted/80 backdrop-blur z-10 text-left">
-                <tr>
-                  <th scope="col" className="p-3 font-medium">Type</th>
-                  <th scope="col" className="p-3 font-medium">From</th>
-                  <th scope="col" className="p-3 font-medium">To</th>
-                  <th scope="col" className="p-3 text-right font-medium">Days</th>
-                  <th scope="col" className="p-3 font-medium">Reason</th>
-                  <th scope="col" className="p-3 font-medium">Status</th>
-                  <th scope="col" className="p-3 font-medium">Reviewer</th>
-                </tr>
-              </thead>
-              <tbody>
-                {myLeaves.map((l) => (
-                  <tr key={l.id} className="border-t hover:bg-muted/40">
-                    <td className="p-3 font-medium">{l.leaveType.name}</td>
-                    <td className="p-3 whitespace-nowrap tabular-nums">{fmtDate(l.startDate)}</td>
-                    <td className="p-3 whitespace-nowrap tabular-nums">{fmtDate(l.endDate)}</td>
-                    <td className="p-3 text-right tabular-nums">{l.days}</td>
-                    <td className="p-3 max-w-[220px] truncate" title={l.reason}>{l.reason}</td>
-                    <td className="p-3">{statusText(l.status)}</td>
-                    <td className="p-3 text-xs text-muted-foreground">{l.reviewedBy?.name ?? '-'}{l.reviewComment ? ` · ${l.reviewComment}` : ''}</td>
-                  </tr>
-                ))}
-                {!myLeaves.length && (
-                  <tr><td colSpan={7} className="p-8 text-center text-muted-foreground"><CalendarX className="h-8 w-8 mx-auto mb-2 opacity-40" />No leave applications yet.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <PaginationControls
-            page={page}
-            pageSize={pageSize}
-            total={total}
-            baseUrl="/leaves"
-          />
-        </CardContent>
-      </Card>
+      <div className="space-y-2 min-w-0">
+        <MyLeavesTable rows={leaveRows} />
+        <PaginationControls
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          baseUrl="/leaves"
+        />
+      </div>
     </div>
   )
 }
