@@ -324,3 +324,59 @@ export function assertCanApply({
   )
 }
 
+export interface AccrualPeriod {
+  year: number
+  month: number
+}
+
+const LEDGER_START_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/
+
+/**
+ * Parses a YYYY-MM ledger start period. Returns null when unset/empty.
+ * Fails closed with LeaveBalanceError if the configured string is malformed.
+ */
+export function parseLedgerStartPeriod(raw: string | undefined | null): AccrualPeriod | null {
+  if (raw == null) return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+
+  const match = LEDGER_START_PATTERN.exec(trimmed)
+  if (!match) {
+    throw new LeaveBalanceError(
+      'Invalid LEAVE_ACCRUAL_LEDGER_START configuration; expected YYYY-MM'
+    )
+  }
+
+  const year = Number(match[1])
+  const month = Number(match[2])
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    throw new LeaveBalanceError(
+      'Invalid LEAVE_ACCRUAL_LEDGER_START year; expected between 2000 and 2100'
+    )
+  }
+
+  return { year, month }
+}
+
+export function getConfiguredLedgerStartPeriod(): AccrualPeriod | null {
+  return parseLedgerStartPeriod(process.env.LEAVE_ACCRUAL_LEDGER_START)
+}
+
+export function requireConfiguredLedgerStartPeriod(): AccrualPeriod {
+  const start = getConfiguredLedgerStartPeriod()
+  if (!start) {
+    throw new LeaveBalanceError(
+      'LEAVE_ACCRUAL_LEDGER_START configuration is required for live leave accrual'
+    )
+  }
+  return start
+}
+
+export function isPeriodBeforeStart(period: AccrualPeriod, start: AccrualPeriod): boolean {
+  return period.year < start.year || (period.year === start.year && period.month < start.month)
+}
+
+export function formatAccrualPeriod(period: AccrualPeriod): string {
+  return `${period.year}-${String(period.month).padStart(2, '0')}`
+}
+
