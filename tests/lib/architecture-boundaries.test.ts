@@ -66,4 +66,36 @@ describe('Modular Monolith Architecture Boundaries (Phase 2)', () => {
       expect(source).toMatch(/from\s+['"]@\/lib\/shared\/salary-visibility['"]/)
     }
   })
+
+  it('keeps Assets domain module isolated and Assets routes/page thin', () => {
+    for (const relPath of ['src/lib/assets/status.ts', 'src/lib/assets/validation.ts']) {
+      const source = readRepoFile(relPath)
+      expect(source).not.toMatch(/@\/lib\/db/)
+      expect(source).not.toMatch(/@prisma\/client/)
+      expect(source).not.toMatch(/@\/lib\/api-auth/)
+      expect(source).not.toMatch(
+        /@\/lib\/(?:attendance|calendar|payroll|settlement|institute|leave|training)/
+      )
+    }
+
+    for (const relPath of ['src/lib/assets/queries.ts', 'src/lib/assets/service.ts']) {
+      const source = readRepoFile(relPath)
+      expect(source).not.toMatch(
+        /@\/lib\/(?:attendance|calendar|payroll|settlement|institute|leave|training)/
+      )
+    }
+
+    const adapters = [
+      'src/app/api/assets/route.ts',
+      'src/app/api/assets/[id]/route.ts',
+      'src/app/api/assets/[id]/issue/route.ts',
+      'src/app/api/assets/[id]/return/route.ts',
+      'src/app/(app)/assets/page.tsx',
+    ]
+    for (const relPath of adapters) {
+      const source = readRepoFile(relPath)
+      expect(source).not.toMatch(/from\s+['"]@\/lib\/db['"]/)
+      expect(source).toMatch(/from\s+['"]@\/lib\/assets['"]/)
+    }
+  })
 })
