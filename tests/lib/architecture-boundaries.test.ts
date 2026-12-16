@@ -98,4 +98,41 @@ describe('Modular Monolith Architecture Boundaries (Phase 2)', () => {
       expect(source).toMatch(/from\s+['"]@\/lib\/assets['"]/)
     }
   })
+
+  it('keeps Announcements domain module isolated and Announcements routes/page thin', () => {
+    const validationSource = readRepoFile('src/lib/announcements/validation.ts')
+    expect(validationSource).not.toMatch(/@\/lib\/db/)
+    expect(validationSource).not.toMatch(/@prisma\/client/)
+    expect(validationSource).not.toMatch(/@\/lib\/api-auth/)
+    expect(validationSource).not.toMatch(/from\s+['"]@\/lib\/validation['"]/)
+    expect(validationSource).not.toMatch(
+      /@\/lib\/(?:attendance|calendar|payroll|settlement|institute|leave|training|assets)/
+    )
+
+    for (const relPath of [
+      'src/lib/announcements/queries.ts',
+      'src/lib/announcements/service.ts',
+    ]) {
+      const source = readRepoFile(relPath)
+      expect(source).not.toMatch(
+        /@\/lib\/(?:attendance|calendar|payroll|settlement|institute|leave|training|assets)/
+      )
+    }
+
+    const adapters = [
+      'src/app/api/announcements/route.ts',
+      'src/app/api/announcements/[id]/route.ts',
+      'src/app/api/announcements/[id]/archive/route.ts',
+      'src/app/(app)/announcements/page.tsx',
+    ]
+    for (const relPath of adapters) {
+      const source = readRepoFile(relPath)
+      expect(source).not.toMatch(/from\s+['"]@\/lib\/db['"]/)
+      expect(source).toMatch(/from\s+['"]@\/lib\/announcements['"]/)
+    }
+
+    const dashboardSource = readRepoFile('src/app/(app)/dashboard/page.tsx')
+    expect(dashboardSource).toMatch(/from\s+['"]@\/lib\/announcements['"]/)
+    expect(dashboardSource).not.toMatch(/\bdb\.announcement\b/)
+  })
 })

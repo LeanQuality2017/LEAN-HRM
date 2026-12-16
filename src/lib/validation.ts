@@ -194,17 +194,10 @@ export const companyTypeEnum = z.enum(COMPANY_TYPES)
 
 // 1. Announcements
 
-export const announcementCreateSchema = z.object({
-
-  title: nameSchema,
-
-  content: z.string().trim().min(1, 'Content is required').max(2000, 'Content cannot exceed 2000 characters'),
-
-  companyId: shortString.nullish(),
-
-})
-
-export const announcementUpdateSchema = announcementCreateSchema
+export {
+  announcementCreateSchema,
+  announcementUpdateSchema,
+} from '@/lib/announcements/validation'
 
 
 
