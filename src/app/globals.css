@@ -3,11 +3,50 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@font-face {
+  font-family: "Poiret One";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/poiret-one.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Poiret One Fallback";
+  src: local("Arial"), local("Helvetica");
+  size-adjust: 96.01%;
+  ascent-override: 100.20%;
+  descent-override: 21.67%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/outfit.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Outfit Fallback";
+  src: local("Arial"), local("Helvetica");
+  size-adjust: 99.82%;
+  ascent-override: 100.18%;
+  descent-override: 26.05%;
+  line-gap-override: 0%;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-display: "Poiret One", "Poiret One Fallback", sans-serif;
+  --font-sans: "Outfit", "Outfit Fallback", sans-serif;
+  --font-heading: "Outfit", "Outfit Fallback", sans-serif;
+  --font-body: "Outfit", "Outfit Fallback", sans-serif;
+  --font-mono: "Outfit", "Outfit Fallback", sans-serif;
+  --font-serif: "Outfit", "Outfit Fallback", sans-serif;
+  --font-editorial: "Outfit", "Outfit Fallback", sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -168,7 +207,125 @@
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans, "Outfit", sans-serif);
+    font-optical-sizing: auto;
+    font-weight: 400;
+    text-rendering: optimizeLegibility;
+  }
+  h1 {
+    font-family: var(--font-heading, "Outfit", sans-serif);
+    font-weight: 700;
+    line-height: 1.04;
+    letter-spacing: -0.025em;
+  }
+  h2 {
+    font-family: var(--font-heading, "Outfit", sans-serif);
+    font-weight: 700;
+    line-height: 1.06;
+    letter-spacing: -0.02em;
+  }
+  h3 {
+    font-family: var(--font-heading, "Outfit", sans-serif);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+  }
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading, "Outfit", sans-serif);
+    font-weight: 600;
+    line-height: 1.20;
+    letter-spacing: -0.012em;
+  }
+  input,
+  textarea,
+  select,
+  button {
+    font-family: inherit;
+    font-weight: 400;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: var(--font-display);
+    font-weight: 400;
+  }
+  .font-sans {
+    font-family: var(--font-sans);
+  }
+  .font-body {
+    font-family: var(--font-body);
+  }
+  .font-heading {
+    font-family: var(--font-heading);
+  }
+  .font-serif {
+    font-family: var(--font-serif);
+  }
+  .font-editorial {
+    font-family: var(--font-editorial);
+  }
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+  .text-hero-display {
+    font-size: clamp(2.4rem, 5.5vw, 4.4rem);
+    font-weight: 700;
+    line-height: 1.04;
+    letter-spacing: -0.025em;
+  }
+  .text-section-dark {
+    font-size: clamp(2.1rem, 4.2vw, 3.6rem);
+    font-weight: 700;
+    line-height: 1.06;
+    letter-spacing: -0.02em;
+  }
+  .text-section-light {
+    font-size: clamp(1.5rem, 2.6vw, 2.3rem);
+    font-weight: 500;
+    line-height: 1.10;
+    letter-spacing: -0.02em;
+  }
+  .text-card-title {
+    font-size: clamp(1.3rem, 1.8vw, 1.65rem);
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+  }
+  .text-card-body {
+    font-size: 0.92rem;
+    font-weight: 400;
+    line-height: 1.55;
+  }
+  .text-eyebrow {
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.00;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+  }
+  .text-nav-btn {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.00;
+    letter-spacing: 0.10em;
+    text-transform: uppercase;
+  }
+  .text-form-label {
+    font-size: 0.66rem;
+    font-weight: 500;
+    line-height: 1.00;
+    letter-spacing: 0.20em;
+    text-transform: uppercase;
+  }
+  .text-metadata {
+    font-size: 0.78rem;
+    font-weight: 400;
+    line-height: 1.60;
+    letter-spacing: 0.08em;
   }
 }
 

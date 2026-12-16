@@ -202,7 +202,8 @@ describe('DashboardPage — Open exit / F&F cases count', () => {
 
     expect(mockDb.fullAndFinalCase.count).not.toHaveBeenCalled()
     expect(html).toContain('Open exit / F&amp;F cases')
-    expect(html).toContain('None pending')
+    expect(html).toContain('All clear')
+    expect(html).toContain('No items waiting')
   })
 
   it('hides open F&F count for COMPANY_ADMIN, MANAGER, and EMPLOYEE even when gate is ON', async () => {

@@ -51,23 +51,25 @@ export function QuickActions({ items }: { items: QuickActionItem[] }) {
   if (items.length === 0) return null
 
   return (
-    <section aria-labelledby="quick-actions-heading" className="space-y-2">
-      <h2 id="quick-actions-heading" className="text-sm font-semibold text-foreground">
-        Quick actions
-      </h2>
-      <div className="flex flex-wrap gap-2">
+    <section aria-labelledby="quick-actions-heading" className="space-y-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 id="quick-actions-heading" className="text-eyebrow text-muted-foreground">
+          Quick actions
+        </h2>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {items.map((item) => {
           const Icon = QUICK_ACTION_ICONS[item.icon]
           return (
             <Link
               key={item.href}
               href={item.href}
-              className="group inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 min-h-11 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-primary hover:text-primary-foreground hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="group flex items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-3 min-h-12 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-primary hover:text-primary-foreground hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              <span className="inline-flex size-6 items-center justify-center rounded-md bg-primary/15 text-foreground transition-colors group-hover:bg-primary-foreground/10">
-                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground transition-colors group-hover:bg-primary-foreground/15 group-hover:text-primary-foreground">
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               </span>
-              <span>{item.label}</span>
+              <span className="truncate">{item.label}</span>
             </Link>
           )
         })}

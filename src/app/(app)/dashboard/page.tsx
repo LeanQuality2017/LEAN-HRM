@@ -12,6 +12,7 @@ import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips
 import { KpiStrip, type KpiItem } from './kpi-strip'
 import { QuickActions, type QuickActionItem } from './quick-actions'
 import { DashboardChartsRow, type CompanyHeadcountPoint } from './dashboard-charts'
+import { DashboardCompanyFilter, type DashboardCompanyOption } from './company-filter'
 import type { AttendanceSeriesPoint } from './attendance-sparkline'
 
 function startOfToday() {
@@ -71,16 +72,16 @@ function ActionTile({ row }: { row: ActionRow }) {
   return (
     <Link
       href={row.href}
-      className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 min-h-16 shadow-xs transition-colors hover:bg-muted/40 hover:border-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      className="flex items-center justify-between gap-4 px-5 py-3.5 min-h-14 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <div className="min-w-0">
-        <div className="text-sm font-semibold text-foreground">{row.label}</div>
+        <div className="text-sm font-medium text-foreground">{row.label}</div>
         <div className="text-xs text-muted-foreground mt-0.5 tabular-nums">
-          {row.count > 0 ? 'Requires review' : 'None pending'}
+          {row.count > 0 ? 'Requires review' : 'No items waiting'}
         </div>
       </div>
       {row.count > 0 ? (
-        <span className="inline-flex min-w-9 items-center justify-center rounded-full bg-warning/10 px-3 py-1 text-sm font-bold tabular-nums text-warning shrink-0">
+        <span className="inline-flex min-w-9 items-center justify-center rounded-full bg-warning/10 px-3 py-1 text-sm font-semibold tabular-nums text-warning shrink-0">
           {row.count}
         </span>
       ) : (
@@ -150,26 +151,76 @@ function RegisterRow({
   return inner
 }
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ companyId?: string }>
+} = {}) {
   const auth = await getAuth()
   if (!auth) redirect('/login')
   const { role, userId, employeeId, name } = auth
   const firstName = name.split(' ')[0] || 'User'
   const todayLabel = fmtDate(new Date())
 
+  const isSuperAdmin = role === 'SUPER_ADMIN'
+  const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
+  const isManager = role === 'MANAGER'
+  const payrollAllowed = isPayrollEnabled()
+  const instituteAllowed = isInstituteEnabled()
+  const canViewSettlement = payrollAllowed && (isSuperAdmin || role === ROLES.HR)
+
+  const sp = searchParams ? await searchParams : {}
+  const requestedCompanyId = typeof sp.companyId === 'string' ? sp.companyId.trim() : ''
+
+  let administeredCids: string[] = []
+  let availableCompanies: (DashboardCompanyOption & { type: string })[] = []
+
+  if (isSuperAdmin) {
+    availableCompanies = await db.company.findMany({
+      where: { isActive: true },
+      select: { id: true, code: true, name: true, type: true },
+      orderBy: { code: 'asc' },
+    })
+  } else if (isCompanyAdminOrHr) {
+    administeredCids = (await getAdministeredCompanyIds(auth)) || []
+    if (administeredCids.length > 0) {
+      availableCompanies = await db.company.findMany({
+        where: { id: { in: administeredCids }, isActive: true },
+        select: { id: true, code: true, name: true, type: true },
+        orderBy: { code: 'asc' },
+      })
+    }
+  }
+
+  // Validate requestedCompanyId strictly against the caller's authorized company list
+  const selectedCompany = requestedCompanyId
+    ? availableCompanies.find((c) => c.id === requestedCompanyId) ?? null
+    : null
+  const selectedCompanyId = selectedCompany?.id ?? null
+
+  // Effective company IDs for queries:
+  // - SUPER_ADMIN: [selectedCompanyId] when filtered, or null (all companies)
+  // - COMPANY_ADMIN / HR: [selectedCompanyId] when filtered (verified in administeredCids), or administeredCids
+  const effectiveAdminCids: string[] | null = isSuperAdmin
+    ? (selectedCompanyId ? [selectedCompanyId] : null)
+    : isCompanyAdminOrHr
+      ? (selectedCompanyId ? [selectedCompanyId] : administeredCids)
+      : []
+
   // Build announcement query where clause based on explicit scope
   let announcementWhere: Record<string, unknown> = {}
-  if (role === 'SUPER_ADMIN') {
-    announcementWhere = {} // Group scope sees all announcements
-  } else if (role === 'COMPANY_ADMIN' || role === 'HR') {
-    const adminCids = await getAdministeredCompanyIds(auth)
-    if (adminCids && adminCids.length > 0) {
-      announcementWhere = { OR: [{ companyId: null }, { companyId: { in: adminCids } }] }
+  if (isSuperAdmin) {
+    announcementWhere = selectedCompanyId
+      ? { OR: [{ companyId: null }, { companyId: selectedCompanyId }] }
+      : {}
+  } else if (isCompanyAdminOrHr) {
+    if (effectiveAdminCids && effectiveAdminCids.length > 0) {
+      announcementWhere = { OR: [{ companyId: null }, { companyId: { in: effectiveAdminCids } }] }
     } else {
       announcementWhere = { companyId: null }
     }
   } else {
-    // MANAGER, EMPLOYEE
+    // MANAGER, EMPLOYEE, STUDENT
     const employedCids = await getEmployedCompanyIds(auth)
     if (employedCids.length > 0) {
       announcementWhere = { OR: [{ companyId: null }, { companyId: { in: employedCids } }] }
@@ -190,12 +241,6 @@ export default async function DashboardPage() {
 
   // ============ SHARED / ADMIN / MANAGER DATA ============
   const today = startOfToday()
-  const isSuperAdmin = role === 'SUPER_ADMIN'
-  const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
-  const isManager = role === 'MANAGER'
-  const payrollAllowed = isPayrollEnabled()
-  const instituteAllowed = isInstituteEnabled()
-  const canViewSettlement = payrollAllowed && (isSuperAdmin || role === ROLES.HR)
 
   if (isSuperAdmin || isCompanyAdminOrHr || isManager) {
     const start14 = new Date(today.getTime() - 13 * 86_400_000)
@@ -214,7 +259,7 @@ export default async function DashboardPage() {
     let attendanceSeries: AttendanceSeriesPoint[] = buildAttendanceSeries([])
     let headcountByCompany: CompanyHeadcountPoint[] = []
 
-    if (isSuperAdmin) {
+    if (isSuperAdmin && !selectedCompanyId) {
       // Group access across all companies
       hasInstituteScope = instituteAllowed
       const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, oExit, sCount, plCount, att14, compCounts] = await Promise.all([
@@ -253,32 +298,33 @@ export default async function DashboardPage() {
       placed = plCount
       attendanceSeries = buildAttendanceSeries(att14)
       headcountByCompany = compCounts.map((c) => ({ code: c.code, name: c.name, count: c._count.assignments }))
-    } else if (isCompanyAdminOrHr) {
-      // Company access strictly scoped to administered company IDs
-      const administeredCids = (await getAdministeredCompanyIds(auth)) || []
-      if (administeredCids.length > 0) {
-        const instCount = await db.company.count({ where: { id: { in: administeredCids }, type: 'INSTITUTE' } })
+    } else if (isSuperAdmin || isCompanyAdminOrHr) {
+      // Scoped to selectedCompanyId (SUPER_ADMIN or COMPANY_ADMIN/HR) or all administeredCids (COMPANY_ADMIN/HR)
+      const scopedList = effectiveAdminCids || []
+      if (scopedList.length > 0) {
+        const instCount = await db.company.count({ where: { id: { in: scopedList }, type: 'INSTITUTE' } })
         hasInstituteScope = instituteAllowed && instCount > 0
+        const leaveRequesterRoles = isSuperAdmin ? ['HR', 'COMPANY_ADMIN'] : ['EMPLOYEE', 'MANAGER']
 
         const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, oExit, sCount, plCount, att14, compCounts] = await Promise.all([
-          db.employee.count({ where: { status: 'ACTIVE', assignments: { some: { companyId: { in: administeredCids } } } } }),
-          db.attendance.count({ where: { date: today, checkIn: { not: null }, companyId: { in: administeredCids } } }),
-          db.leaveRequest.count({ where: { status: 'PENDING', employee: { user: { role: { in: ['EMPLOYEE', 'MANAGER'] } }, assignments: { some: { companyId: { in: administeredCids } } } } } }),
-          db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, companyId: { in: administeredCids } } }),
-          db.jobOpening.count({ where: { status: 'OPEN', companyId: { in: administeredCids } } }),
-          db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] }, jobOpening: { companyId: { in: administeredCids } } } }),
+          db.employee.count({ where: { status: 'ACTIVE', assignments: { some: { companyId: { in: scopedList } } } } }),
+          db.attendance.count({ where: { date: today, checkIn: { not: null }, companyId: { in: scopedList } } }),
+          db.leaveRequest.count({ where: { status: 'PENDING', employee: { user: { role: { in: leaveRequesterRoles } }, assignments: { some: { companyId: { in: scopedList } } } } } }),
+          db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, companyId: { in: scopedList } } }),
+          db.jobOpening.count({ where: { status: 'OPEN', companyId: { in: scopedList } } }),
+          db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] }, jobOpening: { companyId: { in: scopedList } } } }),
           canViewSettlement
-            ? db.fullAndFinalCase.count({ where: { status: { not: FULL_AND_FINAL_STATUS.PAID }, companyId: { in: administeredCids } } })
+            ? db.fullAndFinalCase.count({ where: { status: { not: FULL_AND_FINAL_STATUS.PAID }, companyId: { in: scopedList } } })
             : 0,
-          hasInstituteScope ? db.student.count({ where: { companyId: { in: administeredCids } } }) : 0,
-          hasInstituteScope ? db.student.count({ where: { companyId: { in: administeredCids }, status: 'PLACED' } }) : 0,
+          hasInstituteScope ? db.student.count({ where: { companyId: { in: scopedList } } }) : 0,
+          hasInstituteScope ? db.student.count({ where: { companyId: { in: scopedList }, status: 'PLACED' } }) : 0,
           db.attendance.groupBy({
             by: ['date'],
-            where: { date: { gte: start14, lt: end14 }, checkIn: { not: null }, companyId: { in: administeredCids } },
+            where: { date: { gte: start14, lt: end14 }, checkIn: { not: null }, companyId: { in: scopedList } },
             _count: { _all: true },
           }),
           db.company.findMany({
-            where: { id: { in: administeredCids }, isActive: true },
+            where: { id: { in: scopedList }, isActive: true },
             select: {
               code: true,
               name: true,
@@ -299,7 +345,7 @@ export default async function DashboardPage() {
         attendanceSeries = buildAttendanceSeries(att14)
         headcountByCompany = compCounts.map((c) => ({ code: c.code, name: c.name, count: c._count.assignments }))
       }
-      // If administeredCids.length === 0: missing scope denies access; counts remain 0.
+      // If scopedList.length === 0: missing scope denies access; counts remain 0.
     } else if (isManager) {
       // Manager access strictly scoped to direct reports
       if (employeeId) {
@@ -335,11 +381,17 @@ export default async function DashboardPage() {
       }
     }
 
-    const scopeSubtitle = isSuperAdmin
-      ? 'Group overview across all companies'
-      : isCompanyAdminOrHr
-        ? 'Your company at a glance'
-        : 'Your team at a glance'
+    const scopeSubtitle = selectedCompany
+      ? `${selectedCompany.code} · ${selectedCompany.name}`
+      : isSuperAdmin
+        ? `Group overview across ${availableCompanies.length || 'all'} companies`
+        : isCompanyAdminOrHr
+          ? availableCompanies.length === 1
+            ? `${availableCompanies[0].code} · ${availableCompanies[0].name}`
+            : availableCompanies.length > 1
+              ? `All ${availableCompanies.length} administered companies`
+              : 'No companies in your scope'
+          : 'Your team at a glance'
 
     const actionRows: ActionRow[] = [
       ...(!isManager ? [{ label: 'Leave approvals', count: pendingLeaves, href: '/leaves/approvals' }] : []),
@@ -347,6 +399,8 @@ export default async function DashboardPage() {
       ...(!isManager ? [{ label: 'Candidates to screen', count: pendingApps, href: '/recruitment' }] : []),
       ...(canViewSettlement ? [{ label: 'Open exit / F&F cases', count: openExitCases, href: '/payroll/settlement' }] : []),
     ].sort((a, b) => b.count - a.count)
+
+    const totalPendingActions = actionRows.reduce((sum, row) => sum + row.count, 0)
 
     const kpiItems: KpiItem[] = isManager
       ? [
@@ -431,74 +485,144 @@ export default async function DashboardPage() {
 
     return (
       <div className="space-y-6">
-        <PageHeader
-          title={`Good day, ${firstName}`}
-          description={`${ROLE_LABELS[role]} · ${scopeSubtitle} · ${todayLabel}`}
-        />
+        <header className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-xs">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-eyebrow text-muted-foreground">
+                <span>{ROLE_LABELS[role]}</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{todayLabel}</span>
+              </div>
+              <h1 className="font-display text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
+                Good day, {firstName}
+              </h1>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                <span>{scopeSubtitle}</span>
+                {selectedCompany && (
+                  <Link
+                    href="/dashboard"
+                    className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs"
+                  >
+                    View all companies
+                  </Link>
+                )}
+              </div>
+            </div>
+            {(isSuperAdmin || isCompanyAdminOrHr) && availableCompanies.length > 1 && (
+              <div className="shrink-0">
+                <DashboardCompanyFilter
+                  companies={availableCompanies}
+                  selectedCompanyId={selectedCompanyId}
+                />
+              </div>
+            )}
+          </div>
+        </header>
 
         <KpiStrip items={kpiItems} />
 
-        <section aria-labelledby="needs-action-heading" className="space-y-2">
-          <h2 id="needs-action-heading" className="text-sm font-semibold text-foreground">
-            Needs your action
-          </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {actionRows.map((row) => (
-              <ActionTile key={row.href} row={row} />
-            ))}
-          </div>
-        </section>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <section
+            aria-labelledby="needs-action-heading"
+            className="lg:col-span-7 min-w-0 rounded-xl border border-border bg-card shadow-xs overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+              <div>
+                <p className="text-eyebrow text-muted-foreground">Action queue</p>
+                <h2 id="needs-action-heading" className="mt-1 text-base font-semibold text-foreground">
+                  Needs your action
+                </h2>
+              </div>
+              {totalPendingActions > 0 ? (
+                <span className="inline-flex items-center rounded-full bg-warning/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-warning shrink-0">
+                  {totalPendingActions} pending
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold text-success shrink-0">
+                  All clear
+                </span>
+              )}
+            </div>
+            <div className="divide-y divide-border">
+              {actionRows.map((row) => (
+                <ActionTile key={row.href} row={row} />
+              ))}
+            </div>
+          </section>
+
+          <section
+            aria-labelledby="today-heading"
+            className="lg:col-span-5 min-w-0 rounded-xl border border-border bg-card shadow-xs overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+              <div>
+                <p className="text-eyebrow text-muted-foreground">Daily register</p>
+                <h2 id="today-heading" className="mt-1 text-base font-semibold text-foreground">
+                  Today
+                </h2>
+              </div>
+              <span className="text-xs text-muted-foreground tabular-nums shrink-0">
+                {todayLabel}
+              </span>
+            </div>
+            <div className="divide-y divide-border">
+              <RegisterRow label="Present today" value={todayPresent} href="/attendance" />
+              <RegisterRow label="Active employees" value={empCount} href="/employees" />
+              {!isManager && <RegisterRow label="Open jobs" value={openJobs} href="/recruitment" />}
+              {hasInstituteScope && (
+                <>
+                  <RegisterRow label="Institute students" value={students} href="/institute/students" />
+                  <RegisterRow label="Placed students" value={placed} href="/institute/students" />
+                </>
+              )}
+            </div>
+          </section>
+        </div>
 
         <DashboardChartsRow
           attendanceSeries={attendanceSeries}
           headcountByCompany={headcountByCompany}
         />
 
-        <section aria-labelledby="today-heading" className="space-y-2">
-          <h2 id="today-heading" className="text-sm font-semibold text-foreground">
-            Today
-          </h2>
-          <div className="rounded-xl border border-border bg-card shadow-xs divide-y divide-border overflow-hidden">
-            <RegisterRow label="Present today" value={todayPresent} href="/attendance" />
-            <RegisterRow label="Active employees" value={empCount} href="/employees" />
-            {!isManager && <RegisterRow label="Open jobs" value={openJobs} href="/recruitment" />}
-            {hasInstituteScope && (
-              <>
-                <RegisterRow label="Institute students" value={students} href="/institute/students" />
-                <RegisterRow label="Placed students" value={placed} href="/institute/students" />
-              </>
-            )}
-          </div>
-        </section>
-
         <QuickActions items={quickActions} />
 
         <div className="grid gap-6 lg:grid-cols-2">
-          <section aria-labelledby="announcements-heading" className="space-y-2">
-            <h2 id="announcements-heading" className="text-sm font-semibold text-foreground">
-              Latest Announcements
-            </h2>
-            <div className="rounded-xl border border-border bg-card shadow-xs divide-y divide-border overflow-hidden">
+          <section
+            aria-labelledby="announcements-heading"
+            className="min-w-0 rounded-xl border border-border bg-card shadow-xs overflow-hidden"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+              <h2 id="announcements-heading" className="text-base font-semibold text-foreground">
+                Latest Announcements
+              </h2>
+              <Link
+                href="/announcements"
+                className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs"
+              >
+                View all
+              </Link>
+            </div>
+            <div className="divide-y divide-border">
               {announcements.map((a) => (
-                <div key={a.id} className="px-4 py-3 text-sm">
+                <div key={a.id} className="px-5 py-3.5 text-sm">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-foreground">{a.title}</span>
-                    <span className="text-xs text-muted-foreground shrink-0">
+                    <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground shrink-0">
                       {a.company ? a.company.code : 'ALL'}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{a.content}</p>
-                  <div className="text-[11px] text-muted-foreground tabular-nums mt-1">{fmtDate(a.createdAt)}</div>
+                  <div className="text-[11px] text-muted-foreground tabular-nums mt-1.5">{fmtDate(a.createdAt)}</div>
                 </div>
               ))}
               {announcements.length === 0 && (
-                <p className="text-sm text-muted-foreground text-center py-6">No announcements.</p>
+                <p className="text-sm text-muted-foreground text-center py-8">No announcements.</p>
               )}
             </div>
           </section>
 
-          <section aria-labelledby="notifications-heading" className="space-y-2">
-            <h2 id="notifications-heading" className="text-sm font-semibold text-foreground">
+          <section aria-labelledby="notifications-heading" className="min-w-0 space-y-2">
+            <h2 id="notifications-heading" className="sr-only">
               Notifications
             </h2>
             <NotificationsCard items={notifs} />
