@@ -1,0 +1,69 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, it, expect } from 'vitest'
+
+function readRepoFile(relPath: string): string {
+  return fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8')
+}
+
+describe('Modular Monolith Architecture Boundaries (Phase 2)', () => {
+  it('keeps shared primitives free of DB and domain-module imports', () => {
+    const tzSource = readRepoFile('src/lib/shared/timezone.ts')
+    expect(tzSource).toMatch(/export function toZonedParts\b/)
+    expect(tzSource).toMatch(/export function zonedDateKey\b/)
+    expect(tzSource).toMatch(/export function startOfZonedDay\b/)
+    expect(tzSource).toMatch(/export function localToUtc\b/)
+    expect(tzSource).toMatch(/export function normalizeDateKey\b/)
+    expect(tzSource).toMatch(/export function dateKeyToUtcDate\b/)
+    expect(tzSource).not.toMatch(/@\/lib\/db/)
+    expect(tzSource).not.toMatch(/@prisma\/client/)
+    expect(tzSource).not.toMatch(
+      /@\/lib\/(?:attendance|calendar|payroll|settlement|institute|leave|training)/
+    )
+
+    for (const relPath of ['src/lib/shared/money.ts', 'src/lib/shared/salary-visibility.ts']) {
+      const source = readRepoFile(relPath)
+      expect(source).not.toMatch(/@\/lib\/db/)
+      expect(source).not.toMatch(
+        /@\/lib\/(?:attendance|calendar|payroll|settlement|institute|leave|training)/
+      )
+    }
+  })
+
+  it('breaks the attendance <-> calendar cycle while preserving calendar DB access', () => {
+    const lockSource = readRepoFile('src/lib/attendance/lock.ts')
+    expect(lockSource).not.toMatch(/from\s+['"]@\/lib\/calendar/)
+    expect(lockSource).toMatch(/from\s+['"]@\/lib\/shared\/timezone['"]/)
+
+    const resolverSource = readRepoFile('src/lib/calendar/resolver.ts')
+    expect(resolverSource).not.toMatch(/from\s+['"]@\/lib\/attendance/)
+    expect(resolverSource).toMatch(/from\s+['"]@\/lib\/shared\/timezone['"]/)
+  })
+
+  it('keeps shared infrastructure (constants.ts, audit.ts) free of domain imports', () => {
+    const constantsSource = readRepoFile('src/lib/constants.ts')
+    expect(constantsSource).not.toMatch(
+      /from\s+['"]@\/lib\/(?:attendance|calendar|payroll|settlement|institute|leave|training)/
+    )
+
+    const auditSource = readRepoFile('src/lib/audit.ts')
+    expect(auditSource).not.toMatch(
+      /from\s+['"]@\/lib\/(?:attendance|calendar|payroll|settlement|institute|leave|training)/
+    )
+    expect(auditSource).toMatch(/from\s+['"]@\/lib\/shared\/salary-visibility['"]/)
+  })
+
+  it('keeps cross-domain Audit and Employee callers on shared salary-visibility', () => {
+    const callers = [
+      'src/app/api/audit/route.ts',
+      'src/app/(app)/audit/page.tsx',
+      'src/app/api/employees/route.ts',
+      'src/app/(app)/employees/page.tsx',
+    ]
+    for (const relPath of callers) {
+      const source = readRepoFile(relPath)
+      expect(source).not.toMatch(/from\s+['"]@\/lib\/payroll\/salary-visibility['"]/)
+      expect(source).toMatch(/from\s+['"]@\/lib\/shared\/salary-visibility['"]/)
+    }
+  })
+})

@@ -6,7 +6,7 @@ import { requirePageAuth } from '@/lib/page-auth'
 import { AddEmployeeButton, EmployeesTable, type EmployeeRowViewModel } from './actions'
 import { PageHeader } from '@/components/page-header'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
-import { canReadEmployeeSalary } from '@/lib/payroll/salary-visibility'
+import { canReadEmployeeSalary } from '@/lib/shared/salary-visibility'
 import { serializeMoney } from '@/lib/shared/money'
 import { isLoginProvisioned, loginStateLabel } from '@/lib/account'
 

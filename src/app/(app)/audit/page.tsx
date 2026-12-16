@@ -7,7 +7,7 @@ import { AuditView } from './audit-view'
 import {
   canReadEmployeeSalary,
   HIDDEN_SALARY_AUDIT_ENTITIES,
-} from '@/lib/payroll/salary-visibility'
+} from '@/lib/shared/salary-visibility'
 import { redactAuditMetaForReader } from '@/lib/audit'
 
 export default async function AuditPage() {

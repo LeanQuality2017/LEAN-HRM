@@ -7,7 +7,7 @@ import {
   canReadEmployeeSalary,
   HIDDEN_SALARY_AUDIT_ENTITIES,
   isHiddenSalaryAuditAction,
-} from '@/lib/payroll/salary-visibility'
+} from '@/lib/shared/salary-visibility'
 import { redactAuditMetaForReader } from '@/lib/audit'
 
 // GET /api/audit - list latest audit log events (HR_ROLES only: SUPER_ADMIN, COMPANY_ADMIN, HR)
