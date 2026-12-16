@@ -60,7 +60,7 @@ export function KpiStrip({ items }: { items: KpiItem[] }) {
 
   return (
     <section aria-label="Key metrics">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {items.map((item) => {
           const Icon = KPI_ICONS[item.icon]
           const tone = item.tone ?? 'default'
@@ -75,7 +75,7 @@ export function KpiStrip({ items }: { items: KpiItem[] }) {
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 space-y-1.5">
-                  <div className="text-eyebrow text-muted-foreground truncate">
+                  <div className="text-eyebrow leading-snug! text-muted-foreground">
                     {item.label}
                   </div>
                   <div className="flex flex-wrap items-baseline gap-2">
@@ -102,7 +102,7 @@ export function KpiStrip({ items }: { items: KpiItem[] }) {
               </div>
 
               {item.hint && (
-                <div className="text-xs text-muted-foreground tabular-nums truncate">
+                <div className="text-xs leading-snug text-muted-foreground tabular-nums">
                   {item.hint}
                 </div>
               )}
