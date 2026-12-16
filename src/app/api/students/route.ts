@@ -4,7 +4,7 @@ import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES, STUDENT_STATUS } from '@/lib/constants'
 import { validateBody, studentCreateSchema, studentUpdateSchema } from '@/lib/validation'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 import {
   getInstituteScope,
   buildInstituteCompanyFilter,

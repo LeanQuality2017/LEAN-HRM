@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { ROLES, type FullAndFinalStatus } from '@/lib/constants'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 
 export interface FullAndFinalEmployeeView {
   id: string

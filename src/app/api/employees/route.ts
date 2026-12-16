@@ -5,7 +5,7 @@ import { HR_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, employeeCreateSchema, employeeUpdateSchema } from '@/lib/validation'
 import { canReadEmployeeSalary, stripSalaryFields } from '@/lib/payroll/salary-visibility'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 
 // GET /api/employees - list scoped employees (?companyId=)
 export async function GET(req: Request) {

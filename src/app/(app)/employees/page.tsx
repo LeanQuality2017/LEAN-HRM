@@ -7,7 +7,7 @@ import { AddEmployeeButton, EmployeesTable, type EmployeeRowViewModel } from './
 import { PageHeader } from '@/components/page-header'
 import { fmtDate, fmtMoney, ROLE_LABELS } from '@/lib/constants'
 import { canReadEmployeeSalary } from '@/lib/payroll/salary-visibility'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 import { isLoginProvisioned, loginStateLabel } from '@/lib/account'
 
 export default async function EmployeesPage({ searchParams }: { searchParams?: Promise<{ q?: string }> }) {

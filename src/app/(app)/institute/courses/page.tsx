@@ -8,7 +8,7 @@ import { NewCourseButton, NewBatchButton, BatchStatusSelect } from './actions'
 import { fmtDate, fmtMoney } from '@/lib/constants'
 import { BookOpen } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 
 export default async function CoursesPage() {
   const auth = await getAuth()

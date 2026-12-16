@@ -3,7 +3,7 @@ import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES } from '@/lib/constants'
 import { validateBody, courseCreateSchema, courseUpdateSchema } from '@/lib/validation'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 import {
   getInstituteScope,
   buildInstituteCompanyFilter,

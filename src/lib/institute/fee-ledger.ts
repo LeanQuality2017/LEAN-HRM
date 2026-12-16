@@ -4,7 +4,7 @@ import { ApiError } from '@/lib/api-auth'
 import { toZonedParts } from '@/lib/shared/timezone'
 import { FEE_KIND, FEE_STATUS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
-import { serializeMoney, toDecimal, ZERO } from '@/lib/payroll/money'
+import { serializeMoney, toDecimal, ZERO } from '@/lib/shared/money'
 
 export type DbClient = Prisma.TransactionClient | PrismaClient
 

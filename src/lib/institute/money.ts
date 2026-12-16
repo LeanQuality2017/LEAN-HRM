@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { add, div, serializeMoney, toDecimal, ZERO } from '@/lib/payroll/money'
+import { add, div, serializeMoney, toDecimal, ZERO } from '@/lib/shared/money'
 
 export const MAX_INSTITUTE_MONEY = new Prisma.Decimal('9999999999.99')
 
