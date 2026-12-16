@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { ApiError } from '@/lib/api-auth'
-import { toZonedParts } from '@/lib/attendance/timezone'
+import { toZonedParts } from '@/lib/shared/timezone'
 import { FEE_KIND, FEE_STATUS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { serializeMoney, toDecimal, ZERO } from '@/lib/payroll/money'

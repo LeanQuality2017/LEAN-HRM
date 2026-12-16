@@ -1,7 +1,8 @@
 import { Prisma, PrismaClient } from '@prisma/client'
 import { db } from '@/lib/db'
 import { ApiError } from '@/lib/api-auth'
-import { getWorkingDaysInRange, normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
+import { getWorkingDaysInRange } from '@/lib/calendar'
+import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 import { isEmployedDuring } from '@/lib/payroll/eligibility'
 
 export interface AttendanceExceptionItem {

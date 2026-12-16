@@ -14,7 +14,7 @@ import {
 } from '@/lib/leave'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
-import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
+import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 
 // PATCH /api/leaves/:id - approve/reject/cancel (HR/COMPANY_ADMIN for EMPLOYEE/MANAGER, SUPER_ADMIN for HR/COMPANY_ADMIN)
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {

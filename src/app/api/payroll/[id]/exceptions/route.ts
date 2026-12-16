@@ -5,7 +5,7 @@ import { isPayrollEnabled } from '@/lib/feature-gates'
 import { ROLES, STAFF_ROLES } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
-import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/calendar'
+import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 const exceptionResolveSchema = z.object({

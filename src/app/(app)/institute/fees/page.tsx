@@ -10,7 +10,7 @@ import { ReceiptIndianRupee, IndianRupee, TrendingUp, Download } from 'lucide-re
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
 import { serializeMoney, toDecimal, ZERO } from '@/lib/payroll/money'
-import { toZonedParts } from '@/lib/attendance/timezone'
+import { toZonedParts } from '@/lib/shared/timezone'
 
 function feeStatusText(status: string) {
   const map: Record<string, string> = {

@@ -145,19 +145,25 @@ describe('Attendance Timezone & Shift Logic (S1..S12, S20)', () => {
     expect(otInverted.isNegative()).toBe(false)
   })
 
-  it('S20 (Timezone Purity): no DB import in timezone.ts, no new Date() without an argument', () => {
-    const filePath = path.resolve(process.cwd(), 'src/lib/attendance/timezone.ts')
-    const content = fs.readFileSync(filePath, 'utf8')
+  it('S20 (Timezone Purity): no DB import in shared or attendance timezone modules, no new Date() without an argument', () => {
+    const filesToCheck = [
+      path.resolve(process.cwd(), 'src/lib/shared/timezone.ts'),
+      path.resolve(process.cwd(), 'src/lib/attendance/timezone.ts'),
+    ]
 
-    // No DB imports
-    expect(content).not.toMatch(/from\s+['"].*\/db['"]/)
-    expect(content).not.toMatch(/@prisma\/client.*db/)
+    for (const filePath of filesToCheck) {
+      const content = fs.readFileSync(filePath, 'utf8')
 
-    // No new Date() without argument
-    expect(content).not.toMatch(/new\s+Date\(\s*\)/)
+      // No DB imports
+      expect(content).not.toMatch(/from\s+['"].*\/db['"]/)
+      expect(content).not.toMatch(/@prisma\/client.*db/)
 
-    // No Date.now()
-    expect(content).not.toMatch(/Date\.now\(\s*\)/)
+      // No new Date() without argument
+      expect(content).not.toMatch(/new\s+Date\(\s*\)/)
+
+      // No Date.now()
+      expect(content).not.toMatch(/Date\.now\(\s*\)/)
+    }
   })
 })
 

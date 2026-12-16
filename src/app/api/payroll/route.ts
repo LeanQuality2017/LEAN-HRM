@@ -33,7 +33,7 @@ import {
 import { loadAttendanceSummary, loadTdsContext } from '@/lib/payroll/inputs'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { getWorkingDaysInRange } from '@/lib/calendar'
-import { toZonedParts } from '@/lib/attendance/timezone'
+import { toZonedParts } from '@/lib/shared/timezone'
 import { isEmployedDuring } from '@/lib/payroll/eligibility'
 import { validateAdjacentStatusTransition } from '@/lib/payroll/state-machine'
 

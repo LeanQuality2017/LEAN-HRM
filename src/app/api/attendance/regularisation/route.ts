@@ -5,7 +5,7 @@ import { STAFF_ROLES, MANAGEMENT_ROLES, PAYROLL_STATUS, AUDIT_ACTIONS } from '@/
 import { logAudit } from '@/lib/audit'
 import { validateBody, regularisationSubmitSchema } from '@/lib/validation'
 import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
-import { normalizeDateKey, dateKeyToUtcDate } from '@/lib/calendar'
+import { normalizeDateKey, dateKeyToUtcDate } from '@/lib/shared/timezone'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 
 // GET /api/attendance/regularisation - list regularisation requests

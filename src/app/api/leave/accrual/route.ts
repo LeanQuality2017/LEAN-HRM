@@ -10,7 +10,7 @@ import { HR_ROLES, AUDIT_ACTIONS, LEAVE_ACCRUAL_RUN_STATUS } from '@/lib/constan
 import { validateBody, leaveAccrualRunSchema } from '@/lib/validation'
 import { logAudit } from '@/lib/audit'
 import { redactErrorForLog } from '@/lib/log-safe'
-import { toZonedParts } from '@/lib/attendance/timezone'
+import { toZonedParts } from '@/lib/shared/timezone'
 import {
   formatAccrualPeriod,
   getConfiguredLedgerStartPeriod,

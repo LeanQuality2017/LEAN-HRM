@@ -1,4 +1,4 @@
-import { zonedDateKey } from '@/lib/attendance/timezone'
+import { zonedDateKey } from '@/lib/shared/timezone'
 
 export interface FullAndFinalPayrollPeriod {
   month: number

@@ -334,7 +334,7 @@ export const MANAGEMENT_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMI
 export const STAFF_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE]
 export const INSTITUTE_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN]
 
-import { zonedDateKey } from '@/lib/attendance/timezone'
+import { zonedDateKey } from '@/lib/shared/timezone'
 
 export function fmtDate(d: string | Date, timeZone: string = 'Asia/Kolkata'): string {
   return new Date(d).toLocaleDateString('en-IN', { timeZone, day: '2-digit', month: 'short', year: 'numeric' })

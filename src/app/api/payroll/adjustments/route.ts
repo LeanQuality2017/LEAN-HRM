@@ -7,8 +7,7 @@ import { logAudit } from '@/lib/audit'
 import { validateBody, payrollAdjustmentCreateSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
 import { serializeMoney } from '@/lib/payroll/money'
-import { toZonedParts } from '@/lib/attendance/timezone'
-import { DEFAULT_TIMEZONE } from '@/lib/calendar'
+import { toZonedParts, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 
 // GET /api/payroll/adjustments - list scoped payroll adjustments (SUPER_ADMIN, COMPANY_ADMIN only)
 export async function GET(req: Request) {

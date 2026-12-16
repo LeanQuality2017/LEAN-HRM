@@ -4,7 +4,8 @@ import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
 import { HR_ROLES } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
-import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE, getCompanyDayStatus } from '@/lib/calendar'
+import { getCompanyDayStatus } from '@/lib/calendar'
+import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 import { perDayRate } from '@/lib/payroll/rate'
 
 const resolveSchema = z.object({
