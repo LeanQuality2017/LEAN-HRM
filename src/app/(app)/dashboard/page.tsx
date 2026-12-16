@@ -485,7 +485,7 @@ export default async function DashboardPage({
 
     return (
       <div className="space-y-6">
-        <header className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-xs">
+        <div className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-xs">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2 text-eyebrow text-muted-foreground">
@@ -517,7 +517,7 @@ export default async function DashboardPage({
               </div>
             )}
           </div>
-        </header>
+        </div>
 
         <KpiStrip items={kpiItems} />
 
