@@ -79,7 +79,7 @@ export function KpiStrip({ items }: { items: KpiItem[] }) {
                     {item.label}
                   </div>
                   <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
+                    <span className="font-display text-3xl sm:text-4xl font-normal tracking-tight text-foreground tabular-nums">
                       {item.value}
                     </span>
                     {isZero && item.emptyLabel && (
