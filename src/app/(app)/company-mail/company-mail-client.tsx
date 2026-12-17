@@ -1,6 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { toast } from '@/hooks/use-toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -84,6 +88,16 @@ interface LiveMessageDetail {
   } | null
 }
 
+const composeMailSchema = z.object({
+  mailAccountId: z.string().trim().min(1, 'Please select a connected mailbox.'),
+  to: z.string().trim().min(1, 'Recipient is required.'),
+  cc: z.string().trim(),
+  subject: z.string().trim().min(1, 'Subject is required.').max(255, 'Subject cannot exceed 255 characters'),
+  content: z.string().trim().min(1, 'Message is required.'),
+})
+
+type ComposeMailValues = z.infer<typeof composeMailSchema>
+
 export function CompanyMailClient({ userRole }: { userRole: string }) {
   const [loadingStatus, setLoadingStatus] = useState(true)
   const [statusError, setStatusError] = useState<string | null>(null)
@@ -114,13 +128,14 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
 
   // Compose & send
   const [composeOpen, setComposeOpen] = useState(false)
-  const [sendAccountId, setSendAccountId] = useState('')
-  const [sendTo, setSendTo] = useState('')
-  const [sendCc, setSendCc] = useState('')
-  const [sendSubject, setSendSubject] = useState('')
-  const [sendBody, setSendBody] = useState('')
   const [sendFiles, setSendFiles] = useState<FileList | null>(null)
-  const [sending, setSending] = useState(false)
+  const [composeError, setComposeError] = useState<string | null>(null)
+  const composeForm = useForm<ComposeMailValues>({
+    resolver: zodResolver(composeMailSchema),
+    defaultValues: { mailAccountId: '', to: '', cc: '', subject: '', content: '' },
+  })
+  const sendAccountId = useWatch({ control: composeForm.control, name: 'mailAccountId' })
+  const composeAlert = Object.values(composeForm.formState.errors)[0]?.message || composeError
 
   const connectedAccounts = accounts.filter((a) => a.status === 'CONNECTED')
   const isSuperAdmin = userRole === 'SUPER_ADMIN'
@@ -144,15 +159,15 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
       const firstConnected = (json.data.accounts || []).find(
         (a: MailAccountRow) => a.status === 'CONNECTED'
       )
-      if (firstConnected && !sendAccountId) {
-        setSendAccountId(firstConnected.id)
+      if (firstConnected && !composeForm.getValues('mailAccountId')) {
+        composeForm.setValue('mailAccountId', firstConnected.id)
       }
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Failed to load status')
     } finally {
       setLoadingStatus(false)
     }
-  }, [selectedCompanyId, sendAccountId])
+  }, [selectedCompanyId, composeForm])
 
   const loadMessages = useCallback(async () => {
     setLoadingMessages(true)
@@ -281,18 +296,17 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
     }
   }
 
-  async function handleSendEmail(e: React.FormEvent) {
-    e.preventDefault()
+  async function handleSendEmail(values: ComposeMailValues) {
+    setComposeError(null)
     setActionErr(null)
     setActionMsg(null)
-    setSending(true)
     try {
       const form = new FormData()
-      form.set('mailAccountId', sendAccountId)
-      form.set('to', sendTo)
-      if (sendCc.trim()) form.set('cc', sendCc)
-      form.set('subject', sendSubject)
-      form.set('content', sendBody)
+      form.set('mailAccountId', values.mailAccountId)
+      form.set('to', values.to)
+      if (values.cc.trim()) form.set('cc', values.cc)
+      form.set('subject', values.subject)
+      form.set('content', values.content)
       form.set('mailFormat', 'plaintext')
       if (sendFiles) {
         for (let i = 0; i < sendFiles.length; i += 1) {
@@ -304,22 +318,26 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
         method: 'POST',
         body: form,
       })
-      const json = await res.json()
+      const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'Failed to send email')
+        const msg = json.error || 'Failed to send email'
+        const matched = /^(mailAccountId|to|cc|subject|content):\s*(.+)$/i.exec(msg)
+        if (matched) composeForm.setError(matched[1] as keyof ComposeMailValues, { message: matched[2] })
+        setComposeError(msg)
+        setActionErr(msg)
+        toast({ title: 'Error', description: msg, variant: 'destructive' })
+        return
       }
       setComposeOpen(false)
-      setSendTo('')
-      setSendCc('')
-      setSendSubject('')
-      setSendBody('')
+      composeForm.reset({ mailAccountId: values.mailAccountId, to: '', cc: '', subject: '', content: '' })
       setSendFiles(null)
       setActionMsg('Email sent via your connected Zoho mailbox.')
       await loadMessages()
     } catch (err) {
-      setActionErr(err instanceof Error ? err.message : 'Failed to send email')
-    } finally {
-      setSending(false)
+      const msg = err instanceof Error ? err.message : 'Failed to send email'
+      setComposeError(msg)
+      setActionErr(msg)
+      toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
   }
 
@@ -646,35 +664,41 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={composeOpen} onOpenChange={setComposeOpen}>
+      <Dialog open={composeOpen} onOpenChange={(next) => { setComposeOpen(next); setComposeError(null); composeForm.clearErrors() }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Compose Company Email</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSendEmail} className="space-y-3">
+          <form onSubmit={composeForm.handleSubmit(handleSendEmail)} className="space-y-3">
+            {composeAlert && (
+              <p role="alert" aria-live="polite" className="text-xs text-destructive">
+                {composeAlert}
+              </p>
+            )}
             <div className="space-y-1">
               <Label htmlFor="send-from">From Mailbox</Label>
-              <Select value={sendAccountId} onValueChange={setSendAccountId}>
-                <SelectTrigger id="send-from">
-                  <SelectValue placeholder="Select connected mailbox" />
-                </SelectTrigger>
-                <SelectContent>
-                  {connectedAccounts.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.company.code}: {a.mailboxEmail}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Controller name="mailAccountId" control={composeForm.control} render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger id="send-from" aria-invalid={Boolean(composeForm.formState.errors.mailAccountId)}>
+                    <SelectValue placeholder="Select connected mailbox" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {connectedAccounts.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.company.code}: {a.mailboxEmail}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="send-to">To (comma-separated, internal or external)</Label>
               <Input
                 id="send-to"
-                required
                 placeholder="recipient@example.com"
-                value={sendTo}
-                onChange={(e) => setSendTo(e.target.value)}
+                aria-invalid={Boolean(composeForm.formState.errors.to)}
+                {...composeForm.register('to')}
               />
             </div>
             <div className="space-y-1">
@@ -682,27 +706,25 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
               <Input
                 id="send-cc"
                 placeholder="cc@example.com"
-                value={sendCc}
-                onChange={(e) => setSendCc(e.target.value)}
+                aria-invalid={Boolean(composeForm.formState.errors.cc)}
+                {...composeForm.register('cc')}
               />
             </div>
             <div className="space-y-1">
               <Label htmlFor="send-subject">Subject</Label>
               <Input
                 id="send-subject"
-                required
-                value={sendSubject}
-                onChange={(e) => setSendSubject(e.target.value)}
+                aria-invalid={Boolean(composeForm.formState.errors.subject)}
+                {...composeForm.register('subject')}
               />
             </div>
             <div className="space-y-1">
               <Label htmlFor="send-body">Message</Label>
               <Textarea
                 id="send-body"
-                required
                 rows={5}
-                value={sendBody}
-                onChange={(e) => setSendBody(e.target.value)}
+                aria-invalid={Boolean(composeForm.formState.errors.content)}
+                {...composeForm.register('content')}
               />
             </div>
             <div className="space-y-1">
@@ -716,11 +738,11 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setComposeOpen(false)}>
+              <Button type="button" variant="outline" onClick={() => setComposeOpen(false)} disabled={composeForm.formState.isSubmitting}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={sending || !sendAccountId}>
-                {sending ? 'Sending...' : 'Send'}
+              <Button type="submit" disabled={composeForm.formState.isSubmitting || !sendAccountId}>
+                {composeForm.formState.isSubmitting ? 'Sending...' : 'Send'}
               </Button>
             </div>
           </form>

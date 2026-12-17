@@ -2,6 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -25,6 +28,46 @@ const STAFF_ROLES = [
   ROLES.EMPLOYEE,
 ] as const
 
+const provisionLoginSchema = z
+  .object({
+    role: z.string().trim().min(1),
+    administeredCompanyIds: z.array(z.string()),
+    password: z.string().min(8, 'Password must be at least 8 characters long.'),
+    confirmPassword: z.string(),
+  })
+  .refine((d) => d.password === d.confirmPassword, {
+    message: 'Passwords do not match.',
+    path: ['confirmPassword'],
+  })
+  .refine(
+    (d) =>
+      !(d.role === ROLES.COMPANY_ADMIN || d.role === ROLES.HR) ||
+      d.administeredCompanyIds.length > 0,
+    {
+      message: 'Select at least one administered company for HR or Company Admin.',
+      path: ['administeredCompanyIds'],
+    },
+  )
+
+const createResetPasswordSchema = (isSelf: boolean) =>
+  z
+    .object({
+      currentPassword: z.string(),
+      newPassword: z.string().min(8, 'New password must be at least 8 characters long.'),
+      confirmPassword: z.string(),
+    })
+    .refine((d) => !isSelf || d.currentPassword.length > 0, {
+      message: 'Current password is required to change your own password.',
+      path: ['currentPassword'],
+    })
+    .refine((d) => d.newPassword === d.confirmPassword, {
+      message: 'Passwords do not match.',
+      path: ['confirmPassword'],
+    })
+
+type ProvisionLoginValues = z.infer<typeof provisionLoginSchema>
+type ResetPasswordValues = { currentPassword: string; newPassword: string; confirmPassword: string }
+
 export function ProvisionLoginButton({
   employee,
   companies,
@@ -41,65 +84,62 @@ export function ProvisionLoginButton({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [role, setRole] = useState(
-    STAFF_ROLES.includes(employee.role as (typeof STAFF_ROLES)[number]) ? employee.role : ROLES.EMPLOYEE,
-  )
-  const [administeredCompanyIds, setAdministeredCompanyIds] = useState<string[]>(employee.assignedCompanyIds)
-  const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-
+  const [serverError, setServerError] = useState<string | null>(null)
+  const initialRole = STAFF_ROLES.includes(employee.role as (typeof STAFF_ROLES)[number])
+    ? employee.role
+    : ROLES.EMPLOYEE
+  const { register, control, handleSubmit, reset, setValue, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<ProvisionLoginValues>({
+    resolver: zodResolver(provisionLoginSchema),
+    defaultValues: {
+      role: initialRole,
+      administeredCompanyIds: employee.assignedCompanyIds,
+      password: '',
+      confirmPassword: '',
+    },
+  })
+  const [role, administeredCompanyIds] = useWatch({ control, name: ['role', 'administeredCompanyIds'] })
   const needsAdminScope = role === ROLES.COMPANY_ADMIN || role === ROLES.HR
+  const error = Object.values(errors)[0]?.message || serverError
 
   function toggleAdminCompany(companyId: string) {
-    setAdministeredCompanyIds((prev) =>
-      prev.includes(companyId) ? prev.filter((id) => id !== companyId) : [...prev, companyId],
-    )
+    const next = administeredCompanyIds.includes(companyId)
+      ? administeredCompanyIds.filter((id) => id !== companyId)
+      : [...administeredCompanyIds, companyId]
+    setValue('administeredCompanyIds', next, { shouldValidate: true })
   }
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setError(null)
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters long.')
-      return
-    }
-    if (password !== confirmPassword) {
-      setError('Passwords do not match.')
-      return
-    }
-    if (needsAdminScope && administeredCompanyIds.length === 0) {
-      setError('Select at least one administered company for HR or Company Admin.')
-      return
-    }
-
-    setLoading(true)
+  async function onSubmit(values: ProvisionLoginValues) {
+    setServerError(null)
     try {
       const res = await fetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           employeeId: employee.id,
-          password,
-          role,
-          ...(needsAdminScope ? { administeredCompanyIds } : {}),
+          password: values.password,
+          role: values.role,
+          ...(values.role === ROLES.COMPANY_ADMIN || values.role === ROLES.HR
+            ? { administeredCompanyIds: values.administeredCompanyIds }
+            : {}),
         }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data?.error || 'Failed to provision login account.')
+        const msg = data?.error || 'Failed to provision login account.'
+        const matched = /^(role|administeredCompanyIds|password):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof ProvisionLoginValues, { message: matched[2] })
+        setServerError(msg)
+        toast({ title: 'Error', description: msg, variant: 'destructive' })
         return
       }
       toast({ title: 'Login provisioned', description: `${employee.name} can now sign in.` })
-      setPassword('')
-      setConfirmPassword('')
+      reset({ role: initialRole, administeredCompanyIds: employee.assignedCompanyIds, password: '', confirmPassword: '' })
       setOpen(false)
       router.refresh()
     } catch {
-      setError('A network error occurred. Please try again.')
-    } finally {
-      setLoading(false)
+      const msg = 'A network error occurred. Please try again.'
+      setServerError(msg)
+      toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
   }
 
@@ -109,9 +149,9 @@ export function ProvisionLoginButton({
       onOpenChange={(next) => {
         setOpen(next)
         if (!next) {
-          setError(null)
-          setPassword('')
-          setConfirmPassword('')
+          setServerError(null)
+          clearErrors()
+          reset({ role: initialRole, administeredCompanyIds: employee.assignedCompanyIds, password: '', confirmPassword: '' })
         }
       }}
     >
@@ -125,7 +165,7 @@ export function ProvisionLoginButton({
         <DialogHeader>
           <DialogTitle>Provision Login Account</DialogTitle>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="rounded-md border bg-muted/40 p-3 text-sm">
             <div className="font-medium">{employee.name}</div>
             <div className="text-xs text-muted-foreground">
@@ -142,18 +182,20 @@ export function ProvisionLoginButton({
 
           <div className="space-y-1.5">
             <Label htmlFor={`prov-role-${employee.id}`}>Role *</Label>
-            <Select value={role} onValueChange={setRole}>
-              <SelectTrigger id={`prov-role-${employee.id}`} className="min-h-11">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {STAFF_ROLES.map((r) => (
-                  <SelectItem key={r} value={r}>
-                    {ROLE_LABELS[r] ?? r}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Controller name="role" control={control} render={({ field }) => (
+              <Select value={field.value} onValueChange={field.onChange}>
+                <SelectTrigger id={`prov-role-${employee.id}`} className="min-h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STAFF_ROLES.map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {ROLE_LABELS[r] ?? r}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )} />
           </div>
 
           {needsAdminScope && (
@@ -181,13 +223,12 @@ export function ProvisionLoginButton({
             <Input
               id={`prov-pw-${employee.id}`}
               type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
               minLength={8}
-              required
               autoComplete="new-password"
               placeholder="At least 8 characters"
               className="min-h-11"
+              aria-invalid={Boolean(errors.password)}
+              {...register('password')}
             />
           </div>
 
@@ -196,22 +237,21 @@ export function ProvisionLoginButton({
             <Input
               id={`prov-pw-confirm-${employee.id}`}
               type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
               minLength={8}
-              required
               autoComplete="new-password"
               placeholder="Repeat password"
               className="min-h-11"
+              aria-invalid={Boolean(errors.confirmPassword)}
+              {...register('confirmPassword')}
             />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)} disabled={isSubmitting}>
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="min-h-11">
-              {loading && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
+            <Button type="submit" disabled={isSubmitting} className="min-h-11">
+              {isSubmitting && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
               Provision Account
             </Button>
           </div>
@@ -233,57 +273,45 @@ export function ResetPasswordButton({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
+  const [serverError, setServerError] = useState<string | null>(null)
+  const { register, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<ResetPasswordValues>({
+    resolver: zodResolver(createResetPasswordSchema(user.isSelf)),
+    defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' },
+  })
+  const error = Object.values(errors)[0]?.message || serverError
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setError(null)
-    if (user.isSelf && !currentPassword) {
-      setError('Current password is required to change your own password.')
-      return
-    }
-    if (newPassword.length < 8) {
-      setError('New password must be at least 8 characters long.')
-      return
-    }
-    if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.')
-      return
-    }
-
-    setLoading(true)
+  async function onSubmit(values: ResetPasswordValues) {
+    setServerError(null)
     try {
       const res = await fetch('/api/users/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: user.id,
-          newPassword,
-          ...(user.isSelf ? { currentPassword } : {}),
+          newPassword: values.newPassword,
+          ...(user.isSelf ? { currentPassword: values.currentPassword } : {}),
         }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data?.error || 'Failed to update password.')
+        const msg = data?.error || 'Failed to update password.'
+        const matched = /^(currentPassword|newPassword|confirmPassword):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof ResetPasswordValues, { message: matched[2] })
+        setServerError(msg)
+        toast({ title: 'Error', description: msg, variant: 'destructive' })
         return
       }
       toast({
         title: user.isSelf ? 'Password changed' : 'Password reset',
         description: `Updated credentials for ${user.name}.`,
       })
-      setCurrentPassword('')
-      setNewPassword('')
-      setConfirmPassword('')
+      reset({ currentPassword: '', newPassword: '', confirmPassword: '' })
       setOpen(false)
       router.refresh()
     } catch {
-      setError('A network error occurred. Please try again.')
-    } finally {
-      setLoading(false)
+      const msg = 'A network error occurred. Please try again.'
+      setServerError(msg)
+      toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
   }
 
@@ -293,10 +321,9 @@ export function ResetPasswordButton({
       onOpenChange={(next) => {
         setOpen(next)
         if (!next) {
-          setError(null)
-          setCurrentPassword('')
-          setNewPassword('')
-          setConfirmPassword('')
+          setServerError(null)
+          clearErrors()
+          reset({ currentPassword: '', newPassword: '', confirmPassword: '' })
         }
       }}
     >
@@ -310,7 +337,7 @@ export function ResetPasswordButton({
         <DialogHeader>
           <DialogTitle>{user.isSelf ? 'Change My Password' : 'Reset User Password'}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="rounded-md border bg-muted/40 p-3 text-sm">
             <div className="font-medium">{user.name}</div>
             <div className="text-xs text-muted-foreground">{user.email}</div>
@@ -329,11 +356,10 @@ export function ResetPasswordButton({
               <Input
                 id={`curr-pw-${user.id}`}
                 type="password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                required
                 autoComplete="current-password"
                 className="min-h-11"
+                aria-invalid={Boolean(errors.currentPassword)}
+                {...register('currentPassword')}
               />
             </div>
           )}
@@ -343,13 +369,12 @@ export function ResetPasswordButton({
             <Input
               id={`new-pw-${user.id}`}
               type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
               minLength={8}
-              required
               autoComplete="new-password"
               placeholder="At least 8 characters"
               className="min-h-11"
+              aria-invalid={Boolean(errors.newPassword)}
+              {...register('newPassword')}
             />
           </div>
 
@@ -358,13 +383,12 @@ export function ResetPasswordButton({
             <Input
               id={`confirm-pw-${user.id}`}
               type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
               minLength={8}
-              required
               autoComplete="new-password"
               placeholder="Repeat new password"
               className="min-h-11"
+              aria-invalid={Boolean(errors.confirmPassword)}
+              {...register('confirmPassword')}
             />
           </div>
 
@@ -373,11 +397,11 @@ export function ResetPasswordButton({
           </p>
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)} disabled={isSubmitting}>
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="min-h-11">
-              {loading && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
+            <Button type="submit" disabled={isSubmitting} className="min-h-11">
+              {isSubmitting && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
               {user.isSelf ? 'Update Password' : 'Reset Password'}
             </Button>
           </div>

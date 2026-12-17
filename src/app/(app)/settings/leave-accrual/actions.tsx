@@ -2,6 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -31,6 +34,14 @@ const MONTH_OPTIONS = [
   { value: 12, label: '12 — December' },
 ] as const
 
+const leaveAccrualSchema = z.object({
+  year: z.number().int().min(2000).max(2100),
+  month: z.number().int().min(1).max(12),
+  dryRun: z.boolean(),
+})
+
+type LeaveAccrualValues = z.infer<typeof leaveAccrualSchema>
+
 export interface AccrualCompany {
   id: string
   code: string
@@ -57,44 +68,47 @@ export function RunLeaveAccrualButton({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [year, setYear] = useState(defaultYear)
-  const [month, setMonth] = useState(defaultMonth)
-  const [dryRun, setDryRun] = useState(true)
-  const [error, setError] = useState('')
+  const [serverError, setServerError] = useState('')
   const [previewResult, setPreviewResult] = useState<AccrualRunResponseData | null>(null)
+  const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<LeaveAccrualValues>({
+    resolver: zodResolver(leaveAccrualSchema),
+    defaultValues: { year: defaultYear, month: defaultMonth, dryRun: true },
+  })
+  const [year, month, dryRun] = useWatch({ control, name: ['year', 'month', 'dryRun'] })
+  const alertMessage = Object.values(errors)[0]?.message || serverError
 
   const yearOptions = [defaultYear - 1, defaultYear]
 
   function handleOpenChange(next: boolean) {
     setOpen(next)
+    setServerError('')
+    clearErrors()
     if (next) {
-      setYear(defaultYear)
-      setMonth(defaultMonth)
-      setDryRun(true)
-      setError('')
+      reset({ year: defaultYear, month: defaultMonth, dryRun: true })
       setPreviewResult(null)
     }
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    setError('')
-    setLoading(true)
+  async function onSubmit(values: LeaveAccrualValues) {
+    setServerError('')
     try {
       const res = await fetch('/api/leave/accrual', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           companyId: company.id,
-          year,
-          month,
-          dryRun,
+          year: Number(values.year),
+          month: Number(values.month),
+          dryRun: values.dryRun,
         }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(json.error || 'Failed to run leave accrual.')
+        const msg = json.error || 'Failed to run leave accrual.'
+        const matched = /^(year|month|dryRun):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof LeaveAccrualValues, { message: matched[2] })
+        setServerError(msg)
+        toast({ title: 'Error', description: msg, variant: 'destructive' })
         return
       }
 
@@ -103,18 +117,20 @@ export function RunLeaveAccrualButton({
         setPreviewResult(data)
         toast({
           title: 'Dry run — nothing was written',
-          description: `${company.code} (${year}-${String(month).padStart(2, '0')}): ${data.totalEmployees} employees, ${data.creditedRecords} would be credited, ${data.skippedRecords} skipped.`,
+          description: `${company.code} (${values.year}-${String(values.month).padStart(2, '0')}): ${data.totalEmployees} employees, ${data.creditedRecords} would be credited, ${data.skippedRecords} skipped.`,
         })
       } else {
         toast({
           title: 'Leave accrual completed',
-          description: `${company.code} (${year}-${String(month).padStart(2, '0')}): ${data.totalEmployees} employees, ${data.creditedRecords} credited, ${data.skippedRecords} skipped.`,
+          description: `${company.code} (${values.year}-${String(values.month).padStart(2, '0')}): ${data.totalEmployees} employees, ${data.creditedRecords} credited, ${data.skippedRecords} skipped.`,
         })
         setOpen(false)
         router.refresh()
       }
-    } finally {
-      setLoading(false)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to run leave accrual.'
+      setServerError(msg)
+      toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
   }
 
@@ -138,19 +154,19 @@ export function RunLeaveAccrualButton({
             Idempotent accrual for {company.name} ({company.timezone}). Already-accrued employee leave types for the selected month are skipped.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor={yearId}>Year</Label>
               <select
                 id={yearId}
-                name="year"
-                value={year}
-                onChange={(e) => {
-                  setYear(Number(e.target.value))
-                  setPreviewResult(null)
-                  setError('')
-                }}
+                {...register('year', {
+                  valueAsNumber: true,
+                  onChange: () => {
+                    setPreviewResult(null)
+                    setServerError('')
+                  },
+                })}
                 className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {yearOptions.map((y) => (
@@ -164,13 +180,13 @@ export function RunLeaveAccrualButton({
               <Label htmlFor={monthId}>Month</Label>
               <select
                 id={monthId}
-                name="month"
-                value={month}
-                onChange={(e) => {
-                  setMonth(Number(e.target.value))
-                  setPreviewResult(null)
-                  setError('')
-                }}
+                {...register('month', {
+                  valueAsNumber: true,
+                  onChange: () => {
+                    setPreviewResult(null)
+                    setServerError('')
+                  },
+                })}
                 className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {MONTH_OPTIONS.map((m) => (
@@ -183,14 +199,16 @@ export function RunLeaveAccrualButton({
           </div>
 
           <div className="flex items-center gap-2.5 min-h-11 px-3 rounded-md border">
-            <Checkbox
-              id={dryRunId}
-              checked={dryRun}
-              onCheckedChange={(checked) => {
-                setDryRun(checked === true)
-                setPreviewResult(null)
-              }}
-            />
+            <Controller name="dryRun" control={control} render={({ field }) => (
+              <Checkbox
+                id={dryRunId}
+                checked={field.value}
+                onCheckedChange={(checked) => {
+                  field.onChange(checked === true)
+                  setPreviewResult(null)
+                }}
+              />
+            )} />
             <Label htmlFor={dryRunId} className="font-normal flex-1 cursor-pointer">
               Dry run first
             </Label>
@@ -221,9 +239,9 @@ export function RunLeaveAccrualButton({
             </div>
           )}
 
-          {error && (
+          {alertMessage && (
             <p id={errorId} role="alert" aria-live="polite" className="text-sm text-destructive">
-              {error}
+              {alertMessage}
             </p>
           )}
 
@@ -232,7 +250,7 @@ export function RunLeaveAccrualButton({
               type="button"
               variant="outline"
               onClick={() => handleOpenChange(false)}
-              disabled={loading}
+              disabled={isSubmitting}
               className="min-h-11"
             >
               Cancel
@@ -240,9 +258,9 @@ export function RunLeaveAccrualButton({
             <Button
               type="submit"
               className="min-h-11"
-              disabled={loading}
+              disabled={isSubmitting}
             >
-              {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {isSubmitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               {dryRun ? 'Preview Accrual' : 'Run Accrual'}
             </Button>
           </div>
