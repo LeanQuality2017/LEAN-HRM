@@ -2,6 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import {
@@ -40,70 +43,54 @@ export interface EditableShift {
   weekoffMultiplier: string | number
 }
 
-interface ShiftFormState {
-  companyId: string
-  name: string
-  startTime: string
-  endTime: string
-  breakMinutes: string
-  graceMinutes: string
-  weekoffMultiplier: string
-  isDefault: boolean
-}
+const nonNegIntString = (msg: string) =>
+  z.string().trim().refine((v) => {
+    const n = Number(v)
+    return v.length > 0 && Number.isFinite(n) && n >= 0 && Number.isInteger(n)
+  }, msg)
 
-function validateShiftFields(
-  form: ShiftFormState,
-  requireCompany: boolean
-): { error: string } | { payload: {
-  companyId: string
-  name: string
-  startTime: string
-  endTime: string
-  breakMinutes: number
-  graceMinutes: number
-  isDefault: boolean
-  weekoffMultiplier: number
-} } {
-  if (requireCompany && !form.companyId) {
-    return { error: 'Please select a company.' }
-  }
-  const trimmedName = form.name.trim()
-  if (!trimmedName) {
-    return { error: 'Shift name is required.' }
-  }
-  if (!form.startTime || !form.endTime) {
-    return { error: 'Start time and end time are required.' }
-  }
+const shiftBaseSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Shift name is required.').max(120, 'Shift name cannot exceed 120 characters'),
+    startTime: z.string().trim().min(1, 'Start time and end time are required.'),
+    endTime: z.string().trim().min(1, 'Start time and end time are required.'),
+    breakMinutes: nonNegIntString('Break minutes must be 0 or more.'),
+    graceMinutes: nonNegIntString('Grace period minutes must be 0 or more.'),
+    weekoffMultiplier: z.string().trim().refine((v) => {
+      const n = Number(v)
+      return v.length > 0 && Number.isFinite(n) && n >= 1 && n <= 10
+    }, 'Week-off pay multiplier must be between 1 and 10.'),
+    isDefault: z.boolean(),
+  })
   // endTime earlier than startTime is a valid overnight shift, not an error - do not block it.
-  if (form.startTime === form.endTime) {
-    return { error: 'Start time and end time cannot be the same.' }
-  }
+  .refine((d) => d.startTime !== d.endTime, {
+    message: 'Start time and end time cannot be the same.',
+    path: ['endTime'],
+  })
 
-  const breakMinutes = Number(form.breakMinutes)
-  const graceMinutes = Number(form.graceMinutes)
-  if (!Number.isFinite(breakMinutes) || breakMinutes < 0 || !Number.isInteger(breakMinutes)) {
-    return { error: 'Break minutes must be 0 or more.' }
-  }
-  if (!Number.isFinite(graceMinutes) || graceMinutes < 0 || !Number.isInteger(graceMinutes)) {
-    return { error: 'Grace period minutes must be 0 or more.' }
-  }
+const createShiftSchema = shiftBaseSchema.safeExtend({
+  companyId: z.string().trim().min(1, 'Please select a company.'),
+})
 
-  const weekoffMultiplier = Number(form.weekoffMultiplier)
-  if (!Number.isFinite(weekoffMultiplier) || weekoffMultiplier < 1 || weekoffMultiplier > 10) {
-    return { error: 'Week-off pay multiplier must be between 1 and 10.' }
-  }
+const assignShiftSchema = z.object({
+  employeeIds: z.array(z.string()).min(1, 'Select at least one employee.'),
+  effectiveFrom: z.string().trim().min(1, 'Effective from date is required.'),
+  replaceOpenAssignment: z.boolean(),
+})
 
+type ShiftBaseValues = z.infer<typeof shiftBaseSchema>
+type CreateShiftValues = z.infer<typeof createShiftSchema>
+type AssignShiftValues = z.infer<typeof assignShiftSchema>
+
+function toShiftPayload(values: ShiftBaseValues) {
   return {
-    payload: {
-      companyId: form.companyId,
-      name: trimmedName,
-      startTime: form.startTime,
-      endTime: form.endTime,
-      breakMinutes,
-      graceMinutes,
-      isDefault: form.isDefault,
-      weekoffMultiplier,
-    },
+    name: values.name,
+    startTime: values.startTime,
+    endTime: values.endTime,
+    breakMinutes: Number(values.breakMinutes),
+    graceMinutes: Number(values.graceMinutes),
+    isDefault: values.isDefault,
+    weekoffMultiplier: Number(values.weekoffMultiplier),
   }
 }
 
@@ -111,9 +98,8 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
   const router = useRouter()
   const singleCompanyId = companies.length === 1 ? companies[0].id : ''
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [form, setForm] = useState<ShiftFormState>({
+  const [serverError, setServerError] = useState('')
+  const defaultValues: CreateShiftValues = {
     companyId: singleCompanyId,
     name: '',
     startTime: '09:30',
@@ -122,63 +108,47 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
     graceMinutes: '15',
     weekoffMultiplier: '2',
     isDefault: false,
-  })
-
-  function resetForm() {
-    setForm({
-      companyId: singleCompanyId,
-      name: '',
-      startTime: '09:30',
-      endTime: '18:30',
-      breakMinutes: '60',
-      graceMinutes: '15',
-      weekoffMultiplier: '2',
-      isDefault: false,
-    })
   }
+  const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<CreateShiftValues>({
+    resolver: zodResolver(createShiftSchema),
+    defaultValues,
+  })
+  const alertMessage = Object.values(errors)[0]?.message || serverError
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen)
-    setError('')
+    setServerError('')
+    clearErrors()
     if (!nextOpen) {
-      resetForm()
+      reset(defaultValues)
     }
   }
 
-  async function submit() {
-    setError('')
-    const validated = validateShiftFields(
-      { ...form, companyId: form.companyId || singleCompanyId },
-      true
-    )
-    if ('error' in validated) {
-      setError(validated.error)
-      return toast({ title: 'Check shift details', description: validated.error, variant: 'destructive' })
-    }
-
-    setLoading(true)
+  async function onSubmit(values: CreateShiftValues) {
+    setServerError('')
     try {
       const res = await fetch('/api/shifts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(validated.payload),
+        body: JSON.stringify({ companyId: values.companyId || singleCompanyId, ...toShiftPayload(values) }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
         const msg = json.error || 'Something went wrong.'
-        setError(msg)
-        return toast({
-          title: 'Could not create shift',
-          description: msg,
-          variant: 'destructive',
-        })
+        const matched = /^(companyId|name|startTime|endTime|breakMinutes|graceMinutes|weekoffMultiplier|isDefault):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof CreateShiftValues, { message: matched[2] })
+        setServerError(msg)
+        toast({ title: 'Could not create shift', description: msg, variant: 'destructive' })
+        return
       }
       toast({ title: 'Shift created' })
       setOpen(false)
-      resetForm()
+      reset(defaultValues)
       router.refresh()
-    } finally {
-      setLoading(false)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Something went wrong.'
+      setServerError(msg)
+      toast({ title: 'Could not create shift', description: msg, variant: 'destructive' })
     }
   }
 
@@ -194,135 +164,84 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
           <DialogTitle>New Shift</DialogTitle>
         </DialogHeader>
         <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void submit()
-          }}
+          onSubmit={handleSubmit(onSubmit, (errs) => {
+            const msg = Object.values(errs)[0]?.message || 'Please check shift details.'
+            toast({ title: 'Check shift details', description: msg, variant: 'destructive' })
+          })}
           className="space-y-3"
         >
-          {error && (
+          {alertMessage && (
             <p role="alert" aria-live="polite" className="text-sm text-destructive">
-              {error}
+              {alertMessage}
             </p>
           )}
           {companies.length > 1 && (
             <div className="space-y-1.5">
               <Label htmlFor="new-shift-company">Company *</Label>
-              <Select name="companyId" value={form.companyId} onValueChange={(v) => setForm({ ...form, companyId: v })}>
-                <SelectTrigger id="new-shift-company" className="min-h-11 w-full">
-                  <SelectValue placeholder="Select a company" />
-                </SelectTrigger>
-                <SelectContent>
-                  {companies.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.code} · {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Controller name="companyId" control={control} render={({ field }) => (
+                <Select name="companyId" value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger id="new-shift-company" className="min-h-11 w-full" aria-invalid={Boolean(errors.companyId)}>
+                    <SelectValue placeholder="Select a company" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {companies.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.code} · {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )} />
             </div>
           )}
 
           <div className="space-y-1.5">
             <Label htmlFor="new-shift-name">Shift name *</Label>
-            <Input
-              id="new-shift-name"
-              name="name"
-              autoFocus
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="General Shift"
-              className="min-h-11"
-            />
+            <Input id="new-shift-name" autoFocus placeholder="General Shift" className="min-h-11" aria-invalid={Boolean(errors.name)} {...register('name')} />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="new-shift-start">Start time *</Label>
-              <Input
-                id="new-shift-start"
-                name="startTime"
-                type="time"
-                step={60}
-                value={form.startTime}
-                onChange={(e) => setForm({ ...form, startTime: e.target.value })}
-                className="min-h-11"
-              />
+              <Input id="new-shift-start" type="time" step={60} className="min-h-11" aria-invalid={Boolean(errors.startTime)} {...register('startTime')} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="new-shift-end">End time *</Label>
-              <Input
-                id="new-shift-end"
-                name="endTime"
-                type="time"
-                step={60}
-                value={form.endTime}
-                onChange={(e) => setForm({ ...form, endTime: e.target.value })}
-                className="min-h-11"
-              />
+              <Input id="new-shift-end" type="time" step={60} className="min-h-11" aria-invalid={Boolean(errors.endTime)} {...register('endTime')} />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="new-shift-break">Break (minutes)</Label>
-              <Input
-                id="new-shift-break"
-                name="breakMinutes"
-                type="number"
-                min={0}
-                value={form.breakMinutes}
-                onChange={(e) => setForm({ ...form, breakMinutes: e.target.value })}
-                className="min-h-11"
-              />
+              <Input id="new-shift-break" type="number" min={0} className="min-h-11" aria-invalid={Boolean(errors.breakMinutes)} {...register('breakMinutes')} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="new-shift-grace">Grace period (minutes)</Label>
-              <Input
-                id="new-shift-grace"
-                name="graceMinutes"
-                type="number"
-                min={0}
-                value={form.graceMinutes}
-                onChange={(e) => setForm({ ...form, graceMinutes: e.target.value })}
-                className="min-h-11"
-              />
+              <Input id="new-shift-grace" type="number" min={0} className="min-h-11" aria-invalid={Boolean(errors.graceMinutes)} {...register('graceMinutes')} />
             </div>
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="new-shift-multiplier">Week-off pay multiplier</Label>
-            <Input
-              id="new-shift-multiplier"
-              name="weekoffMultiplier"
-              type="number"
-              min={1}
-              max={10}
-              step={0.25}
-              value={form.weekoffMultiplier}
-              onChange={(e) => setForm({ ...form, weekoffMultiplier: e.target.value })}
-              className="min-h-11"
-            />
+            <Input id="new-shift-multiplier" type="number" min={1} max={10} step={0.25} className="min-h-11" aria-invalid={Boolean(errors.weekoffMultiplier)} {...register('weekoffMultiplier')} />
           </div>
 
           <div className="flex items-center space-x-2 min-h-11">
-            <Checkbox
-              id="new-shift-default"
-              name="isDefault"
-              checked={form.isDefault}
-              onCheckedChange={(checked) => setForm({ ...form, isDefault: checked === true })}
-            />
+            <Controller name="isDefault" control={control} render={({ field }) => (
+              <Checkbox id="new-shift-default" name="isDefault" checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} />
+            )} />
             <Label htmlFor="new-shift-default" className="text-sm font-normal cursor-pointer">
               Make this the default shift for this company
             </Label>
           </div>
 
           <div className="flex gap-2 pt-1">
-            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={isSubmitting} className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="flex-1 min-h-11">
-              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Shift
+            <Button type="submit" disabled={isSubmitting} className="flex-1 min-h-11">
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Shift
             </Button>
           </div>
         </form>
@@ -340,10 +259,8 @@ export function EditShiftButton({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [form, setForm] = useState<ShiftFormState>({
-    companyId: '',
+  const [serverError, setServerError] = useState('')
+  const initialValues: ShiftBaseValues = {
     name: shift.name,
     startTime: shift.startTime,
     endTime: shift.endTime,
@@ -351,56 +268,46 @@ export function EditShiftButton({
     graceMinutes: String(shift.graceMinutes),
     weekoffMultiplier: String(shift.weekoffMultiplier),
     isDefault: shift.isDefault,
+  }
+  const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<ShiftBaseValues>({
+    resolver: zodResolver(shiftBaseSchema),
+    defaultValues: initialValues,
   })
+  const alertMessage = Object.values(errors)[0]?.message || serverError
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen)
-    setError('')
+    setServerError('')
+    clearErrors()
     if (nextOpen) {
-      setForm({
-        companyId: '',
-        name: shift.name,
-        startTime: shift.startTime,
-        endTime: shift.endTime,
-        breakMinutes: String(shift.breakMinutes),
-        graceMinutes: String(shift.graceMinutes),
-        weekoffMultiplier: String(shift.weekoffMultiplier),
-        isDefault: shift.isDefault,
-      })
+      reset(initialValues)
     }
   }
 
-  async function submit() {
-    setError('')
-    const validated = validateShiftFields(form, false)
-    if ('error' in validated) {
-      setError(validated.error)
-      return toast({ title: 'Check shift details', description: validated.error, variant: 'destructive' })
-    }
-
-    const { companyId: _ignoredCompanyId, ...updatePayload } = validated.payload
-    setLoading(true)
+  async function onSubmit(values: ShiftBaseValues) {
+    setServerError('')
     try {
       const res = await fetch(`/api/shifts/${shift.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updatePayload),
+        body: JSON.stringify(toShiftPayload(values)),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
         const msg = json.error || 'Something went wrong.'
-        setError(msg)
-        return toast({
-          title: 'Could not update shift',
-          description: msg,
-          variant: 'destructive',
-        })
+        const matched = /^(name|startTime|endTime|breakMinutes|graceMinutes|weekoffMultiplier|isDefault):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof ShiftBaseValues, { message: matched[2] })
+        setServerError(msg)
+        toast({ title: 'Could not update shift', description: msg, variant: 'destructive' })
+        return
       }
       toast({ title: 'Shift updated' })
       setOpen(false)
       router.refresh()
-    } finally {
-      setLoading(false)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Something went wrong.'
+      setServerError(msg)
+      toast({ title: 'Could not update shift', description: msg, variant: 'destructive' })
     }
   }
 
@@ -416,131 +323,71 @@ export function EditShiftButton({
           <DialogTitle>Edit Shift</DialogTitle>
         </DialogHeader>
         <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void submit()
-          }}
+          onSubmit={handleSubmit(onSubmit, (errs) => {
+            const msg = Object.values(errs)[0]?.message || 'Please check shift details.'
+            toast({ title: 'Check shift details', description: msg, variant: 'destructive' })
+          })}
           className="space-y-3"
         >
-          {error && (
+          {alertMessage && (
             <p role="alert" aria-live="polite" className="text-sm text-destructive">
-              {error}
+              {alertMessage}
             </p>
           )}
           {companyLabel && (
             <div className="space-y-1.5">
               <Label htmlFor={`edit-shift-company-${shift.id}`}>Company</Label>
-              <Input
-                id={`edit-shift-company-${shift.id}`}
-                name="company"
-                value={companyLabel}
-                disabled
-                readOnly
-                className="min-h-11"
-              />
+              <Input id={`edit-shift-company-${shift.id}`} name="company" value={companyLabel} disabled readOnly className="min-h-11" />
             </div>
           )}
 
           <div className="space-y-1.5">
             <Label htmlFor={`edit-shift-name-${shift.id}`}>Shift name *</Label>
-            <Input
-              id={`edit-shift-name-${shift.id}`}
-              name="name"
-              autoFocus
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="General Shift"
-              className="min-h-11"
-            />
+            <Input id={`edit-shift-name-${shift.id}`} autoFocus placeholder="General Shift" className="min-h-11" aria-invalid={Boolean(errors.name)} {...register('name')} />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor={`edit-shift-start-${shift.id}`}>Start time *</Label>
-              <Input
-                id={`edit-shift-start-${shift.id}`}
-                name="startTime"
-                type="time"
-                step={60}
-                value={form.startTime}
-                onChange={(e) => setForm({ ...form, startTime: e.target.value })}
-                className="min-h-11"
-              />
+              <Input id={`edit-shift-start-${shift.id}`} type="time" step={60} className="min-h-11" aria-invalid={Boolean(errors.startTime)} {...register('startTime')} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`edit-shift-end-${shift.id}`}>End time *</Label>
-              <Input
-                id={`edit-shift-end-${shift.id}`}
-                name="endTime"
-                type="time"
-                step={60}
-                value={form.endTime}
-                onChange={(e) => setForm({ ...form, endTime: e.target.value })}
-                className="min-h-11"
-              />
+              <Input id={`edit-shift-end-${shift.id}`} type="time" step={60} className="min-h-11" aria-invalid={Boolean(errors.endTime)} {...register('endTime')} />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor={`edit-shift-break-${shift.id}`}>Break (minutes)</Label>
-              <Input
-                id={`edit-shift-break-${shift.id}`}
-                name="breakMinutes"
-                type="number"
-                min={0}
-                value={form.breakMinutes}
-                onChange={(e) => setForm({ ...form, breakMinutes: e.target.value })}
-                className="min-h-11"
-              />
+              <Input id={`edit-shift-break-${shift.id}`} type="number" min={0} className="min-h-11" aria-invalid={Boolean(errors.breakMinutes)} {...register('breakMinutes')} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`edit-shift-grace-${shift.id}`}>Grace period (minutes)</Label>
-              <Input
-                id={`edit-shift-grace-${shift.id}`}
-                name="graceMinutes"
-                type="number"
-                min={0}
-                value={form.graceMinutes}
-                onChange={(e) => setForm({ ...form, graceMinutes: e.target.value })}
-                className="min-h-11"
-              />
+              <Input id={`edit-shift-grace-${shift.id}`} type="number" min={0} className="min-h-11" aria-invalid={Boolean(errors.graceMinutes)} {...register('graceMinutes')} />
             </div>
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor={`edit-shift-multiplier-${shift.id}`}>Week-off pay multiplier</Label>
-            <Input
-              id={`edit-shift-multiplier-${shift.id}`}
-              name="weekoffMultiplier"
-              type="number"
-              min={1}
-              max={10}
-              step={0.25}
-              value={form.weekoffMultiplier}
-              onChange={(e) => setForm({ ...form, weekoffMultiplier: e.target.value })}
-              className="min-h-11"
-            />
+            <Input id={`edit-shift-multiplier-${shift.id}`} type="number" min={1} max={10} step={0.25} className="min-h-11" aria-invalid={Boolean(errors.weekoffMultiplier)} {...register('weekoffMultiplier')} />
           </div>
 
           <div className="flex items-center space-x-2 min-h-11">
-            <Checkbox
-              id={`edit-shift-default-${shift.id}`}
-              name="isDefault"
-              checked={form.isDefault}
-              onCheckedChange={(checked) => setForm({ ...form, isDefault: checked === true })}
-            />
+            <Controller name="isDefault" control={control} render={({ field }) => (
+              <Checkbox id={`edit-shift-default-${shift.id}`} name="isDefault" checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} />
+            )} />
             <Label htmlFor={`edit-shift-default-${shift.id}`} className="text-sm font-normal cursor-pointer">
               Make this the default shift for this company
             </Label>
           </div>
 
           <div className="flex gap-2 pt-1">
-            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={isSubmitting} className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="flex-1 min-h-11">
-              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save Changes
+            <Button type="submit" disabled={isSubmitting} className="flex-1 min-h-11">
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save Changes
             </Button>
           </div>
         </form>
@@ -653,46 +500,39 @@ export function AssignShiftButton({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [serverError, setServerError] = useState('')
   const [search, setSearch] = useState('')
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [effectiveFrom, setEffectiveFrom] = useState(() => todayInKolkata())
-  const [replaceOpenAssignment, setReplaceOpenAssignment] = useState(true)
   const [skippedEntries, setSkippedEntries] = useState<Array<{ employeeId: string; reason: string }>>([])
+  const { register, control, handleSubmit, setValue, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<AssignShiftValues>({
+    resolver: zodResolver(assignShiftSchema),
+    defaultValues: { employeeIds: [], effectiveFrom: todayInKolkata(), replaceOpenAssignment: true },
+  })
+  const selectedIds = useWatch({ control, name: 'employeeIds' })
+  const alertMessage = Object.values(errors)[0]?.message || serverError
 
   const q = search.trim().toLowerCase()
   const visibleEmployees = q
-    ? employees.filter(
-        (e) => e.name.toLowerCase().includes(q) || e.code.toLowerCase().includes(q)
-      )
+    ? employees.filter((e) => e.name.toLowerCase().includes(q) || e.code.toLowerCase().includes(q))
     : employees
 
   function toggleEmployee(id: string) {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    )
+    const next = selectedIds.includes(id)
+      ? selectedIds.filter((item) => item !== id)
+      : [...selectedIds, id]
+    setValue('employeeIds', next, { shouldValidate: true })
   }
 
   function selectAllShown() {
     const shownIds = visibleEmployees.map((e) => e.id)
-    setSelectedIds((prev) => Array.from(new Set([...prev, ...shownIds])))
+    setValue('employeeIds', Array.from(new Set([...selectedIds, ...shownIds])), { shouldValidate: true })
   }
 
   function clearSelection() {
-    setSelectedIds([])
+    setValue('employeeIds', [])
   }
 
-  async function submit() {
-    if (selectedIds.length === 0) return
-    setError('')
-    if (!effectiveFrom) {
-      const msg = 'Effective from date is required.'
-      setError(msg)
-      return toast({ title: 'Check details', description: msg, variant: 'destructive' })
-    }
-
-    setLoading(true)
+  async function onSubmit(values: AssignShiftValues) {
+    setServerError('')
     setSkippedEntries([])
     try {
       const res = await fetch('/api/shift-assignments', {
@@ -700,27 +540,23 @@ export function AssignShiftButton({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           shiftId: shift.id,
-          employeeIds: selectedIds,
-          effectiveFrom,
-          replaceOpenAssignment,
+          employeeIds: values.employeeIds,
+          effectiveFrom: values.effectiveFrom,
+          replaceOpenAssignment: values.replaceOpenAssignment,
         }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
         const msg = json.error || 'Something went wrong.'
-        setError(msg)
-        return toast({
-          title: 'Could not assign shift',
-          description: msg,
-          variant: 'destructive',
-        })
+        const matched = /^(employeeIds|effectiveFrom|replaceOpenAssignment):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof AssignShiftValues, { message: matched[2] })
+        setServerError(msg)
+        toast({ title: 'Could not assign shift', description: msg, variant: 'destructive' })
+        return
       }
 
       const assignedCount = Number(json.data?.assigned ?? 0)
-      const skipped: Array<{ employeeId: string; reason: string }> = Array.isArray(json.data?.skipped)
-        ? json.data.skipped
-        : []
-
+      const skipped: Array<{ employeeId: string; reason: string }> = Array.isArray(json.data?.skipped) ? json.data.skipped : []
       const baseMsg = `Shift assigned to ${assignedCount} employee(s).`
       const fullMsg = skipped.length > 0 ? `${baseMsg} ${skipped.length} employee(s) were skipped.` : baseMsg
       toast({ title: 'Shift assignment complete', description: fullMsg })
@@ -728,14 +564,16 @@ export function AssignShiftButton({
       router.refresh()
       if (skipped.length > 0) {
         setSkippedEntries(skipped)
-        setSelectedIds([])
+        setValue('employeeIds', [])
       } else {
         setOpen(false)
-        setSelectedIds([])
+        setValue('employeeIds', [])
         setSearch('')
       }
-    } finally {
-      setLoading(false)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Something went wrong.'
+      setServerError(msg)
+      toast({ title: 'Could not assign shift', description: msg, variant: 'destructive' })
     }
   }
 
@@ -743,7 +581,8 @@ export function AssignShiftButton({
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen)
-    setError('')
+    setServerError('')
+    clearErrors()
     if (!nextOpen) {
       setSkippedEntries([])
     }
@@ -761,15 +600,15 @@ export function AssignShiftButton({
           <DialogTitle>Assign &ldquo;{shift.name}&rdquo;</DialogTitle>
         </DialogHeader>
         <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void submit()
-          }}
+          onSubmit={handleSubmit(onSubmit, (errs) => {
+            const msg = Object.values(errs)[0]?.message || 'Please check details.'
+            toast({ title: 'Check details', description: msg, variant: 'destructive' })
+          })}
           className="space-y-3"
         >
-          {error && (
+          {alertMessage && (
             <p role="alert" aria-live="polite" className="text-sm text-destructive">
-              {error}
+              {alertMessage}
             </p>
           )}
           <div className="space-y-1.5">
@@ -832,22 +671,23 @@ export function AssignShiftButton({
             <Label htmlFor={`assign-effective-${shift.id}`}>Effective from *</Label>
             <Input
               id={`assign-effective-${shift.id}`}
-              name="effectiveFrom"
               type="date"
-              value={effectiveFrom}
-              onChange={(e) => setEffectiveFrom(e.target.value)}
               className="min-h-11"
+              aria-invalid={Boolean(errors.effectiveFrom)}
+              {...register('effectiveFrom')}
             />
           </div>
 
           <div className="space-y-1">
             <div className="flex items-center space-x-2 min-h-11">
-              <Checkbox
-                id={`assign-replace-${shift.id}`}
-                name="replaceOpenAssignment"
-                checked={replaceOpenAssignment}
-                onCheckedChange={(checked) => setReplaceOpenAssignment(checked === true)}
-              />
+              <Controller name="replaceOpenAssignment" control={control} render={({ field }) => (
+                <Checkbox
+                  id={`assign-replace-${shift.id}`}
+                  name="replaceOpenAssignment"
+                  checked={field.value}
+                  onCheckedChange={(checked) => field.onChange(checked === true)}
+                />
+              )} />
               <Label htmlFor={`assign-replace-${shift.id}`} className="text-sm font-normal cursor-pointer">
                 Move employees from their current shift
               </Label>
@@ -873,15 +713,15 @@ export function AssignShiftButton({
           )}
 
           <div className="flex gap-2 pt-1">
-            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={isSubmitting} className="min-h-11">
               Cancel
             </Button>
             <Button
               type="submit"
-              disabled={selectedIds.length === 0 || loading}
+              disabled={selectedIds.length === 0 || isSubmitting}
               className="flex-1 min-h-11"
             >
-              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Assign Shift
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Assign Shift
             </Button>
           </div>
         </form>
