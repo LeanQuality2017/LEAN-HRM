@@ -905,8 +905,6 @@ export const studentCreateSchema = z.object({
 
   email: emailSchema.nullish(),
 
-  password: passwordSchema.nullish(),
-
   phone: shortString.nullish(),
 
   qualification: shortString.nullish(),

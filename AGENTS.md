@@ -4,6 +4,17 @@ Always read and comply with antislop.md — mandatory for all development.
 
 Unified multi-company HRMS for a group of 3 companies: 2 normal (LeanQuality Solutions India Pvt. Ltd. `LQS`, Lean K (KEI) Services (I) Pvt. Ltd. `LKE`) + 1 training & placement institute (Ybroworlld Placement Institute `YBW`). All employees get login credentials; the system monitors attendance, work (daily EOD reports reviewed by managers), leave, payroll, recruitment, performance, and the full institute pipeline (students, courses, batches, fees, assessments, placements).
 
+## Project skills for Codex and Antigravity
+
+At the start of every task, read this routing section. Use project-local copies under .agents/skills, resolving each SKILL.md relative to the project root. Follow owner decisions and repository rules before external suggestions. If a required resource is unavailable, say which check could not run.
+
+- UI work: read docs/ui/DESIGN-SYSTEM.md and docs/ui/UI-GUIDELINES.md. Consult modern-web-guidance/SKILL.md for browser behavior, ui-ux-pro-max/SKILL.md for design and accessibility, and anti-slop/SKILL.md for review. Load only the references relevant to this task.
+- New design work: use hallmark/SKILL.md when designing new surfaces. On existing screens use Hallmark only when explicitly requested. Keep approved colors and patterns.
+- Read-only interface reviews: use improve-ui/SKILL.md. Separate observations from proposed changes.
+- Backend and database tasks: follow the engineering playbook and existing test gates. Use anti-slop for code review. Skip design catalogs unless UI is affected.
+- For UI lookup run python -B -X utf8 .agents/skills/ui-ux-pro-max/scripts/search.py "keyboard navigation" --domain ux -n 3 from the repository root. Adapt the query to the task. Do not auto-install, overwrite design decisions or send project data to external services.
+- Before delivery, report the checks actually performed, including any untested real-user flows. Skill versions are recorded in .agents/project-skills.json and skills-lock.json.
+
 ## Instruction Hierarchy & Source of Truth
 
 Follow this precedence order without exception:
@@ -29,7 +40,7 @@ Follow this precedence order without exception:
 
 ## Non-negotiable constraints
 1. **Administrative Scope vs. Employment Assignment**: Never substitute employment (`EmployeeCompanyAssignment`) for administrative authority (`UserCompanyScope`). `getAdministeredCompanyIds` and `getEmployedCompanyIds` represent distinct concerns.
-2. Visual refresh of existing layouts is permitted; do not change information architecture or API contracts. UI craft must comply with docs/ui/UI-GUIDELINES.md and antislop.md
+2. Visual refresh of existing layouts is permitted; do not change information architecture or API contracts. UI craft must comply with `docs/ui/UI-GUIDELINES.md` and `antislop.md`. Follow the project skill routing above.
 3. **Workflow performance is king.** Server-side auth checks on every route, DB unique constraints, transactions for multi-step writes, indexes on FK columns, pagination on lists.
 4. All status values come from `src/lib/constants.ts`. Always use the shared status constants where defined; never hardcode a status string.
 5. Passwords: scrypt via `src/lib/password.ts` (node:crypto). No new deps for hashing.
@@ -72,6 +83,14 @@ See **[`docs/ROADMAP.md`](docs/ROADMAP.md)** for the complete living implementat
 - `prisma migrate dev` is only for explicitly owner-approved migration work against a verified isolated development database. It is not a startup or production command. `prisma db push` is forbidden in this repository. Production migrations require separate release approval.
 - Verify changes by actually hitting the routes/pages as the relevant roles before reporting done.
 - Report format always: WHAT CHANGED / FILES TOUCHED / HOW VERIFIED / ISSUES.
+
+### Workspace & Git Workflow (Mandatory)
+- `X:\LEAN-HRM` is the **only** working directory for this project.
+- Use normal Git branches within `X:\LEAN-HRM`.
+- **Never** create additional Git worktrees, repository clones, or sibling project folders without explicit Owner approval.
+- Continue the existing PR and squash-merge workflow into `main`.
+- Preserve all existing engineering standards, guardrails, and verification gates.
+- Do **not** push, merge remote PRs, or delete remote branches without explicit Owner approval.
 
 ## Project Guardrails (MANDATORY — read before every task)
 

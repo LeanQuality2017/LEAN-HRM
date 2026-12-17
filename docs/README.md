@@ -31,4 +31,4 @@ Welcome to the **UniHR (LEAN-HRM)** documentation hub. This directory contains a
 - **[`docs/archive/`](./archive/)**: Superseded and historical reports preserved for audit records (including historical code audits and verification reports). Historical documents are retained for context and do not represent current verification counts.
 - **[`../hrms-audit-validation/`](../hrms-audit-validation/)**: 11 historical evidence registers from the baseline security and multi-tenant audit *(Protected by project guardrails: never modify or delete historical evidence)*.
 - **[`../.agents/skills/`](../.agents/skills/)**: Skill definitions (including `modern-web-guidance`) for agents working with modern web and accessibility standards.
-- **[`../my-ai-skills/`](../my-ai-skills/)**: Optional design resources (such as `motionsites-web-builder` for UI motion inspiration).
+- [LEAN CUBE design system](ui/DESIGN-SYSTEM.md) and [project skill sources](../.agents/project-skills.json).

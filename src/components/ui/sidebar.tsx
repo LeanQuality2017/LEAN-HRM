@@ -36,6 +36,13 @@ type SidebarContextProps = {
   state: "expanded" | "collapsed"
   open: boolean
   setOpen: (open: boolean) => void
+  isHovered: boolean
+  setHovered: (hovered: boolean) => void
+  isFocusExpanded: boolean
+  setFocusExpanded: (focused: boolean) => void
+  expandOnInteract: () => void
+  cancelHoverLeave: () => void
+  scheduleHoverLeave: () => void
   openMobile: boolean
   setOpenMobile: (open: boolean) => void
   isMobile: boolean
@@ -68,6 +75,20 @@ function SidebarProvider({
 }) {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
+  const [isHovered, setIsHovered] = React.useState(false)
+  const [isFocusExpanded, setIsFocusExpanded] = React.useState(false)
+  const hoverLeaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const cancelHoverLeave = React.useCallback(() => {
+    if (hoverLeaveTimerRef.current) {
+      clearTimeout(hoverLeaveTimerRef.current)
+      hoverLeaveTimerRef.current = null
+    }
+  }, [])
+
+  React.useEffect(() => {
+    return () => cancelHoverLeave()
+  }, [cancelHoverLeave])
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
@@ -76,6 +97,9 @@ function SidebarProvider({
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === "function" ? value(open) : value
+      cancelHoverLeave()
+      setIsHovered(false)
+      setIsFocusExpanded(false)
       if (setOpenProp) {
         setOpenProp(openState)
       } else {
@@ -85,8 +109,23 @@ function SidebarProvider({
       // This sets the cookie to keep the sidebar state.
       document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
     },
-    [setOpenProp, open]
+    [setOpenProp, open, cancelHoverLeave]
   )
+
+  const scheduleHoverLeave = React.useCallback(() => {
+    cancelHoverLeave()
+    hoverLeaveTimerRef.current = setTimeout(() => {
+      setIsHovered(false)
+      hoverLeaveTimerRef.current = null
+    }, 150)
+  }, [cancelHoverLeave])
+
+  const expandOnInteract = React.useCallback(() => {
+    cancelHoverLeave()
+    if (!open) {
+      setIsHovered(true)
+    }
+  }, [cancelHoverLeave, open])
 
   // Helper to toggle the sidebar.
   const toggleSidebar = React.useCallback(() => {
@@ -109,21 +148,41 @@ function SidebarProvider({
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [toggleSidebar])
 
-  // We add a state so that we can do data-state="expanded" or "collapsed".
-  // This makes it easier to style the sidebar with Tailwind classes.
-  const state = open ? "expanded" : "collapsed"
+  // Expanded when manually pinned open, hover-revealed, or keyboard-focused.
+  const isExpanded = open || isHovered || isFocusExpanded
+  const state = isExpanded ? "expanded" : "collapsed"
 
   const contextValue = React.useMemo<SidebarContextProps>(
     () => ({
       state,
       open,
       setOpen,
+      isHovered,
+      setHovered: setIsHovered,
+      isFocusExpanded,
+      setFocusExpanded: setIsFocusExpanded,
+      expandOnInteract,
+      cancelHoverLeave,
+      scheduleHoverLeave,
       isMobile,
       openMobile,
       setOpenMobile,
       toggleSidebar,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [
+      state,
+      open,
+      setOpen,
+      isHovered,
+      isFocusExpanded,
+      expandOnInteract,
+      cancelHoverLeave,
+      scheduleHoverLeave,
+      isMobile,
+      openMobile,
+      setOpenMobile,
+      toggleSidebar,
+    ]
   )
 
   return (
@@ -157,13 +216,46 @@ function Sidebar({
   collapsible = "offcanvas",
   className,
   children,
+  onPointerEnter,
+  onPointerLeave,
+  onFocus,
+  onBlur,
   ...props
 }: React.ComponentProps<"div"> & {
   side?: "left" | "right"
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const {
+    isMobile,
+    state,
+    open,
+    isHovered,
+    setHovered,
+    isFocusExpanded,
+    setFocusExpanded,
+    cancelHoverLeave,
+    scheduleHoverLeave,
+    openMobile,
+    setOpenMobile,
+  } = useSidebar()
+  const containerRef = React.useRef<HTMLDivElement | null>(null)
+
+  React.useEffect(() => {
+    if (!isHovered || open) return
+    const handlePointerDownOutside = (event: PointerEvent) => {
+      if (
+        containerRef.current &&
+        event.target instanceof Node &&
+        !containerRef.current.contains(event.target)
+      ) {
+        cancelHoverLeave()
+        setHovered(false)
+      }
+    }
+    document.addEventListener("pointerdown", handlePointerDownOutside)
+    return () => document.removeEventListener("pointerdown", handlePointerDownOutside)
+  }, [isHovered, open, cancelHoverLeave, setHovered])
 
   if (collapsible === "none") {
     return (
@@ -209,16 +301,17 @@ function Sidebar({
     <div
       className="group peer text-sidebar-foreground hidden md:block"
       data-state={state}
+      data-pinned={open ? "true" : "false"}
       data-collapsible={state === "collapsed" ? collapsible : ""}
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
     >
-      {/* This is what handles the sidebar gap on desktop */}
+      {/* Reserves desktop layout space synchronized with effective expansion (pinned, hover, or focus) */}
       <div
         data-slot="sidebar-gap"
         className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear",
+          "relative w-(--sidebar-width) shrink-0 bg-transparent transition-[width] duration-[180ms] ease-out motion-reduce:transition-none motion-reduce:duration-0",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
@@ -227,16 +320,40 @@ function Sidebar({
         )}
       />
       <div
+        ref={containerRef}
         data-slot="sidebar-container"
+        onPointerEnter={(event) => {
+          onPointerEnter?.(event)
+          if (event.pointerType === "touch") return
+          cancelHoverLeave()
+          if (!open) setHovered(true)
+        }}
+        onPointerLeave={(event) => {
+          onPointerLeave?.(event)
+          if (event.pointerType === "touch") return
+          if (!open) scheduleHoverLeave()
+        }}
+        onFocus={(event) => {
+          onFocus?.(event)
+          if (!open && event.target instanceof HTMLElement && event.target.matches(":focus-visible")) {
+            setFocusExpanded(true)
+          }
+        }}
+        onBlur={(event) => {
+          onBlur?.(event)
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setFocusExpanded(false)
+          }
+        }}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex",
+          "fixed inset-y-0 z-30 hidden h-svh w-(--sidebar-width) overflow-hidden transition-[left,right,width] duration-[180ms] ease-out motion-reduce:transition-none motion-reduce:duration-0 md:flex",
           side === "left"
             ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
             : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
           className
         )}
         {...props}
@@ -244,7 +361,7 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="bg-sidebar group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm"
+          className="bg-sidebar group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col overflow-hidden group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm"
         >
           {children}
         </div>
@@ -258,7 +375,7 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar()
+  const { open, toggleSidebar } = useSidebar()
 
   return (
     <Button
@@ -266,6 +383,7 @@ function SidebarTrigger({
       data-slot="sidebar-trigger"
       variant="ghost"
       size="icon"
+      aria-expanded={open}
       className={cn("size-7", className)}
       onClick={(event) => {
         onClick?.(event)

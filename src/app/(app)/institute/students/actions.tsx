@@ -50,7 +50,7 @@ export function AddStudentButton({ batches }: { batches: { id: string; name: str
     try {
       const res = await fetch('/api/students', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...values, batchId: values.batchId === 'none' ? null : values.batchId }),
+        body: JSON.stringify({ ...values, email: values.email || null, batchId: values.batchId === 'none' ? null : values.batchId }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {

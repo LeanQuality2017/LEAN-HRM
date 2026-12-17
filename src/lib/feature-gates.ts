@@ -32,7 +32,7 @@ export function isInstituteEnabled(): boolean {
   if (process.env.NODE_ENV === 'production') {
     return envFlag('ENABLE_INSTITUTE')
   }
-  return isDemoModulesEnabled()
+  return isDemoModulesEnabled() || (process.env.NODE_ENV === 'development' && envFlag('ENABLE_INSTITUTE'))
 }
 
 export function isCompanyMailEnabled(): boolean {

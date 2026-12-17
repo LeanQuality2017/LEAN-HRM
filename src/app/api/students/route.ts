@@ -104,7 +104,7 @@ export async function GET(req: Request) {
 // POST /api/students - register student
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
+    const auth = await requireAuth([ROLES.HR])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
