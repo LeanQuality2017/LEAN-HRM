@@ -122,11 +122,20 @@ test.describe('Phase 9 remaining modules ledger', () => {
       await assertNoHorizontalOverflow(page)
     })
 
-    test('renders an icon svg for Assets and Training nav links', async ({ page }) => {
+    test('opens Resources from its sidebar icon and exposes Assets and Training links', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
       await page.goto('/dashboard', { waitUntil: 'networkidle' })
-      await expect(page.getByRole('link', { name: 'Assets' }).locator('svg')).toHaveCount(1)
-      await expect(page.getByRole('link', { name: 'Training' }).locator('svg')).toHaveCount(1)
+      const nav = page.getByRole('navigation', { name: 'Main navigation' })
+      const resources = nav.getByRole('button', { name: 'Resources', exact: true })
+      await expect(resources.locator(':scope > svg')).toBeVisible()
+      await resources.hover()
+      await resources.click()
+      await expect(resources).toHaveAttribute('aria-expanded', 'true')
+      for (const [name, href] of [['Assets', '/assets'], ['Training', '/training']] as const) {
+        const link = nav.getByRole('link', { name, exact: true })
+        await expect(link).toBeVisible()
+        await expect(link).toHaveAttribute('href', href)
+      }
     })
   })
 
