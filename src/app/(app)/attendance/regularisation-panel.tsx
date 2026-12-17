@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { toast } from '@/hooks/use-toast'
 import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -45,6 +49,21 @@ function toIsoFromDateAndTime(workDate: string, time: string): string | undefine
   return parsed.toISOString()
 }
 
+const regularisationSubmitSchema = z.object({
+  workDate: z.string().trim().min(1, 'Work date is required.'),
+  checkInTime: z.string().trim(),
+  checkOutTime: z.string().trim(),
+  requestedStatus: z.enum(['PRESENT', 'HALF_DAY', 'WFH']),
+  reason: z.string().trim().min(3, 'Reason must be at least 3 characters.'),
+})
+
+const regularisationReviewSchema = z.object({
+  reviewComment: z.string().trim().max(500),
+})
+
+type RegularisationSubmitValues = z.infer<typeof regularisationSubmitSchema>
+type RegularisationReviewValues = z.infer<typeof regularisationReviewSchema>
+
 export function RegularisationPanel({
   role,
   employeeId,
@@ -65,22 +84,24 @@ export function RegularisationPanel({
 
   // Submit dialog state
   const [submitOpen, setSubmitOpen] = useState(false)
-  const [workDate, setWorkDate] = useState('')
-  const [checkInTime, setCheckInTime] = useState('')
-  const [checkOutTime, setCheckOutTime] = useState('')
-  const [requestedStatus, setRequestedStatus] = useState<'PRESENT' | 'HALF_DAY' | 'WFH'>('PRESENT')
-  const [reason, setReason] = useState('')
-  const [submitLoading, setSubmitLoading] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const submitForm = useForm<RegularisationSubmitValues>({
+    resolver: zodResolver(regularisationSubmitSchema),
+    defaultValues: { workDate: '', checkInTime: '', checkOutTime: '', requestedStatus: 'PRESENT', reason: '' },
+  })
+  const submitAlert = Object.values(submitForm.formState.errors)[0]?.message || submitError
 
   // Review confirm dialog state
   const [reviewTarget, setReviewTarget] = useState<{
     item: RegularisationItem
     action: 'APPROVE' | 'REJECT'
   } | null>(null)
-  const [reviewComment, setReviewComment] = useState('')
-  const [reviewLoading, setReviewLoading] = useState(false)
   const [reviewError, setReviewError] = useState<string | null>(null)
+  const reviewForm = useForm<RegularisationReviewValues>({
+    resolver: zodResolver(regularisationReviewSchema),
+    defaultValues: { reviewComment: '' },
+  })
+  const reviewAlert = Object.values(reviewForm.formState.errors)[0]?.message || reviewError
 
   const fetchMyRequests = useCallback(async () => {
     if (!employeeId) {
@@ -137,44 +158,37 @@ export function RegularisationPanel({
   }, [fetchMyRequests, fetchPendingRequests])
 
   function resetSubmitForm() {
-    setWorkDate('')
-    setCheckInTime('')
-    setCheckOutTime('')
-    setRequestedStatus('PRESENT')
-    setReason('')
+    submitForm.reset({ workDate: '', checkInTime: '', checkOutTime: '', requestedStatus: 'PRESENT', reason: '' })
+    submitForm.clearErrors()
     setSubmitError(null)
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
+  async function handleSubmit(values: RegularisationSubmitValues) {
     setSubmitError(null)
 
-    const trimmedReason = reason.trim()
-    if (trimmedReason.length < 3) {
-      setSubmitError('Reason must be at least 3 characters.')
-      return
-    }
-
     const payload: Record<string, string> = {
-      workDate,
-      requestedStatus,
-      reason: trimmedReason,
+      workDate: values.workDate,
+      requestedStatus: values.requestedStatus,
+      reason: values.reason.trim(),
     }
-    const isoIn = toIsoFromDateAndTime(workDate, checkInTime)
-    const isoOut = toIsoFromDateAndTime(workDate, checkOutTime)
+    const isoIn = toIsoFromDateAndTime(values.workDate, values.checkInTime)
+    const isoOut = toIsoFromDateAndTime(values.workDate, values.checkOutTime)
     if (isoIn) payload.requestedCheckIn = isoIn
     if (isoOut) payload.requestedCheckOut = isoOut
 
-    setSubmitLoading(true)
     try {
       const res = await fetch('/api/attendance/regularisation', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-      const json = await res.json()
+      const json = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setSubmitError(json.error || 'Failed to submit regularisation request.')
+        const msg = json.error || 'Failed to submit regularisation request.'
+        const matched = /^(workDate|requestedStatus|reason):\s*(.+)$/i.exec(msg)
+        if (matched) submitForm.setError(matched[1] as keyof RegularisationSubmitValues, { message: matched[2] })
+        setSubmitError(msg)
+        toast({ title: 'Error', description: msg, variant: 'destructive' })
         return
       }
       setSubmitOpen(false)
@@ -182,15 +196,12 @@ export function RegularisationPanel({
       await Promise.all([fetchMyRequests(), fetchPendingRequests()])
     } catch {
       setSubmitError('Network error while submitting request.')
-    } finally {
-      setSubmitLoading(false)
+      toast({ title: 'Error', description: 'Network error while submitting request.', variant: 'destructive' })
     }
   }
 
-  async function handleReviewConfirm(e: React.FormEvent) {
-    e.preventDefault()
+  async function handleReviewConfirm(values: RegularisationReviewValues) {
     if (!reviewTarget) return
-    setReviewLoading(true)
     setReviewError(null)
     try {
       const res = await fetch(`/api/attendance/regularisation/${reviewTarget.item.id}`, {
@@ -198,22 +209,23 @@ export function RegularisationPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: reviewTarget.action,
-          reviewComment: reviewComment.trim() || undefined,
+          reviewComment: values.reviewComment.trim() || undefined,
         }),
       })
-      const json = await res.json()
+      const json = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setReviewError(json.error || 'Failed to process regularisation request.')
+        const msg = json.error || 'Failed to process regularisation request.'
+        setReviewError(msg)
+        toast({ title: 'Error', description: msg, variant: 'destructive' })
         return
       }
       setReviewTarget(null)
-      setReviewComment('')
+      reviewForm.reset({ reviewComment: '' })
       await Promise.all([fetchMyRequests(), fetchPendingRequests()])
       router.refresh()
     } catch {
       setReviewError('Network error while updating request.')
-    } finally {
-      setReviewLoading(false)
+      toast({ title: 'Error', description: 'Network error while updating request.', variant: 'destructive' })
     }
   }
 
@@ -361,7 +373,7 @@ export function RegularisationPanel({
                       type="button"
                       onClick={() => {
                         setReviewError(null)
-                        setReviewComment('')
+                        reviewForm.reset({ reviewComment: '' })
                         setReviewTarget({ item, action: 'APPROVE' })
                       }}
                       className="bg-success hover:bg-success/90 text-success-foreground min-h-11"
@@ -373,7 +385,7 @@ export function RegularisationPanel({
                       variant="outline"
                       onClick={() => {
                         setReviewError(null)
-                        setReviewComment('')
+                        reviewForm.reset({ reviewComment: '' })
                         setReviewTarget({ item, action: 'REJECT' })
                       }}
                       className="border-destructive text-destructive hover:bg-destructive/10 min-h-11"
@@ -400,27 +412,25 @@ export function RegularisationPanel({
           <DialogHeader>
             <DialogTitle>Request regularisation</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {submitError && (
+          <form onSubmit={submitForm.handleSubmit(handleSubmit)} className="space-y-4">
+            {submitAlert && (
               <div
                 role="alert"
                 aria-live="polite"
                 className="rounded-lg border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive"
               >
-                {submitError}
+                {submitAlert}
               </div>
             )}
             <div className="space-y-1.5">
               <Label htmlFor="reg-work-date">Work date</Label>
               <Input
                 id="reg-work-date"
-                name="workDate"
                 type="date"
-                required
                 autoFocus
-                value={workDate}
-                onChange={(e) => setWorkDate(e.target.value)}
+                aria-invalid={Boolean(submitForm.formState.errors.workDate)}
                 className="min-h-11"
+                {...submitForm.register('workDate')}
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -428,22 +438,18 @@ export function RegularisationPanel({
                 <Label htmlFor="reg-check-in">Check-in time (optional)</Label>
                 <Input
                   id="reg-check-in"
-                  name="checkInTime"
                   type="time"
-                  value={checkInTime}
-                  onChange={(e) => setCheckInTime(e.target.value)}
                   className="min-h-11"
+                  {...submitForm.register('checkInTime')}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="reg-check-out">Check-out time (optional)</Label>
                 <Input
                   id="reg-check-out"
-                  name="checkOutTime"
                   type="time"
-                  value={checkOutTime}
-                  onChange={(e) => setCheckOutTime(e.target.value)}
                   className="min-h-11"
+                  {...submitForm.register('checkOutTime')}
                 />
               </div>
             </div>
@@ -451,11 +457,7 @@ export function RegularisationPanel({
               <Label htmlFor="reg-status">Requested status</Label>
               <select
                 id="reg-status"
-                name="requestedStatus"
-                value={requestedStatus}
-                onChange={(e) =>
-                  setRequestedStatus(e.target.value as 'PRESENT' | 'HALF_DAY' | 'WFH')
-                }
+                {...submitForm.register('requestedStatus')}
                 className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="PRESENT">PRESENT</option>
@@ -467,14 +469,11 @@ export function RegularisationPanel({
               <Label htmlFor="reg-reason">Reason</Label>
               <textarea
                 id="reg-reason"
-                name="reason"
-                required
-                minLength={3}
                 rows={3}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
+                aria-invalid={Boolean(submitForm.formState.errors.reason)}
                 placeholder="Explain missed punch or attendance correction"
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                {...submitForm.register('reason')}
               />
             </div>
             <DialogFooter className="gap-2">
@@ -482,16 +481,17 @@ export function RegularisationPanel({
                 type="button"
                 variant="outline"
                 onClick={() => setSubmitOpen(false)}
+                disabled={submitForm.formState.isSubmitting}
                 className="min-h-11"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
-                disabled={submitLoading}
+                disabled={submitForm.formState.isSubmitting}
                 className="min-h-11"
               >
-                {submitLoading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+                {submitForm.formState.isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Submit request
               </Button>
             </DialogFooter>
@@ -505,7 +505,8 @@ export function RegularisationPanel({
         onOpenChange={(next) => {
           if (!next) {
             setReviewTarget(null)
-            setReviewComment('')
+            reviewForm.reset({ reviewComment: '' })
+            reviewForm.clearErrors()
             setReviewError(null)
           }
         }}
@@ -518,7 +519,7 @@ export function RegularisationPanel({
                 : 'Reject regularisation request'}
             </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleReviewConfirm} className="space-y-4">
+          <form onSubmit={reviewForm.handleSubmit(handleReviewConfirm)} className="space-y-4">
             {reviewTarget && (
               <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs space-y-1">
                 <div className="font-medium text-foreground">
@@ -532,26 +533,24 @@ export function RegularisationPanel({
                 <div className="text-muted-foreground">{reviewTarget.item.reason}</div>
               </div>
             )}
-            {reviewError && (
+            {reviewAlert && (
               <div
                 role="alert"
                 aria-live="polite"
                 className="rounded-lg border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive"
               >
-                {reviewError}
+                {reviewAlert}
               </div>
             )}
             <div className="space-y-1.5">
               <Label htmlFor="reg-review-comment">Review comment (optional)</Label>
               <textarea
                 id="reg-review-comment"
-                name="reviewComment"
                 rows={2}
                 autoFocus
-                value={reviewComment}
-                onChange={(e) => setReviewComment(e.target.value)}
                 placeholder="Optional note for employee"
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                {...reviewForm.register('reviewComment')}
               />
             </div>
             <DialogFooter className="gap-2">
@@ -559,13 +558,14 @@ export function RegularisationPanel({
                 type="button"
                 variant="outline"
                 onClick={() => setReviewTarget(null)}
+                disabled={reviewForm.formState.isSubmitting}
                 className="min-h-11"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
-                disabled={reviewLoading}
+                disabled={reviewForm.formState.isSubmitting}
                 variant={reviewTarget?.action === 'REJECT' ? 'destructive' : 'default'}
                 className={
                   reviewTarget?.action === 'APPROVE'
@@ -573,7 +573,7 @@ export function RegularisationPanel({
                     : 'min-h-11'
                 }
               >
-                {reviewLoading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+                {reviewForm.formState.isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 {reviewTarget?.action === 'APPROVE' ? 'Confirm approval' : 'Confirm rejection'}
               </Button>
             </DialogFooter>

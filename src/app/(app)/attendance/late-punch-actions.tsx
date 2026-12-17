@@ -2,6 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { useForm, useWatch } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -11,76 +14,100 @@ import { Check, X } from 'lucide-react'
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 
+const approveLatePunchSchema = z.object({
+  creditDays: z.enum(['0.5', '1']),
+  reason: z.string().trim(),
+})
+
+const rejectLatePunchSchema = z.object({
+  reason: z.string().trim().min(1, 'Please provide a reason for rejecting the late punch.'),
+})
+
+type ApproveLatePunchValues = z.infer<typeof approveLatePunchSchema>
+type RejectLatePunchValues = z.infer<typeof rejectLatePunchSchema>
+
 export function LatePunchActions({ id, status }: { id: string; status: string }) {
   const router = useRouter()
   const [approveOpen, setApproveOpen] = useState(false)
-  const [creditDays, setCreditDays] = useState<'0.5' | '1'>('1')
-  const [approveReason, setApproveReason] = useState('')
   const [rejectOpen, setRejectOpen] = useState(false)
-  const [rejectReason, setRejectReason] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [approveError, setApproveError] = useState<string | null>(null)
+  const [rejectError, setRejectError] = useState<string | null>(null)
+
+  const approveForm = useForm<ApproveLatePunchValues>({
+    resolver: zodResolver(approveLatePunchSchema),
+    defaultValues: { creditDays: '1', reason: '' },
+  })
+  const rejectForm = useForm<RejectLatePunchValues>({
+    resolver: zodResolver(rejectLatePunchSchema),
+    defaultValues: { reason: '' },
+  })
+  const rejectReason = useWatch({ control: rejectForm.control, name: 'reason' })
 
   if (status !== 'PENDING') {
     return <span className="text-xs text-muted-foreground">{status}</span>
   }
 
-  async function handleApprove() {
-    setLoading(true)
+  const loading = approveForm.formState.isSubmitting || rejectForm.formState.isSubmitting
+  const approveAlert = Object.values(approveForm.formState.errors)[0]?.message || approveError
+  const rejectAlert = Object.values(rejectForm.formState.errors)[0]?.message || rejectError
+
+  async function handleApprove(values: ApproveLatePunchValues) {
+    setApproveError(null)
     try {
       const res = await fetch(`/api/attendance/late-punches/${id}/resolve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'APPROVE',
-          creditDays: Number(creditDays),
-          reason: approveReason.trim() ? approveReason.trim() : undefined,
+          creditDays: Number(values.creditDays),
+          reason: values.reason.trim() ? values.reason.trim() : undefined,
         }),
       })
-      const json = await res.json()
+      const json = await res.json().catch(() => ({}))
       if (!res.ok) {
-        toast({ title: 'Approval failed', description: json.error, variant: 'destructive' })
+        const msg = json.error || 'Approval failed'
+        setApproveError(msg)
+        toast({ title: 'Approval failed', description: msg, variant: 'destructive' })
       } else {
-        toast({ title: 'Late punch approved', description: `Queued ${creditDays} day credit for next payroll run.` })
+        toast({ title: 'Late punch approved', description: `Queued ${values.creditDays} day credit for next payroll run.` })
         setApproveOpen(false)
+        approveForm.reset({ creditDays: '1', reason: '' })
         router.refresh()
       }
     } catch {
+      setApproveError('Network error')
       toast({ title: 'Approval failed', description: 'Network error', variant: 'destructive' })
-    } finally {
-      setLoading(false)
     }
   }
 
-  async function handleReject() {
-    if (!rejectReason.trim()) {
-      toast({ title: 'Reason required', description: 'Please provide a reason for rejecting the late punch.', variant: 'destructive' })
-      return
-    }
-    setLoading(true)
+  async function handleReject(values: RejectLatePunchValues) {
+    setRejectError(null)
     try {
       const res = await fetch(`/api/attendance/late-punches/${id}/resolve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'REJECT', reason: rejectReason.trim() }),
+        body: JSON.stringify({ action: 'REJECT', reason: values.reason.trim() }),
       })
-      const json = await res.json()
+      const json = await res.json().catch(() => ({}))
       if (!res.ok) {
-        toast({ title: 'Rejection failed', description: json.error, variant: 'destructive' })
+        const msg = json.error || 'Rejection failed'
+        setRejectError(msg)
+        toast({ title: 'Rejection failed', description: msg, variant: 'destructive' })
       } else {
         toast({ title: 'Late punch rejected' })
         setRejectOpen(false)
+        rejectForm.reset({ reason: '' })
         router.refresh()
       }
     } catch {
+      setRejectError('Network error')
       toast({ title: 'Rejection failed', description: 'Network error', variant: 'destructive' })
-    } finally {
-      setLoading(false)
     }
   }
 
   return (
     <div className="flex items-center gap-1.5 justify-end">
-      <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
+      <Dialog open={approveOpen} onOpenChange={(next) => { setApproveOpen(next); setApproveError(null); approveForm.clearErrors() }}>
         <DialogTrigger asChild>
           <Button
             variant="ghost"
@@ -95,12 +122,16 @@ export function LatePunchActions({ id, status }: { id: string; status: string })
           <DialogHeader>
             <DialogTitle>Approve Late Punch</DialogTitle>
           </DialogHeader>
-          <div className="space-y-3">
+          <form onSubmit={approveForm.handleSubmit(handleApprove)} className="space-y-3">
+            {approveAlert && (
+              <p role="alert" aria-live="polite" className="text-xs text-destructive">
+                {approveAlert}
+              </p>
+            )}
             <div className="space-y-1.5">
               <Label>Credit Days to Grant</Label>
               <select
-                value={creditDays}
-                onChange={(e) => setCreditDays(e.target.value as '0.5' | '1')}
+                {...approveForm.register('creditDays')}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="1">1.0 Day (Full Credit)</option>
@@ -110,23 +141,22 @@ export function LatePunchActions({ id, status }: { id: string; status: string })
             <div className="space-y-1.5">
               <Label>Reason / Note (Optional)</Label>
               <Input
-                value={approveReason}
-                onChange={(e) => setApproveReason(e.target.value)}
                 placeholder="Reason or justification"
+                {...approveForm.register('reason')}
               />
             </div>
             <Button
+              type="submit"
               disabled={loading}
-              onClick={handleApprove}
               className="w-full bg-success hover:bg-success/90 text-xs text-success-foreground"
             >
               Confirm Approval
             </Button>
-          </div>
+          </form>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
+      <Dialog open={rejectOpen} onOpenChange={(next) => { setRejectOpen(next); setRejectError(null); rejectForm.clearErrors() }}>
         <DialogTrigger asChild>
           <Button
             variant="ghost"
@@ -141,24 +171,29 @@ export function LatePunchActions({ id, status }: { id: string; status: string })
           <DialogHeader>
             <DialogTitle>Reject Late Punch</DialogTitle>
           </DialogHeader>
-          <div className="space-y-3">
+          <form onSubmit={rejectForm.handleSubmit(handleReject, (errs) => { toast({ title: 'Reason required', description: errs.reason?.message || 'Please provide a reason for rejecting the late punch.', variant: 'destructive' }) })} className="space-y-3">
+            {rejectAlert && (
+              <p role="alert" aria-live="polite" className="text-xs text-destructive">
+                {rejectAlert}
+              </p>
+            )}
             <div className="space-y-1.5">
               <Label>Rejection Reason (Required)</Label>
               <Input
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
                 placeholder="Reason for rejecting late punch"
+                aria-invalid={Boolean(rejectForm.formState.errors.reason)}
+                {...rejectForm.register('reason')}
               />
             </div>
             <Button
+              type="submit"
               variant="destructive"
               disabled={loading || !rejectReason.trim()}
-              onClick={handleReject}
               className="w-full text-xs"
             >
               Confirm Rejection
             </Button>
-          </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>
