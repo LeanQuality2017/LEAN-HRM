@@ -16,42 +16,27 @@ const workReportReviewFormSchema = z.object({
   comment: z.string().trim().min(1, 'Feedback comment is required.').max(2000, 'Comment cannot exceed 2000 characters'),
 })
 
-type WorkReportReviewFormValues = z.infer<typeof workReportReviewFormSchema>
-
 export function ReviewReportButton({ id, existing }: { id: string; existing?: string }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
-  const {
-    register,
-    handleSubmit,
-    reset,
-    setError,
-    clearErrors,
-    formState: { errors, isSubmitting },
-  } = useForm<WorkReportReviewFormValues>({
+  const { register, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<z.infer<typeof workReportReviewFormSchema>>({
     resolver: zodResolver(workReportReviewFormSchema),
     defaultValues: { comment: '' },
   })
-
   const alertMessage = errors.comment?.message || serverError
 
-  async function onSubmit(values: WorkReportReviewFormValues) {
+  async function onSubmit(values: z.infer<typeof workReportReviewFormSchema>) {
     setServerError(null)
     const res = await fetch(`/api/work-reports/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ comment: values.comment }),
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ comment: values.comment }),
     })
     const json = await res.json()
     if (!res.ok) {
       const msg = json.error || 'Failed to post review'
       const matched = /^comment:\s*(.+)$/i.exec(msg)
-      if (matched) {
-        setError('comment', { message: matched[1] })
-      } else {
-        setServerError(msg)
-      }
+      if (matched) setError('comment', { message: matched[1] })
+      else setServerError(msg)
       return toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
     toast({ title: 'Review posted', description: 'Employee has been notified.' })
@@ -60,26 +45,14 @@ export function ReviewReportButton({ id, existing }: { id: string; existing?: st
     router.refresh()
   }
 
-  function onInvalid() {
-    setServerError(null)
-    toast({ title: 'Comment required', variant: 'destructive' })
-  }
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        setServerError(null)
-        clearErrors()
-      }}
-    >
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); setServerError(null); clearErrors() }}>
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="outline" className="min-h-11"><MessageSquare className="h-3.5 w-3.5 mr-1.5" /> Review</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader><DialogTitle>Review Work Report</DialogTitle></DialogHeader>
-        <form className="space-y-3" onSubmit={handleSubmit(onSubmit, onInvalid)}>
+        <form className="space-y-3" onSubmit={handleSubmit(onSubmit, () => { setServerError(null); toast({ title: 'Comment required', variant: 'destructive' }) })}>
           {alertMessage && (
             <p role="alert" aria-live="polite" className="text-xs text-destructive border border-destructive/30 bg-destructive/5 rounded-md px-3 py-2">
               {alertMessage}

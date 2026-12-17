@@ -21,40 +21,26 @@ const attendanceEditFormSchema = z.object({
   note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters'),
 })
 
-type AttendanceEditFormValues = z.infer<typeof attendanceEditFormSchema>
-
 export function AttendanceEditButton({ id, status, note }: { id: string; status: string; note: string | null }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const initialStatus = ATTENDANCE_STATUSES.includes(status as (typeof ATTENDANCE_STATUSES)[number])
     ? (status as (typeof ATTENDANCE_STATUSES)[number])
     : ATTENDANCE_STATUSES[0]
-  const {
-    register,
-    control,
-    handleSubmit,
-    reset,
-    setError,
-    clearErrors,
-    formState: { errors, isSubmitting },
-  } = useForm<AttendanceEditFormValues>({
+  const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<z.infer<typeof attendanceEditFormSchema>>({
     resolver: zodResolver(attendanceEditFormSchema),
     defaultValues: { status: initialStatus, note: note ?? '' },
   })
 
-  async function onSubmit(values: AttendanceEditFormValues) {
+  async function onSubmit(values: z.infer<typeof attendanceEditFormSchema>) {
     const res = await fetch(`/api/attendance?id=${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(values),
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values),
     })
     const json = await res.json()
     if (!res.ok) {
       const msg = json.error || 'Failed to update attendance'
       const matched = /^(status|note):\s*(.+)$/i.exec(msg)
-      if (matched) {
-        setError(matched[1] as keyof AttendanceEditFormValues, { message: matched[2] })
-      }
+      if (matched) setError(matched[1] as keyof typeof values, { message: matched[2] })
       return toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
     toast({ title: 'Attendance updated' })
@@ -64,16 +50,7 @@ export function AttendanceEditButton({ id, status, note }: { id: string; status:
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) {
-          clearErrors()
-          reset({ status: initialStatus, note: note ?? '' })
-        }
-      }}
-    >
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) { clearErrors(); reset({ status: initialStatus, note: note ?? '' }) } }}>
       <DialogTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="Edit attendance"><Pencil className="h-3.5 w-3.5" /></Button>
       </DialogTrigger>
@@ -82,26 +59,18 @@ export function AttendanceEditButton({ id, status, note }: { id: string; status:
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
           <div className="space-y-1.5">
             <Label>Status</Label>
-            <Controller
-              name="status"
-              control={control}
-              render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger aria-invalid={Boolean(errors.status)}><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {ATTENDANCE_STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replaceAll('_', ' ')}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              )}
-            />
+            <Controller name="status" control={control} render={({ field }) => (
+              <Select value={field.value} onValueChange={field.onChange}>
+                <SelectTrigger aria-invalid={Boolean(errors.status)}><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {ATTENDANCE_STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replaceAll('_', ' ')}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            )} />
           </div>
           <div className="space-y-1.5">
             <Label>Note</Label>
-            <Input
-              aria-invalid={Boolean(errors.note)}
-              placeholder="Reason for manual change"
-              {...register('note')}
-            />
+            <Input aria-invalid={Boolean(errors.note)} placeholder="Reason for manual change" {...register('note')} />
             {errors.note && <p className="text-xs text-destructive">{errors.note.message}</p>}
           </div>
           <Button type="submit" disabled={isSubmitting} className="w-full">Save</Button>

@@ -20,44 +20,28 @@ const announcementFormSchema = z.object({
   content: z.string().trim().min(1, 'Content is required.').max(2000, 'Content cannot exceed 2000 characters'),
 })
 
-type AnnouncementFormValues = z.infer<typeof announcementFormSchema>
-
 export function NewAnnouncementButton({ companies }: { companies: { id: string; name: string }[] }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
-  const {
-    register,
-    control,
-    handleSubmit,
-    reset,
-    setError,
-    clearErrors,
-    formState: { errors, isSubmitting },
-  } = useForm<AnnouncementFormValues>({
+  const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<z.infer<typeof announcementFormSchema>>({
     resolver: zodResolver(announcementFormSchema),
     defaultValues: { title: '', content: '', companyId: 'all' },
   })
+  const alertMessage = errors.title?.message || errors.content?.message || errors.companyId?.message || serverError
 
-  const alertMessage =
-    errors.title?.message || errors.content?.message || errors.companyId?.message || serverError
-
-  async function onSubmit(values: AnnouncementFormValues) {
+  async function onSubmit(values: z.infer<typeof announcementFormSchema>) {
     setServerError(null)
     const res = await fetch('/api/announcements', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...values, companyId: values.companyId === 'all' ? null : values.companyId }),
     })
     const json = await res.json()
     if (!res.ok) {
       const msg = json.error || 'Failed to publish announcement'
       const matched = /^(title|content|companyId):\s*(.+)$/i.exec(msg)
-      if (matched) {
-        setError(matched[1] as keyof AnnouncementFormValues, { message: matched[2] })
-      } else {
-        setServerError(msg)
-      }
+      if (matched) setError(matched[1] as keyof typeof values, { message: matched[2] })
+      else setServerError(msg)
       return toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
     toast({ title: 'Announcement published', description: 'Relevant users have been notified.' })
@@ -66,26 +50,14 @@ export function NewAnnouncementButton({ companies }: { companies: { id: string; 
     router.refresh()
   }
 
-  function onInvalid() {
-    setServerError(null)
-    toast({ title: 'Title & content required', variant: 'destructive' })
-  }
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        setServerError(null)
-        clearErrors()
-      }}
-    >
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); setServerError(null); clearErrors() }}>
       <DialogTrigger asChild>
         <Button type="button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> New Announcement</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>New Announcement</DialogTitle></DialogHeader>
-        <form className="space-y-3" onSubmit={handleSubmit(onSubmit, onInvalid)}>
+        <form className="space-y-3" onSubmit={handleSubmit(onSubmit, () => { setServerError(null); toast({ title: 'Title & content required', variant: 'destructive' }) })}>
           {alertMessage && (
             <p role="alert" aria-live="polite" className="text-xs text-destructive border border-destructive/30 bg-destructive/5 rounded-md px-3 py-2">
               {alertMessage}
