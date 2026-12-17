@@ -10,7 +10,7 @@ import { ROLE_LABELS } from '@/lib/constants'
 import {
   LayoutDashboard, Building2, Users, Package, BookMarked, CalendarCheck, CalendarX, FileText, Wallet,
   Briefcase, Target, GraduationCap, BookOpen, ReceiptIndianRupee, ClipboardCheck,
-  Handshake, Megaphone, Mail, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, Circle, type LucideIcon,
+  Handshake, Megaphone, Mail, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, Circle, ChevronRight, type LucideIcon,
 } from 'lucide-react'
 import { getVisibleNavItems, type EnabledModules } from '@/lib/nav'
 import { Button } from '@/components/ui/button'
@@ -63,6 +63,35 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/profile': UserCircle,
 }
 
+function formatSegmentLabel(segment: string): string {
+  return segment
+    .split('-')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
+function buildBreadcrumbs(
+  pathname: string | null,
+  items: ReturnType<typeof getVisibleNavItems>
+): Array<{ href: string; label: string; isLink: boolean }> {
+  const labelByHref = new Map<string, string>()
+  for (const item of items) {
+    if (item.href) labelByHref.set(item.href, item.label)
+  }
+
+  const segments = (pathname ?? '/').split('/').filter(Boolean)
+  return segments.map((segment, index) => {
+    const href = '/' + segments.slice(0, index + 1).join('/')
+    const knownLabel = labelByHref.get(href)
+    return {
+      href,
+      label: knownLabel ?? formatSegmentLabel(segment),
+      isLink: Boolean(knownLabel) && index < segments.length - 1,
+    }
+  })
+}
+
 function ShellNavLinks({
   user,
   enabledModules,
@@ -87,13 +116,13 @@ function ShellNavLinks({
   }, null)
 
   return (
-    <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
+    <nav className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
       {items.map((item, i) => {
         if (!item.href) {
           return (
             <div
               key={`sep-${i}-${item.label}`}
-              className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50 group-data-[collapsible=icon]:hidden"
+              className="px-2.5 pt-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground group-data-[collapsible=icon]:hidden"
             >
               {item.label}
             </div>
@@ -109,12 +138,12 @@ function ShellNavLinks({
             aria-current={isActive ? 'page' : undefined}
             title={item.label}
             className={cn(
-              'flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-              'min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar',
+              'flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors',
+              'min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
               'group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2',
               isActive
-                ? 'bg-sidebar-primary text-sidebar-primary-foreground shadow-xs'
-                : 'text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
             )}
           >
             <Icon className="h-4 w-4 shrink-0" />
@@ -136,6 +165,7 @@ export function AppShell({
   children: React.ReactNode
 }) {
   const router = useRouter()
+  const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement | null>(null)
   const drawerRef = useRef<HTMLElement | null>(null)
@@ -170,15 +200,16 @@ export function AppShell({
     companies.length === 1
       ? `${companies[0].code} · ${companies[0].type === 'INSTITUTE' ? 'T&P' : 'Normal'}`
       : `${companies.length} companies`
+  const breadcrumbs = buildBreadcrumbs(pathname, getVisibleNavItems(user.role, enabledModules))
 
   return (
     <SidebarProvider>
       <Sidebar collapsible="icon">
-        <aside aria-label="Sidebar navigation" className="flex flex-1 flex-col min-h-0">
-          <SidebarHeader className="h-14 flex-row items-center gap-2 border-b border-sidebar-border px-3">
+        <aside aria-label="Sidebar navigation" className="flex flex-1 flex-col min-h-0 bg-card text-card-foreground border-r border-border">
+          <SidebarHeader className="h-14 flex-row items-center gap-2 border-b border-border bg-card px-3">
             <Link
               href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'}
-              className="flex items-center gap-2.5 font-bold text-sidebar-foreground min-w-0"
+              className="flex items-center gap-2.5 font-bold text-card-foreground min-w-0"
             >
               <Image
                 src="/icons/lean-logo.png"
@@ -194,11 +225,11 @@ export function AppShell({
             </Link>
           </SidebarHeader>
 
-          <SidebarContent className="bg-sidebar">
+          <SidebarContent className="bg-card">
             <ShellNavLinks user={user} enabledModules={enabledModules} />
           </SidebarContent>
 
-          <SidebarFooter className="border-t border-sidebar-border p-2 group-data-[collapsible=icon]:hidden">
+          <SidebarFooter className="border-t border-zinc-200 dark:border-zinc-800 bg-card p-2 group-data-[collapsible=icon]:hidden">
             <PwaRegister />
           </SidebarFooter>
         </aside>
@@ -214,10 +245,10 @@ export function AppShell({
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
-            className="absolute left-0 top-0 bottom-0 w-64 bg-sidebar text-sidebar-foreground flex flex-col border-r border-sidebar-border"
+            className="absolute left-0 top-0 bottom-0 w-64 bg-card text-card-foreground flex flex-col border-r border-border animate-in slide-in-from-left duration-200"
           >
-            <div className="flex h-14 items-center justify-between px-4 border-b border-sidebar-border">
-              <span className="flex items-center gap-2.5 font-bold text-sidebar-foreground">
+            <div className="flex h-14 items-center justify-between px-4 border-b border-border">
+              <span className="flex items-center gap-2.5 font-bold text-card-foreground">
                 <Image
                   src="/icons/lean-logo.png"
                   alt="LEAN"
@@ -230,7 +261,7 @@ export function AppShell({
               <Button
                 variant="ghost"
                 size="icon"
-                className="min-h-11 min-w-11 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                className="min-h-11 min-w-11 text-card-foreground hover:bg-accent hover:text-accent-foreground"
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close navigation menu"
               >
@@ -242,7 +273,7 @@ export function AppShell({
               enabledModules={enabledModules}
               onNavigate={() => setMobileOpen(false)}
             />
-            <div className="px-2 pb-2 mt-auto border-t border-sidebar-border pt-2">
+            <div className="px-2 pb-2 mt-auto border-t border-zinc-200 dark:border-zinc-800 pt-2">
               <PwaRegister />
             </div>
           </aside>
@@ -305,6 +336,36 @@ export function AppShell({
             <span>{ledgerSummary}</span>
           </div>
 
+          {breadcrumbs.length > 0 && (
+            <nav
+              aria-label="Breadcrumb"
+              className="hidden md:flex items-center gap-1.5 border-l border-border pl-3 text-xs text-muted-foreground min-w-0"
+            >
+              {breadcrumbs.map((crumb, i) => (
+                <span key={crumb.href} className="flex items-center gap-1.5 min-w-0">
+                  {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />}
+                  {crumb.isLink ? (
+                    <Link
+                      href={crumb.href}
+                      className="truncate hover:text-foreground transition-colors"
+                    >
+                      {crumb.label}
+                    </Link>
+                  ) : (
+                    <span
+                      className={cn(
+                        'truncate',
+                        i === breadcrumbs.length - 1 && 'font-medium text-foreground'
+                      )}
+                    >
+                      {crumb.label}
+                    </span>
+                  )}
+                </span>
+              ))}
+            </nav>
+          )}
+
           <div className="ml-auto flex items-center gap-1">
             <Button
               variant="ghost"
@@ -325,32 +386,34 @@ export function AppShell({
               )}
             </Button>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="gap-2 px-2 min-h-11">
-                  {/* Preserved bg-teal-100 selector for phase1-ledger-shell.spec.ts */}
-                  <span className="w-7 h-7 rounded-full bg-teal-100 text-primary text-xs font-bold flex items-center justify-center">
-                    {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
-                  </span>
-                  <span className="hidden sm:block text-sm max-w-[140px] truncate">{user.name}</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuLabel>
-                  <div className="text-sm font-semibold">{user.name}</div>
-                  <div className="text-xs text-muted-foreground">{user.email}</div>
-                  <div className="mt-1 flex gap-1.5">
-                    <Badge className="text-[10px]">{ROLE_LABELS[user.role]}</Badge>
-                    {user.employeeCode && <Badge variant="outline" className="text-[10px]">{user.employeeCode}</Badge>}
-                  </div>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => router.push('/profile')}>My Profile</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => signOut({ callbackUrl: '/login' })} className="text-destructive">
-                  <LogOut className="h-4 w-4 mr-2" /> Sign out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div className="pl-2 border-l border-zinc-200 dark:border-zinc-800">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" className="gap-2 px-2 min-h-11">
+                    {/* Preserved bg-teal-100 selector for phase1-ledger-shell.spec.ts */}
+                    <span className="w-7 h-7 rounded-full bg-teal-100 text-primary text-xs font-bold flex items-center justify-center">
+                      {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
+                    </span>
+                    <span className="hidden sm:block text-sm max-w-[140px] truncate">{user.name}</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuLabel>
+                    <div className="text-sm font-semibold">{user.name}</div>
+                    <div className="text-xs text-muted-foreground">{user.email}</div>
+                    <div className="mt-1 flex gap-1.5">
+                      <Badge className="text-[10px]">{ROLE_LABELS[user.role]}</Badge>
+                      {user.employeeCode && <Badge variant="outline" className="text-[10px]">{user.employeeCode}</Badge>}
+                    </div>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => router.push('/profile')}>My Profile</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => signOut({ callbackUrl: '/login' })} className="text-destructive">
+                    <LogOut className="h-4 w-4 mr-2" /> Sign out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </header>
 
