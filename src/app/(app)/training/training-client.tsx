@@ -2,6 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { GraduationCap, Plus, Pencil, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -80,6 +83,57 @@ function toDateInput(iso: string | null): string {
   return iso ? iso.slice(0, 10) : ''
 }
 
+const trainingCategoryEnum = z.enum(TRAINING_CATEGORIES as [string, ...string[]])
+const trainingStatusEnum = z.enum(TRAINING_STATUSES as [string, ...string[]])
+
+const trainingFieldsShape = {
+  courseName: z.string().trim().min(1, 'Course name is required').max(160, 'Course name cannot exceed 160 characters'),
+  category: trainingCategoryEnum,
+  isMandatory: z.boolean(),
+  status: trainingStatusEnum,
+  dueDate: z.string(),
+  completedAt: z.string(),
+  expiresAt: z.string(),
+  provider: z.string().trim().max(120, 'Provider cannot exceed 120 characters'),
+  certificateRef: z.string().trim().max(120, 'Certificate reference cannot exceed 120 characters'),
+}
+
+function withExpiryCheck<T extends z.ZodTypeAny>(schema: T) {
+  return schema.superRefine((val, ctx) => {
+    const v = val as { status: string; completedAt: string; expiresAt: string }
+    if (v.status === TRAINING_STATUS.COMPLETED && v.completedAt && v.expiresAt && v.expiresAt < v.completedAt) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['expiresAt'], message: 'Expires at must be on or after completed at' })
+    }
+  })
+}
+
+const assignTrainingFormSchema = withExpiryCheck(
+  z.object({
+    companyId: z.string().trim().min(1, 'Company is required'),
+    employeeId: z.string().trim().min(1, 'Employee is required'),
+    ...trainingFieldsShape,
+  })
+)
+
+const updateTrainingFormSchema = withExpiryCheck(z.object(trainingFieldsShape))
+
+type AssignTrainingFormValues = z.infer<typeof assignTrainingFormSchema>
+type UpdateTrainingFormValues = z.infer<typeof updateTrainingFormSchema>
+
+function buildTrainingPayload(v: UpdateTrainingFormValues) {
+  return {
+    courseName: v.courseName,
+    category: v.category,
+    isMandatory: v.isMandatory,
+    status: v.status,
+    dueDate: v.dueDate || null,
+    completedAt: v.status === TRAINING_STATUS.COMPLETED ? v.completedAt || null : null,
+    expiresAt: v.expiresAt || null,
+    provider: v.provider || null,
+    certificateRef: v.certificateRef || null,
+  }
+}
+
 export function AssignTrainingButton({
   companies,
   employees,
@@ -102,11 +156,10 @@ export function AssignTrainingButton({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [serverError, setServerError] = useState<string | null>(null)
 
   const initialCompanyId = prefill?.companyId ?? companies[0]?.id ?? ''
-  const [form, setForm] = useState({
+  const defaultValues: AssignTrainingFormValues = {
     companyId: initialCompanyId,
     employeeId: prefill?.employeeId ?? '',
     courseName: prefill?.courseName ?? '',
@@ -118,48 +171,43 @@ export function AssignTrainingButton({
     expiresAt: '',
     provider: prefill?.provider ?? '',
     certificateRef: '',
+  }
+
+  const { register, control, handleSubmit, reset, setValue, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<AssignTrainingFormValues>({
+    resolver: zodResolver(assignTrainingFormSchema),
+    defaultValues,
   })
 
-  const eligibleEmployees = employees.filter((e) => e.companyIds.includes(form.companyId))
+  const [selectedCompanyId, selectedEmployeeId, selectedStatus] = useWatch({ control, name: ['companyId', 'employeeId', 'status'] })
+  const eligibleEmployees = employees.filter((e) => e.companyIds.includes(selectedCompanyId))
+  const alertMessage = Object.values(errors)[0]?.message || serverError
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setSaving(true)
-    setError(null)
+  async function onSubmit(values: AssignTrainingFormValues) {
+    setServerError(null)
     try {
       const res = await fetch('/api/training', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyId: form.companyId,
-          employeeId: form.employeeId,
-          courseName: form.courseName,
-          category: form.category,
-          isMandatory: form.isMandatory,
-          status: form.status,
-          dueDate: form.dueDate || null,
-          completedAt: form.status === TRAINING_STATUS.COMPLETED ? form.completedAt || null : null,
-          expiresAt: form.expiresAt || null,
-          provider: form.provider || null,
-          certificateRef: form.certificateRef || null,
-        }),
+        body: JSON.stringify({ companyId: values.companyId, employeeId: values.employeeId, ...buildTrainingPayload(values) }),
       })
       const json = (await res.json()) as { error?: string }
       if (!res.ok) {
-        setError(json.error || 'Failed to save training record')
+        const msg = json.error || 'Failed to save training record'
+        const matched = /^(companyId|employeeId|courseName|category|isMandatory|status|dueDate|completedAt|expiresAt|provider|certificateRef):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof AssignTrainingFormValues, { message: matched[2] })
+        else setServerError(msg)
         return
       }
+      reset(defaultValues)
       setOpen(false)
       router.refresh()
     } catch {
-      setError('Failed to save training record')
-    } finally {
-      setSaving(false)
+      setServerError('Failed to save training record')
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); setServerError(null); clearErrors(); if (!next) reset(defaultValues) }}>
       <DialogTrigger asChild>
         {iconOnly ? (
           <Button
@@ -187,105 +235,78 @@ export function AssignTrainingButton({
               : 'Assign or record internal training for an active employee in the selected company.'}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="space-y-3 text-sm">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3 text-sm">
           <div>
             <Label>Company</Label>
-            <Select
-              value={form.companyId}
-              onValueChange={(v) => setForm({ ...form, companyId: v, employeeId: '' })}
-              disabled={Boolean(prefill)}
-            >
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {companies.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.code} — {c.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Controller name="companyId" control={control} render={({ field }) => (
+              <Select value={field.value} onValueChange={(v) => { field.onChange(v); setValue('employeeId', '') }} disabled={Boolean(prefill)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {companies.map((c) => <SelectItem key={c.id} value={c.id}>{c.code} — {c.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            )} />
           </div>
           <div>
             <Label>Employee</Label>
-            <Select
-              value={form.employeeId}
-              onValueChange={(v) => setForm({ ...form, employeeId: v })}
-              disabled={Boolean(prefill)}
-            >
-              <SelectTrigger><SelectValue placeholder="Select employee" /></SelectTrigger>
-              <SelectContent>
-                {eligibleEmployees.map((emp) => (
-                  <SelectItem key={emp.id} value={emp.id}>
-                    {emp.employeeCode} — {emp.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Controller name="employeeId" control={control} render={({ field }) => (
+              <Select value={field.value} onValueChange={field.onChange} disabled={Boolean(prefill)}>
+                <SelectTrigger><SelectValue placeholder="Select employee" /></SelectTrigger>
+                <SelectContent>
+                  {eligibleEmployees.map((emp) => <SelectItem key={emp.id} value={emp.id}>{emp.employeeCode} — {emp.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            )} />
           </div>
           <div>
             <Label>Course Name</Label>
-            <Input value={form.courseName} onChange={(e) => setForm({ ...form, courseName: e.target.value })} required />
+            <Input aria-invalid={Boolean(errors.courseName)} {...register('courseName')} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Category</Label>
-              <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {TRAINING_CATEGORIES.map((cat) => (
-                    <SelectItem key={cat} value={cat}>{cat}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Controller name="category" control={control} render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TRAINING_CATEGORIES.map((cat) => <SelectItem key={cat} value={cat}>{cat}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )} />
             </div>
             <div>
               <Label>Status</Label>
-              <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {TRAINING_STATUSES.map((st) => (
-                    <SelectItem key={st} value={st}>{st}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Controller name="status" control={control} render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TRAINING_STATUSES.map((st) => <SelectItem key={st} value={st}>{st}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )} />
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Checkbox
-              id={`mandatory-${prefill ? 'renew' : 'new'}`}
-              checked={form.isMandatory}
-              onCheckedChange={(v) => setForm({ ...form, isMandatory: Boolean(v) })}
-            />
+            <Controller name="isMandatory" control={control} render={({ field }) => (
+              <Checkbox id={`mandatory-${prefill ? 'renew' : 'new'}`} checked={field.value} onCheckedChange={(v) => field.onChange(Boolean(v))} />
+            )} />
             <Label htmlFor={`mandatory-${prefill ? 'renew' : 'new'}`}>Mandatory compliance training</Label>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label>Due Date</Label>
-              <Input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
-            </div>
-            <div>
-              <Label>Expires At</Label>
-              <Input type="date" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} />
-            </div>
+            <div><Label>Due Date</Label><Input type="date" {...register('dueDate')} /></div>
+            <div><Label>Expires At</Label><Input type="date" aria-invalid={Boolean(errors.expiresAt)} {...register('expiresAt')} /></div>
           </div>
-          {form.status === TRAINING_STATUS.COMPLETED && (
-            <div>
-              <Label>Completed At</Label>
-              <Input type="date" value={form.completedAt} onChange={(e) => setForm({ ...form, completedAt: e.target.value })} />
-            </div>
+          {selectedStatus === TRAINING_STATUS.COMPLETED && (
+            <div><Label>Completed At</Label><Input type="date" {...register('completedAt')} /></div>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label>Provider</Label>
-              <Input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} />
-            </div>
-            <div>
-              <Label>Certificate Reference</Label>
-              <Input value={form.certificateRef} onChange={(e) => setForm({ ...form, certificateRef: e.target.value })} />
-            </div>
+            <div><Label>Provider</Label><Input {...register('provider')} /></div>
+            <div><Label>Certificate Reference</Label><Input {...register('certificateRef')} /></div>
           </div>
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {alertMessage && <p className="text-xs text-destructive">{alertMessage}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={saving || !form.employeeId}>{saving ? 'Saving…' : 'Save'}</Button>
+            <Button type="submit" disabled={isSubmitting || !selectedEmployeeId}>{isSubmitting ? 'Saving…' : 'Save'}</Button>
           </div>
         </form>
       </DialogContent>
@@ -296,9 +317,8 @@ export function AssignTrainingButton({
 function UpdateTrainingButton({ row }: { row: TrainingRow }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [form, setForm] = useState({
+  const [serverError, setServerError] = useState<string | null>(null)
+  const defaultValues: UpdateTrainingFormValues = {
     courseName: row.courseName,
     category: row.category,
     isMandatory: row.isMandatory,
@@ -308,44 +328,39 @@ function UpdateTrainingButton({ row }: { row: TrainingRow }) {
     expiresAt: toDateInput(row.expiresAt),
     provider: row.provider ?? '',
     certificateRef: row.certificateRef ?? '',
+  }
+  const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<UpdateTrainingFormValues>({
+    resolver: zodResolver(updateTrainingFormSchema),
+    defaultValues,
   })
+  const selectedStatus = useWatch({ control, name: 'status' })
+  const alertMessage = Object.values(errors)[0]?.message || serverError
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setSaving(true)
-    setError(null)
+  async function onSubmit(values: UpdateTrainingFormValues) {
+    setServerError(null)
     try {
       const res = await fetch(`/api/training/${encodeURIComponent(row.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          courseName: form.courseName,
-          category: form.category,
-          isMandatory: form.isMandatory,
-          status: form.status,
-          dueDate: form.dueDate || null,
-          completedAt: form.status === TRAINING_STATUS.COMPLETED ? form.completedAt || null : null,
-          expiresAt: form.expiresAt || null,
-          provider: form.provider || null,
-          certificateRef: form.certificateRef || null,
-        }),
+        body: JSON.stringify(buildTrainingPayload(values)),
       })
       const json = (await res.json()) as { error?: string }
       if (!res.ok) {
-        setError(json.error || 'Failed to update training')
+        const msg = json.error || 'Failed to update training'
+        const matched = /^(courseName|category|isMandatory|status|dueDate|completedAt|expiresAt|provider|certificateRef):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof UpdateTrainingFormValues, { message: matched[2] })
+        else setServerError(msg)
         return
       }
       setOpen(false)
       router.refresh()
     } catch {
-      setError('Failed to update training')
-    } finally {
-      setSaving(false)
+      setServerError('Failed to update training')
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); setServerError(null); clearErrors(); if (!next) reset(defaultValues) }}>
       <DialogTrigger asChild>
         <Button type="button" variant="ghost" size="icon" aria-label={`Update ${row.courseName}`} title="Update / Complete / Waive" className="min-h-11 min-w-11">
           <Pencil className="h-3.5 w-3.5" />
@@ -358,73 +373,56 @@ function UpdateTrainingButton({ row }: { row: TrainingRow }) {
             {row.employee.user.name} ({row.employee.employeeCode}) · {row.company.code}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="space-y-3 text-sm">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3 text-sm">
           <div>
             <Label>Course Name</Label>
-            <Input value={form.courseName} onChange={(e) => setForm({ ...form, courseName: e.target.value })} required />
+            <Input aria-invalid={Boolean(errors.courseName)} {...register('courseName')} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Category</Label>
-              <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {TRAINING_CATEGORIES.map((cat) => (
-                    <SelectItem key={cat} value={cat}>{cat}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Controller name="category" control={control} render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TRAINING_CATEGORIES.map((cat) => <SelectItem key={cat} value={cat}>{cat}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )} />
             </div>
             <div>
               <Label>Status</Label>
-              <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {TRAINING_STATUSES.map((st) => (
-                    <SelectItem key={st} value={st}>{st}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Controller name="status" control={control} render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TRAINING_STATUSES.map((st) => <SelectItem key={st} value={st}>{st}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )} />
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Checkbox
-              id={`mandatory-edit-${row.id}`}
-              checked={form.isMandatory}
-              onCheckedChange={(v) => setForm({ ...form, isMandatory: Boolean(v) })}
-            />
+            <Controller name="isMandatory" control={control} render={({ field }) => (
+              <Checkbox id={`mandatory-edit-${row.id}`} checked={field.value} onCheckedChange={(v) => field.onChange(Boolean(v))} />
+            )} />
             <Label htmlFor={`mandatory-edit-${row.id}`}>Mandatory compliance training</Label>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label>Due Date</Label>
-              <Input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
-            </div>
-            <div>
-              <Label>Expires At</Label>
-              <Input type="date" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} />
-            </div>
+            <div><Label>Due Date</Label><Input type="date" {...register('dueDate')} /></div>
+            <div><Label>Expires At</Label><Input type="date" aria-invalid={Boolean(errors.expiresAt)} {...register('expiresAt')} /></div>
           </div>
-          {form.status === TRAINING_STATUS.COMPLETED && (
-            <div>
-              <Label>Completed At</Label>
-              <Input type="date" value={form.completedAt} onChange={(e) => setForm({ ...form, completedAt: e.target.value })} />
-            </div>
+          {selectedStatus === TRAINING_STATUS.COMPLETED && (
+            <div><Label>Completed At</Label><Input type="date" {...register('completedAt')} /></div>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label>Provider</Label>
-              <Input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} />
-            </div>
-            <div>
-              <Label>Certificate Reference</Label>
-              <Input value={form.certificateRef} onChange={(e) => setForm({ ...form, certificateRef: e.target.value })} />
-            </div>
+            <div><Label>Provider</Label><Input {...register('provider')} /></div>
+            <div><Label>Certificate Reference</Label><Input {...register('certificateRef')} /></div>
           </div>
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {alertMessage && <p className="text-xs text-destructive">{alertMessage}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+            <Button type="submit" disabled={isSubmitting}>{isSubmitting ? 'Saving…' : 'Save'}</Button>
           </div>
         </form>
       </DialogContent>
