@@ -9,8 +9,8 @@ import { ADMIN_ROLES, FEE_KIND, FEE_STATUS, fmtDate, fmtMoney, HR_ROLES } from '
 import { ReceiptIndianRupee, IndianRupee, TrendingUp, Download } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
-import { serializeMoney, toDecimal, ZERO } from '@/lib/payroll/money'
-import { toZonedParts } from '@/lib/attendance/timezone'
+import { serializeMoney, toDecimal, ZERO } from '@/lib/shared/money'
+import { toZonedParts } from '@/lib/shared/timezone'
 
 function feeStatusText(status: string) {
   const map: Record<string, string> = {

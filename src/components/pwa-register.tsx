@@ -67,7 +67,7 @@ export function PwaRegister() {
         className="h-7 px-1.5 text-xs font-medium text-foreground hover:text-foreground hover:bg-muted flex items-center gap-1.5 flex-1 justify-start"
       >
         <Download className="h-3.5 w-3.5 text-foreground shrink-0" />
-        <span className="truncate">Install UniHR</span>
+        <span className="truncate">Install LEAN CUBE</span>
       </Button>
       <button
         onClick={() => setDismissed(true)}

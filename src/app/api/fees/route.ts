@@ -19,7 +19,7 @@ import {
   uniqueConflictMessage,
   writeFeeAudit,
 } from '@/lib/institute/fee-ledger'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 
 const feeInclude = {
   student: { select: { name: true, code: true } },

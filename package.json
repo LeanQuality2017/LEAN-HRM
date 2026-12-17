@@ -18,6 +18,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
+    "db:seed:minimal": "npx tsx scripts/seed-minimal-dev.ts",
     "devtools:mcp": "npx -y chrome-devtools-mcp@latest",
     "preflight": "node scripts/preflight.mjs",
     "preflight:full": "node scripts/preflight.mjs --full",

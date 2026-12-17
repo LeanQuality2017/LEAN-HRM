@@ -60,6 +60,8 @@ model Company {
   companyMailOAuthStates CompanyMailOAuthState[]
   assets                 Asset[]
   employeeTrainings      EmployeeTraining[]
+  leaveAccrualRuns       LeaveAccrualRun[]
+  leaveAccrualLedgers    LeaveAccrualLedger[]
 }
 
 model Department {
@@ -121,6 +123,8 @@ model User {
   assetsClosed              AssetAssignment[] @relation("AssetCloser")
   trainingsCreated          EmployeeTraining[] @relation("TrainingCreator")
   trainingsUpdated          EmployeeTraining[] @relation("TrainingUpdater")
+  leaveAccrualRunsStarted   LeaveAccrualRun[]  @relation("LeaveAccrualRunStarter")
+  leaveAccrualLedgers       LeaveAccrualLedger[] @relation("LeaveAccrualLedgerActor")
 }
 
 model Employee {
@@ -163,6 +167,7 @@ model Employee {
   companyMailOAuthStates CompanyMailOAuthState[]
   assetAssignments       AssetAssignment[]
   trainings              EmployeeTraining[]
+  leaveAccrualLedgers    LeaveAccrualLedger[]
 }
 
 // Shared employees: one person can work for multiple companies; single login
@@ -234,10 +239,11 @@ model LeaveType {
   daysPerYear Int     @default(12)
   isUnpaid    Boolean @default(false)
 
-  company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  requests    LeaveRequest[]
-  accrualRule LeaveAccrualRule?
-  balances    LeaveBalance[]
+  company        Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  requests       LeaveRequest[]
+  accrualRule    LeaveAccrualRule?
+  balances       LeaveBalance[]
+  accrualLedgers LeaveAccrualLedger[]
 
   @@unique([companyId, name])
 }
@@ -277,6 +283,57 @@ model LeaveBalance {
   @@unique([employeeId, leaveTypeId, year])
   @@index([employeeId, year])
   @@index([leaveTypeId])
+}
+
+model LeaveAccrualRun {
+  id               String    @id @default(cuid())
+  companyId        String
+  year             Int
+  month            Int
+  dryRun           Boolean   @default(false)
+  status           String    @default("RUNNING") // RUNNING | COMPLETED | PARTIAL_FAILED | FAILED
+  totalEmployees   Int       @default(0)
+  processedRecords Int       @default(0)
+  creditedRecords  Int       @default(0)
+  skippedRecords   Int       @default(0)
+  writtenRecords   Int       @default(0)
+  errorSummary     String?
+  startedById      String?
+  startedAt        DateTime  @default(now())
+  finishedAt       DateTime?
+
+  company   Company              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  startedBy User?                @relation("LeaveAccrualRunStarter", fields: [startedById], references: [id], onDelete: SetNull)
+  entries   LeaveAccrualLedger[]
+
+  @@index([companyId, year, month])
+  @@index([companyId, status])
+}
+
+model LeaveAccrualLedger {
+  id           String   @id @default(cuid())
+  companyId    String
+  employeeId   String
+  leaveTypeId  String
+  year         Int
+  month        Int      // 1..12 for ACCRUAL; 0 for OPENING_LEGACY
+  entryType    String   // ACCRUAL | OPENING_LEGACY
+  deltaDays    Decimal  @db.Decimal(6, 2)
+  ruleSnapshot String?
+  reason       String?
+  runId        String?
+  actorUserId  String?
+  createdAt    DateTime @default(now())
+
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee  Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveType LeaveType        @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  run       LeaveAccrualRun? @relation(fields: [runId], references: [id], onDelete: Restrict)
+  actor     User?            @relation("LeaveAccrualLedgerActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, year, month])
+  @@index([employeeId, leaveTypeId, year, month])
+  @@index([runId])
 }
 
 model LeaveRequest {

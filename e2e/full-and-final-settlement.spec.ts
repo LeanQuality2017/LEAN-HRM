@@ -260,6 +260,25 @@ test.describe('Full and Final Settlement (E2E)', () => {
         await expect(stmtDialog).toContainText('₹')
         await stmtDialog.getByRole('button', { name: 'Close' }).first().click()
 
+        // Verify statement API loads cleanly (HTTP 200) for inline and download
+        const stmtRes = await page.request.get(`/api/payroll/settlement/${caseId}/statement`)
+        expect(stmtRes.status()).toBe(200)
+        expect(stmtRes.headers()['content-disposition']).toContain('inline')
+
+        const downloadRes = await page.request.get(`/api/payroll/settlement/${caseId}/statement?download=1`)
+        expect(downloadRes.status()).toBe(200)
+        expect(downloadRes.headers()['content-disposition']).toContain('attachment')
+
+        // Statements are manually delivered; employee role has no self-service statement access
+        const empContext = await browser.newContext({ storageState: '.playwright/auth/employee.json' })
+        try {
+          const empPage = await empContext.newPage()
+          const empStmtRes = await empPage.request.get(`/api/payroll/settlement/${caseId}/statement`)
+          expect(empStmtRes.status()).toBe(403)
+        } finally {
+          await empContext.close()
+        }
+
         await assertNoHorizontalOverflow(page)
       } finally {
         await context.close()

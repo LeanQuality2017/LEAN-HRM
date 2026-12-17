@@ -13,7 +13,7 @@ import {
   type ResolvedShift,
 } from '@/lib/attendance'
 import { getCompanyDayStatus } from '@/lib/calendar'
-import { startOfZonedDay } from '@/lib/attendance/timezone'
+import { startOfZonedDay } from '@/lib/shared/timezone'
 import { isAttendanceLocked } from '@/lib/attendance/lock'
 
 // NOTE: POST /api/attendance/sync is a machine-to-machine biometric device endpoint

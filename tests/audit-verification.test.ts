@@ -168,7 +168,8 @@ describe('Security & Edge-Case Verification Suite', () => {
   describe('6. Student Enrollment Without Payment (BUSINESS LOGIC / INSTITUTE)', () => {
     it('creates and sets student status to ENROLLED with zero payment received', async () => {
       const { POST } = await import('@/lib/../app/api/students/route')
-      setAuthContext({ userId: 'usr_super', role: ROLES.SUPER_ADMIN, employeeId: null, name: 'Super Admin' })
+      setAuthContext({ userId: 'usr_hr', role: ROLES.HR, employeeId: null, name: 'Institute HR' })
+      mockDb.userCompanyScope.findMany.mockResolvedValueOnce([{ companyId: 'comp_1' }])
 
       mockDb.student.count.mockResolvedValueOnce(5)
       mockDb.student.create.mockImplementationOnce((args: any) => ({

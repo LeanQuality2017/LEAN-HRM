@@ -10,14 +10,9 @@
 ### Primary Authority
 - **`docs/ui/UI-GUIDELINES.md` (This document)**: Authoritative UI standard for UniHR design tokens, component standards, accessibility, responsiveness, and interaction rules.
 
-### Optional Supporting Resources & Boundaries
-The repository includes three optional supporting resources that provide design ideas and best practices:
-1. **`./antislop.md`**: Optional UI-quality guidance preventing generic AI-generated interface bloat.
-   - *Boundary:* Any antislop automated installer, script, or automatic file modification requires explicit owner approval. Never run automated install scripts.
-2. **`my-ai-skills/motionsites-web-builder/`**: Optional UI inspiration for cinematic layouts and landing pages before production.
-   - *Boundary:* Inspiration only. Decorative animations, heavy 3D canvases, or unapproved styling patterns must not be added to enterprise administrative screens.
-3. **`.agents/skills/modern-web-guidance/`**: Optional skill reference for modern HTML/CSS/DOM APIs and accessibility patterns.
-   - *Boundary:* Reference for web platform capabilities. Cannot override UniHR UI standards, architecture, or security requirements.
+### Current workspace decisions and project skills
+
+For the authenticated LEAN CUBE shell, [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) supersedes conflicting legacy palette and layout examples below. Keep general accessibility and component standards. See the project root AGENTS.md for the task-specific skill list. Apply antislop.md as a quality filter without running installers.
 
 > [!IMPORTANT]
 > **Non-Negotiable Rule:** Optional skills and external references **cannot override** UniHR UI standards, owner-approved decisions, architecture, or security requirements. Network installations, package installations, and external commands with significant effects require explicit owner approval.

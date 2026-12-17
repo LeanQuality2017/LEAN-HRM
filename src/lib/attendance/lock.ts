@@ -1,7 +1,7 @@
 import { Prisma, PrismaClient } from '@prisma/client'
 import { db } from '@/lib/db'
 import { ApiError } from '@/lib/api-auth'
-import { normalizeDateKey, DEFAULT_TIMEZONE } from '@/lib/calendar'
+import { normalizeDateKey, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 
 const LOCKED_PAYROLL_STATUSES = ['LOCKED', 'PROCESSED', 'PAID']
 

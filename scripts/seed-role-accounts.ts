@@ -11,19 +11,24 @@
  *    so no unique-collision failures.
  *
  * SAFETY
- *  - Refuses unless SEED_ROLE_ACCOUNTS=true
- *  - Refuses when NODE_ENV=production
- *  - Refuses unless the database name is allowlisted
- *  - Idempotent: re-running resets the password, never duplicates
+ *  - Refuses unless NODE_ENV is explicitly 'development' or 'test' (and APP_ENV/VERCEL_ENV !== 'production')
+ *  - Refuses unless ALLOW_DEMO_SEED=true and SEED_ROLE_ACCOUNTS=true
+ *  - Refuses unless DATABASE_URL targets an explicit non-production host, port, database, and user (never bare 'unihr')
+ *  - Idempotent: re-running resets the password, never duplicates, preserves existing LeaveBalance.credited
  *
  * USAGE (PowerShell, from X:\LEAN-HRM)
+ *   $env:NODE_ENV = "development"
+ *   $env:ALLOW_DEMO_SEED = "true"
  *   $env:SEED_ROLE_ACCOUNTS = "true"
- *   $env:DATABASE_URL = "postgresql://unihr:unihr@localhost:5432/unihr?schema=public&sslmode=disable"
+ *   $env:DATABASE_URL = "postgresql://unihr:unihr@localhost:5432/unihr_demo?schema=public&sslmode=disable"
  *   npx tsx scripts/seed-role-accounts.ts
  */
 
 import { PrismaClient, Prisma } from '@prisma/client'
 import { randomBytes, scryptSync } from 'crypto'
+import { pathToFileURL } from 'node:url'
+import path from 'node:path'
+import { LEAVE_ACCRUAL_ENTRY_TYPE } from '../src/lib/constants'
 
 function hashPassword(password: string): string {
   const salt = randomBytes(16).toString('hex')
@@ -31,7 +36,113 @@ function hashPassword(password: string): string {
   return `${salt}:${hash}`
 }
 
-const prisma = new PrismaClient()
+const ALLOWED_SEED_NODE_ENVS = new Set(['development', 'test'])
+const ALLOWED_ROLE_SEED_HOSTS = new Set(['localhost', '127.0.0.1'])
+const ALLOWED_ROLE_SEED_PORTS = new Set(['5432', '5433'])
+const ALLOWED_ROLE_SEED_USERS = new Set(['unihr', 'unihr_tester'])
+const ALLOWED_ROLE_SEED_DB_PATTERN = /^(unihr_(test|demo|ui)|[a-z0-9_]+_demo)$/
+
+export function assertRoleSeedEnvironment(
+  env: Record<string, string | undefined> = process.env
+): void {
+  const nodeEnv = env.NODE_ENV?.trim()
+  if (!nodeEnv || !ALLOWED_SEED_NODE_ENVS.has(nodeEnv)) {
+    throw new Error(
+      `FATAL: refusing to seed role accounts when NODE_ENV=${nodeEnv ?? 'unset'} (only development or test allowed).`
+    )
+  }
+  if (
+    env.APP_ENV?.trim().toLowerCase() === 'production' ||
+    env.VERCEL_ENV?.trim().toLowerCase() === 'production'
+  ) {
+    throw new Error('FATAL: refusing to seed role accounts in production.')
+  }
+  if (env.ALLOW_DEMO_SEED !== 'true') {
+    throw new Error('FATAL: set ALLOW_DEMO_SEED=true to run this script.')
+  }
+  if (env.SEED_ROLE_ACCOUNTS !== 'true') {
+    throw new Error('FATAL: set SEED_ROLE_ACCOUNTS=true to run this script.')
+  }
+}
+
+export function assertRoleSeedDatabaseName(dbName: string): void {
+  if (!ALLOWED_ROLE_SEED_DB_PATTERN.test(dbName)) {
+    throw new Error(`FATAL: database "${dbName}" is not allowlisted for role account seeding.`)
+  }
+}
+
+export function assertRoleSeedUser(dbUser: string): void {
+  if (!ALLOWED_ROLE_SEED_USERS.has(dbUser)) {
+    throw new Error(`FATAL: user "${dbUser || '(empty)'}" is not allowlisted for role account seeding.`)
+  }
+}
+
+export function assertRoleSeedConnectedTarget(
+  connected: { dbName: string; dbUser: string },
+  targetUrl: { database: string; user: string }
+): void {
+  assertRoleSeedDatabaseName(connected.dbName)
+  if (connected.dbName !== targetUrl.database) {
+    throw new Error(
+      `FATAL: connected database "${connected.dbName}" does not match DATABASE_URL database "${targetUrl.database}".`
+    )
+  }
+  assertRoleSeedUser(connected.dbUser)
+  if (connected.dbUser !== targetUrl.user) {
+    throw new Error(
+      `FATAL: connected user "${connected.dbUser}" does not match DATABASE_URL user "${targetUrl.user}".`
+    )
+  }
+}
+
+export function assertRoleSeedDatabaseUrl(rawUrl: string | undefined): {
+  host: string
+  port: string
+  database: string
+  user: string
+} {
+  const trimmed = rawUrl?.trim()
+  if (!trimmed) {
+    throw new Error('FATAL: DATABASE_URL is required and must target an allowlisted non-production database.')
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    throw new Error('FATAL: DATABASE_URL is not a valid URL.')
+  }
+
+  if (parsed.protocol !== 'postgresql:' && parsed.protocol !== 'postgres:') {
+    throw new Error(`FATAL: DATABASE_URL protocol "${parsed.protocol}" is not allowed.`)
+  }
+
+  const host = parsed.hostname.toLowerCase()
+  const port = parsed.port || '5432'
+  const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''))
+  const user = decodeURIComponent(parsed.username)
+
+  if (!ALLOWED_ROLE_SEED_HOSTS.has(host)) {
+    throw new Error(`FATAL: DATABASE_URL host "${host}" is not in the non-production allowlist.`)
+  }
+  if (!ALLOWED_ROLE_SEED_PORTS.has(port)) {
+    throw new Error(`FATAL: DATABASE_URL port "${port}" is not in the non-production allowlist.`)
+  }
+  if (!ALLOWED_ROLE_SEED_USERS.has(user)) {
+    throw new Error(`FATAL: DATABASE_URL user "${user || '(empty)'}" is not in the non-production allowlist.`)
+  }
+  assertRoleSeedDatabaseName(database)
+
+  return { host, port, database, user }
+}
+
+export function assertRoleSeedTarget(
+  env: Record<string, string | undefined> = process.env
+): { host: string; port: string; database: string; user: string } {
+  assertRoleSeedEnvironment(env)
+  return assertRoleSeedDatabaseUrl(env.DATABASE_URL)
+}
+
 const PASSWORD = 'UniHR@2026'
 
 type CompanySlot = 'primary' | 'secondary' | 'institute'
@@ -65,7 +176,7 @@ const SPECS: Spec[] = [
 
 const d = (y: number, m: number, day: number) => new Date(Date.UTC(y, m - 1, day))
 
-async function nextEmployeeCode(prefix: string): Promise<string> {
+async function nextEmployeeCode(prisma: PrismaClient, prefix: string): Promise<string> {
   for (let i = 1001; i < 9999; i++) {
     const code = `${prefix}${String(i).padStart(4, '0')}`
     const hit = await prisma.employee.findUnique({ where: { employeeCode: code } })
@@ -74,7 +185,7 @@ async function nextEmployeeCode(prefix: string): Promise<string> {
   throw new Error('no free employee code')
 }
 
-function ensureGeneralShift(companyId: string) {
+function ensureGeneralShift(prisma: PrismaClient, companyId: string) {
   return prisma.shift.upsert({
     where: { companyId_name: { companyId, name: 'General Shift' } },
     update: {},
@@ -91,22 +202,187 @@ function ensureGeneralShift(companyId: string) {
   })
 }
 
-async function main() {
-  if (process.env.NODE_ENV === 'production') {
-    console.error('FATAL: refusing to seed role accounts in production.')
-    process.exit(1)
+export const ROLE_SEED_LEAVE_DEFS = [
+  { name: 'Casual Leave', days: 12, unpaid: false },
+  { name: 'Sick Leave', days: 8, unpaid: false },
+  { name: 'Earned Leave', days: 15, unpaid: false },
+  { name: 'Loss of Pay', days: 0, unpaid: true },
+] as const
+
+export interface SeedLeaveTxClient {
+  $queryRaw?: Prisma.TransactionClient['$queryRaw']
+  leaveType: {
+    upsert: Prisma.TransactionClient['leaveType']['upsert']
   }
-  if (process.env.SEED_ROLE_ACCOUNTS !== 'true') {
-    console.error('FATAL: set SEED_ROLE_ACCOUNTS=true to run this script.')
-    process.exit(1)
+  leaveBalance: {
+    findUnique: Prisma.TransactionClient['leaveBalance']['findUnique']
+    create: Prisma.TransactionClient['leaveBalance']['create']
+  }
+  leaveAccrualLedger: {
+    findMany: Prisma.TransactionClient['leaveAccrualLedger']['findMany']
+    create: Prisma.TransactionClient['leaveAccrualLedger']['create']
+  }
+}
+
+export interface SeedLeaveClient {
+  $transaction: <T>(fn: (tx: SeedLeaveTxClient) => Promise<T>) => Promise<T>
+}
+
+export interface SeedLeaveBalancesResult {
+  createdBalances: number
+  createdOpeningEntries: number
+  preservedBalances: number
+}
+
+export async function seedRoleLeaveBalances(params: {
+  client: SeedLeaveClient
+  assignments: Array<{ companyId: string; employeeId: string }>
+  year?: number
+  env?: Record<string, string | undefined>
+}): Promise<SeedLeaveBalancesResult> {
+  const { client, assignments, year = new Date().getUTCFullYear(), env = process.env } = params
+  assertRoleSeedTarget(env)
+
+  const employeesByCompany = new Map<string, string[]>()
+  for (const { companyId, employeeId } of assignments) {
+    const list = employeesByCompany.get(companyId) ?? []
+    if (!list.includes(employeeId)) list.push(employeeId)
+    employeesByCompany.set(companyId, list)
   }
 
-  const dbName = (await prisma.$queryRaw<Array<{ db: string }>>`SELECT current_database() AS db`)[0]?.db ?? ''
-  if (!/^(unihr|unihr_test|unihr_ui|[a-z0-9_]+_demo)$/.test(dbName)) {
-    console.error(`FATAL: database "${dbName}" is not allowlisted.`)
-    process.exit(1)
-  }
-  console.log(`Target database : ${dbName}`)
+  return client.$transaction(async (tx) => {
+    let createdBalances = 0
+    let createdOpeningEntries = 0
+    let preservedBalances = 0
+
+    for (const [companyId, employeeIds] of employeesByCompany.entries()) {
+      for (const def of ROLE_SEED_LEAVE_DEFS) {
+        const lt = await tx.leaveType.upsert({
+          where: { companyId_name: { companyId, name: def.name } },
+          update: {},
+          create: { companyId, name: def.name, daysPerYear: def.days, isUnpaid: def.unpaid },
+        })
+        if (def.unpaid) continue
+
+        const seededCredited = new Prisma.Decimal(def.days.toFixed(2))
+
+        for (const employeeId of employeeIds) {
+          if (typeof tx.$queryRaw === 'function') {
+            await tx.$queryRaw`
+              SELECT id FROM "LeaveBalance"
+              WHERE "employeeId" = ${employeeId} AND "leaveTypeId" = ${lt.id} AND "year" = ${year}
+              FOR UPDATE
+            `
+          }
+
+          const existingBalance = await tx.leaveBalance.findUnique({
+            where: { employeeId_leaveTypeId_year: { employeeId, leaveTypeId: lt.id, year } },
+            select: { id: true, credited: true, lastAccruedMonth: true },
+          })
+
+          const ledgerEntries = await tx.leaveAccrualLedger.findMany({
+            where: { employeeId, leaveTypeId: lt.id, year },
+            select: { id: true, entryType: true, deltaDays: true },
+          })
+
+          const ledgerSum = ledgerEntries.reduce(
+            (acc, entry) => acc.plus(new Prisma.Decimal(entry.deltaDays.toString())),
+            new Prisma.Decimal('0.00')
+          )
+          const openingEntries = ledgerEntries.filter(
+            (entry) => entry.entryType === LEAVE_ACCRUAL_ENTRY_TYPE.OPENING_LEGACY
+          )
+          const accrualEntries = ledgerEntries.filter(
+            (entry) => entry.entryType === LEAVE_ACCRUAL_ENTRY_TYPE.ACCRUAL
+          )
+
+          if (!existingBalance) {
+            if (ledgerEntries.length > 0) {
+              throw new Error(
+                `Mismatched ledger state for employee ${employeeId} leaveType ${lt.id} year ${year}: ${ledgerEntries.length} ledger entry(ies) exist without a LeaveBalance row.`
+              )
+            }
+
+            await tx.leaveBalance.create({
+              data: {
+                employeeId,
+                leaveTypeId: lt.id,
+                year,
+                credited: seededCredited,
+                carriedForward: new Prisma.Decimal('0.00'),
+                used: new Prisma.Decimal('0.00'),
+                lapsed: new Prisma.Decimal('0.00'),
+              },
+            })
+            createdBalances++
+
+            await tx.leaveAccrualLedger.create({
+              data: {
+                companyId,
+                employeeId,
+                leaveTypeId: lt.id,
+                year,
+                month: 0,
+                entryType: LEAVE_ACCRUAL_ENTRY_TYPE.OPENING_LEGACY,
+                deltaDays: seededCredited,
+                reason: 'Role account seed opening balance',
+                runId: null,
+                actorUserId: null,
+              },
+            })
+            createdOpeningEntries++
+            continue
+          }
+
+          const existingCredited = new Prisma.Decimal(
+            existingBalance.credited.toString()
+          ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+
+          if (openingEntries.length > 1) {
+            throw new Error(
+              `Ambiguous ledger state for employee ${employeeId} leaveType ${lt.id} year ${year}: found ${openingEntries.length} OPENING_LEGACY entries.`
+            )
+          }
+          if (accrualEntries.length > 0 && openingEntries.length === 0) {
+            throw new Error(
+              `Ambiguous ledger state for employee ${employeeId} leaveType ${lt.id} year ${year}: ACCRUAL entries exist without an OPENING_LEGACY entry.`
+            )
+          }
+          if (
+            ledgerEntries.length === 0 &&
+            (existingCredited.greaterThan(0) || existingBalance.lastAccruedMonth !== null)
+          ) {
+            throw new Error(
+              `Mismatched ledger state for employee ${employeeId} leaveType ${lt.id} year ${year}: existing LeaveBalance (credited=${existingCredited.toFixed(2)}, lastAccruedMonth=${existingBalance.lastAccruedMonth}) has no OPENING_LEGACY ledger entry; refusing to silently snapshot.`
+            )
+          }
+          if (!ledgerSum.equals(existingCredited)) {
+            throw new Error(
+              `Mismatched ledger state for employee ${employeeId} leaveType ${lt.id} year ${year}: LeaveBalance.credited=${existingCredited.toFixed(2)} does not match ledger sum=${ledgerSum.toFixed(2)}.`
+            )
+          }
+
+          preservedBalances++
+        }
+      }
+    }
+
+    return { createdBalances, createdOpeningEntries, preservedBalances }
+  })
+}
+
+async function main() {
+  const targetUrl = assertRoleSeedTarget(process.env)
+
+  const prisma = new PrismaClient()
+  try {
+    const connRows = await prisma.$queryRaw<Array<{ db: string; usr: string }>>`
+      SELECT current_database() AS db, current_user AS usr
+    `
+    const dbName = connRows[0]?.db ?? ''
+    const dbUser = connRows[0]?.usr ?? ''
+    assertRoleSeedConnectedTarget({ dbName, dbUser }, targetUrl)
+    console.log(`Target database : ${dbUser}@${targetUrl.host}:${targetUrl.port}/${dbName}`)
 
   // ---------- 1. Reuse existing companies (never invent extras) ----------
   const all = await prisma.company.findMany({ orderBy: [{ createdAt: 'asc' }, { code: 'asc' }] })
@@ -219,7 +495,7 @@ async function main() {
     const target = companyForSlot(spec.company ?? 'primary')
 
     const existing = await prisma.employee.findUnique({ where: { userId: user.id } })
-    const code = existing ? existing.employeeCode : await nextEmployeeCode(target.code.slice(0, 3).toUpperCase())
+    const code = existing ? existing.employeeCode : await nextEmployeeCode(prisma, target.code.slice(0, 3).toUpperCase())
 
     const employee = existing
       ? await prisma.employee.update({
@@ -244,7 +520,7 @@ async function main() {
       create: { employeeId: employee.id, companyId: target.id, isPrimary: true, designation: spec.designation },
     })
 
-    const shift = await ensureGeneralShift(target.id)
+    const shift = await ensureGeneralShift(prisma, target.id)
     const hasAssign = await prisma.employeeShiftAssignment.findFirst({
       where: { employeeId: employee.id, shiftId: shift.id },
     })
@@ -322,37 +598,16 @@ async function main() {
     console.log('No INSTITUTE company — student login will have no student record.')
   }
 
-  // ---------- 7. Leave types + balances (per assigned company) ----------
-  const year = new Date().getUTCFullYear()
-  const leaveDefs = [
-    { name: 'Casual Leave', days: 12, unpaid: false },
-    { name: 'Sick Leave', days: 8, unpaid: false },
-    { name: 'Earned Leave', days: 15, unpaid: false },
-    { name: 'Loss of Pay', days: 0, unpaid: true },
-  ]
+  // ---------- 7. Leave types + balances (per assigned company, atomic with OPENING_LEGACY) ----------
   const employeeSpecs = SPECS.filter((s) => s.isEmployee && empId[s.email])
-  const leaveCompaniesDone = new Set<string>()
-  for (const spec of employeeSpecs) {
-    const target = companyForSlot(spec.company ?? 'primary')
-    if (leaveCompaniesDone.has(target.id)) continue
-    leaveCompaniesDone.add(target.id)
-    for (const def of leaveDefs) {
-      const lt = await prisma.leaveType.upsert({
-        where: { companyId_name: { companyId: target.id, name: def.name } },
-        update: {},
-        create: { companyId: target.id, name: def.name, daysPerYear: def.days, isUnpaid: def.unpaid },
-      })
-      if (def.unpaid) continue
-      for (const s of employeeSpecs) {
-        if (companyForSlot(s.company ?? 'primary').id !== target.id) continue
-        await prisma.leaveBalance.upsert({
-          where: { employeeId_leaveTypeId_year: { employeeId: empId[s.email], leaveTypeId: lt.id, year } },
-          update: {},
-          create: { employeeId: empId[s.email], leaveTypeId: lt.id, year, credited: new Prisma.Decimal(def.days.toFixed(2)), carriedForward: new Prisma.Decimal('0.00'), used: new Prisma.Decimal('0.00') },
-        })
-      }
-    }
-  }
+  await seedRoleLeaveBalances({
+    client: prisma as unknown as SeedLeaveClient,
+    assignments: employeeSpecs.map((s) => ({
+      companyId: companyForSlot(s.company ?? 'primary').id,
+      employeeId: empId[s.email],
+    })),
+    env: process.env,
+  })
 
   // ---------- 8. Verify + print ----------
   console.log('\n================ ROLE ACCOUNTS ================')
@@ -370,8 +625,20 @@ async function main() {
   console.log('==============================================\n')
 
   if (!allOk) process.exit(1)
+  } finally {
+    await prisma.$disconnect()
+  }
 }
 
-main()
-  .then(async () => { await prisma.$disconnect(); process.exit(0) })
-  .catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1) })
+const isDirectRun =
+  typeof process.argv[1] === 'string' &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+
+if (isDirectRun) {
+  main()
+    .then(() => process.exit(0))
+    .catch((e) => {
+      console.error(e instanceof Error ? e.message : e)
+      process.exit(1)
+    })
+}

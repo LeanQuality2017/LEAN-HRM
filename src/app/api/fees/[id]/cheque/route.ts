@@ -9,7 +9,7 @@ import {
   serializeFeePayment,
   writeFeeAudit,
 } from '@/lib/institute/fee-ledger'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 
 // POST /api/fees/:id/cheque - clear or bounce a pending cheque payment
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {

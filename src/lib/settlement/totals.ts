@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { add, max, round, sub, toDecimal, ZERO } from '@/lib/payroll/money'
+import { add, max, round, sub, toDecimal, ZERO } from '@/lib/shared/money'
 import { FULL_AND_FINAL_LINE_TYPE } from '@/lib/constants'
 
 export interface FullAndFinalLineInput {

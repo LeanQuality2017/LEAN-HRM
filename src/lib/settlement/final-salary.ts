@@ -3,7 +3,7 @@ import { getWorkingDaysInRange } from '@/lib/calendar'
 import { computePayslip, PayrollCalculationError, type PayrollLineDraft } from '@/lib/payroll/engine'
 import { isEmployedDuring } from '@/lib/payroll/eligibility'
 import { loadAttendanceSummary, loadTdsContext } from '@/lib/payroll/inputs'
-import { toDecimal } from '@/lib/payroll/money'
+import { toDecimal } from '@/lib/shared/money'
 import { resolveStructure } from '@/lib/payroll/salary'
 import { exitMonthPayrollPeriod } from './period'
 

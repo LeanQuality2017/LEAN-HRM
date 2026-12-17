@@ -65,6 +65,8 @@ jobs:
 
       - name: Seed role accounts (unihr_test)
         env:
+          NODE_ENV: 'test'
+          ALLOW_DEMO_SEED: 'true'
           SEED_ROLE_ACCOUNTS: 'true'
         run: npx --yes tsx scripts/seed-role-accounts.ts
 

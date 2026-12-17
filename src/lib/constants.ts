@@ -115,6 +115,25 @@ export const LEAVE_STATUS = {
   CANCELLED: 'CANCELLED',
 } as const
 
+export const LEAVE_ACCRUAL_ENTRY_TYPE = {
+  ACCRUAL: 'ACCRUAL',
+  OPENING_LEGACY: 'OPENING_LEGACY',
+} as const
+export const LEAVE_ACCRUAL_ENTRY_TYPES = ['ACCRUAL', 'OPENING_LEGACY'] as const
+
+export const LEAVE_ACCRUAL_RUN_STATUS = {
+  RUNNING: 'RUNNING',
+  COMPLETED: 'COMPLETED',
+  PARTIAL_FAILED: 'PARTIAL_FAILED',
+  FAILED: 'FAILED',
+} as const
+export const LEAVE_ACCRUAL_RUN_STATUSES = [
+  'RUNNING',
+  'COMPLETED',
+  'PARTIAL_FAILED',
+  'FAILED',
+] as const
+
 export const PAYROLL_STATUS = {
   DRAFT: 'DRAFT',
   LOCKED: 'LOCKED',
@@ -315,7 +334,7 @@ export const MANAGEMENT_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMI
 export const STAFF_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE]
 export const INSTITUTE_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN]
 
-import { zonedDateKey } from '@/lib/attendance/timezone'
+import { zonedDateKey } from '@/lib/shared/timezone'
 
 export function fmtDate(d: string | Date, timeZone: string = 'Asia/Kolkata'): string {
   return new Date(d).toLocaleDateString('en-IN', { timeZone, day: '2-digit', month: 'short', year: 'numeric' })

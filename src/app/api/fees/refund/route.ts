@@ -19,7 +19,7 @@ import {
   uniqueConflictMessage,
   writeFeeAudit,
 } from '@/lib/institute/fee-ledger'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 
 // POST /api/fees/refund - record a refund against a confirmed payment
 export async function POST(req: Request) {

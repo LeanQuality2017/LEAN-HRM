@@ -1,37 +1,21 @@
 import { Prisma, PrismaClient } from '@prisma/client'
 import { db } from '@/lib/db'
-import { zonedDateKey } from '@/lib/attendance/timezone'
+import {
+  DEFAULT_TIMEZONE,
+  normalizeDateKey,
+  dateKeyToUtcDate,
+} from '@/lib/shared/timezone'
 import { normalizeWeeklyOffDays } from './week-off'
 
-export { zonedDateKey, startOfZonedDay } from '@/lib/attendance/timezone'
+export {
+  DEFAULT_TIMEZONE,
+  normalizeDateKey,
+  dateKeyToUtcDate,
+  zonedDateKey,
+  startOfZonedDay,
+} from '@/lib/shared/timezone'
 
 export type DayStatus = 'HOLIDAY' | 'WEEK_OFF' | 'WORKING_DAY'
-
-export const DEFAULT_TIMEZONE = 'Asia/Kolkata'
-
-/**
- * Normalizes any Date or ISO/date string into a deterministic YYYY-MM-DD string
- * in the specified IANA timezone (defaults to Asia/Kolkata).
- */
-export function normalizeDateKey(date: Date | string, timeZone: string = DEFAULT_TIMEZONE): string {
-  if (typeof date === 'string') {
-    // If already in YYYY-MM-DD format (no time), return directly
-    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return date
-    }
-    const iso = date.includes('T') ? date : `${date}T00:00:00.000Z`
-    return zonedDateKey(iso, timeZone)
-  }
-  return zonedDateKey(date.toISOString(), timeZone)
-}
-
-/**
- * Converts a YYYY-MM-DD date key into a UTC Midnight Date for DB storage/lookup.
- */
-export function dateKeyToUtcDate(dateKey: string): Date {
-  const [y, m, d] = dateKey.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0))
-}
 
 /**
  * Shared calendar resolver: Determines whether a specific date for a company is

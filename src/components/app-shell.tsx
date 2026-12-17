@@ -10,10 +10,11 @@ import { ROLE_LABELS } from '@/lib/constants'
 import {
   LayoutDashboard, Building2, Users, Package, BookMarked, CalendarCheck, CalendarX, FileText, Wallet,
   Briefcase, Target, GraduationCap, BookOpen, ReceiptIndianRupee, ClipboardCheck,
-  Handshake, Megaphone, Mail, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, Circle, ChevronRight, type LucideIcon,
+  Handshake, Megaphone, Mail, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, Circle, Settings, Search, ChevronRight, type LucideIcon,
 } from 'lucide-react'
 import { getVisibleNavItems, type EnabledModules } from '@/lib/nav'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { PwaRegister } from '@/components/pwa-register'
 import {
@@ -27,7 +28,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarProvider,
-  SidebarTrigger,
+  SidebarTrigger, useSidebar,
 } from '@/components/ui/sidebar'
 
 export interface ShellUser {
@@ -47,6 +48,8 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/settings/leave-accrual': CalendarCheck,
   '/attendance': CalendarCheck,
   '/leaves': CalendarX,
+  '/leaves/approvals': ClipboardCheck,
+  '/settings/holidays': CalendarOff,
   '/work-reports': FileText,
   '/payroll': Wallet,
   '/payroll/settlement': FileCheck2,
@@ -92,63 +95,194 @@ function buildBreadcrumbs(
   })
 }
 
-function ShellNavLinks({
-  user,
-  enabledModules,
-  onNavigate,
-}: {
+const sections = [
+  { label: 'Dashboard', Icon: LayoutDashboard, paths: ['/dashboard'] },
+  { label: 'Companies', Icon: Building2, paths: ['/companies'] },
+  { label: 'Employees', Icon: Users, paths: ['/employees'] },
+  { label: 'Attendance', Icon: CalendarCheck, paths: ['/attendance'] },
+  { label: 'Leaves', Icon: CalendarX, paths: ['/leaves', '/leaves/approvals'] },
+  { label: 'Payroll', Icon: Wallet, paths: ['/payroll', '/payroll/settlement'] },
+  { label: 'Recruitment', Icon: Briefcase, paths: ['/recruitment'] },
+  { label: 'Performance', Icon: Target, paths: ['/performance'] },
+  { label: 'Work Reports', Icon: FileText, paths: ['/work-reports'] },
+  { label: 'Resources', Icon: Package, paths: ['/assets', '/training'] },
+  { label: 'Institute', Icon: GraduationCap, paths: ['/institute/students', '/institute/courses', '/institute/fees', '/institute/assessments', '/institute/placements'] },
+  { label: 'Communication', Icon: Mail, paths: ['/announcements', '/company-mail'] },
+  { label: 'Settings', Icon: Settings, paths: ['/accounts', '/settings/shifts', '/settings/holidays', '/settings/week-off', '/settings/leave-accrual', '/audit'] },
+]
+
+function visiblePages(role: string, modules?: EnabledModules) {
+  const pages = getVisibleNavItems(role, modules)
+  return pages.flatMap(({ href, label }) => {
+    if (!href) return []
+    const group = sections.find(section => section.paths.includes(href))?.label ?? 'Account'
+    return [{ href, label, group, Icon: NAV_ICONS[href] ?? Circle }]
+  })
+}
+
+function PageSearch({ pages }: { pages: ReturnType<typeof visiblePages> }) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const results = useRef<HTMLDivElement>(null)
+  const matches = pages.filter(page =>
+    query.trim().toLowerCase().split(/\s+/).every(term =>
+      [page.label, page.group, page.href].join(' ').toLowerCase().includes(term)
+    )
+  )
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('[role="dialog"]')) {
+        e.preventDefault()
+        setOpen(true)
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [])
+  function close() {
+    setOpen(false)
+    setQuery('')
+  }
+  return (
+    <Dialog open={open} onOpenChange={value => value ? setOpen(true) : close()}>
+      <DialogTrigger asChild>
+        <button aria-label="Search pages" className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-lg text-sm text-muted-foreground hover:text-foreground lg:w-64 lg:justify-start lg:border lg:bg-[#faf9f6] dark:lg:bg-muted lg:px-3">
+          <Search size={17} /><span className="hidden lg:inline">Search pages</span>
+          <kbd className="ml-auto hidden text-xs lg:inline">Ctrl K</kbd>
+        </button>
+      </DialogTrigger>
+      <DialogContent className="gap-0 overflow-hidden p-0" onKeyDown={e => {
+        const links = Array.from(results.current?.querySelectorAll('a') ?? [])
+        const index = links.findIndex(link => link === document.activeElement)
+        if (e.key === 'Enter' && e.target === input.current) links[0]?.click()
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault()
+          const next = index + (e.key === 'ArrowDown' ? 1 : -1)
+          if (next === -1) input.current?.focus()
+          else links[next < 0 ? links.length - 1 : next]?.focus()
+        }
+      }}>
+        <DialogTitle className="sr-only">Search pages</DialogTitle>
+        <DialogDescription className="sr-only">Use the arrow keys and Enter to open a page.</DialogDescription>
+        <div className="flex items-center gap-3 border-b py-4 pl-5 pr-12">
+          <Search size={18} />
+          <input ref={input} aria-label="Page name" className="w-full bg-transparent outline-none" placeholder="Search by page or section" value={query} onChange={e => setQuery(e.target.value)} />
+        </div>
+        <div ref={results} className="max-h-[55dvh] overflow-auto p-2">
+          {matches.map(({ href, label, Icon, group }) => (
+            <Link key={href} href={href} onClick={close} className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm hover:bg-muted focus:bg-muted">
+              <Icon size={17} />{label}<span className="ml-auto text-xs text-muted-foreground">{group}</span>
+            </Link>
+          ))}
+          {!matches.length && <p className="p-4 text-sm text-muted-foreground">No matching pages</p>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ShellNavLinks({ user, enabledModules, onNavigate, forceExpanded = false }: {
   user: ShellUser
   enabledModules?: EnabledModules
   onNavigate?: () => void
+  forceExpanded?: boolean
 }) {
   const pathname = usePathname()
-  const items = getVisibleNavItems(user.role, enabledModules)
-
-  // Highlight the deepest matching route so /payroll does not stay active while
-  // the viewer is inside /payroll/settlement.
-  const activeHref = items.reduce<string | null>((best, candidate) => {
-    if (!candidate.href) return best
-    const matches =
-      pathname === candidate.href || Boolean(pathname?.startsWith(candidate.href + '/'))
-    if (!matches) return best
-    if (!best || candidate.href.length > best.length) return candidate.href
-    return best
-  }, null)
-
+  const { state, isMobile, expandOnInteract } = useSidebar()
+  const compact = !forceExpanded && !isMobile && state === 'collapsed'
+  const pages = visiblePages(user.role, enabledModules)
+  const active = pages.filter(p => pathname === p.href || pathname.startsWith(p.href + '/'))
+    .sort((a, b) => b.href.length - a.href.length)[0]
+  const activeGroup = active?.group
+  const [expanded, setExpanded] = useState<string | undefined>(activeGroup)
   return (
-    <nav className="flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
-      {items.map((item, i) => {
-        if (!item.href) {
-          return (
-            <div
-              key={`sep-${i}-${item.label}`}
-              className="px-2.5 pt-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground group-data-[collapsible=icon]:hidden"
+    <nav aria-label="Main navigation" className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-3 [scrollbar-width:thin]">
+      {sections.map(section => {
+        const links = pages.filter(page => page.group === section.label)
+        if (!links.length) return null
+        const grouped = links.length > 1
+        const { Icon, label } = grouped ? section : links[0]
+        const selected = activeGroup === section.label
+        const open = expanded === section.label
+        const style = cn(
+          'group relative my-0.5 flex min-h-11 w-full items-center gap-3 overflow-hidden rounded-xl px-[14px] text-sm transition-colors duration-150 ease-out motion-reduce:transition-none motion-reduce:duration-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-zinc-700',
+          selected
+            ? 'font-semibold text-[#966100]'
+            : 'font-normal text-[#52525b] hover:font-medium hover:text-[#27272a]'
+        )
+        const content = (
+          <>
+            <Icon
+              size={20}
+              strokeWidth={selected ? 2.2 : 1.6}
+              className={cn(
+                'shrink-0 transition-[color,stroke-width] duration-150 ease-out motion-reduce:transition-none motion-reduce:duration-0',
+                selected
+                  ? 'text-[#b77900] [stroke-width:2.2]'
+                  : 'text-[#71717a] [stroke-width:1.6] group-hover:text-[#27272a] group-hover:[stroke-width:1.8]'
+              )}
+              aria-hidden="true"
+            />
+            <span
+              className={cn(
+                'flex min-w-0 flex-1 items-center gap-2 overflow-hidden transition-opacity duration-150 motion-reduce:transition-none motion-reduce:duration-0',
+                compact ? 'pointer-events-none opacity-0' : 'opacity-100'
+              )}
             >
-              {item.label}
-            </div>
-          )
-        }
-        const Icon = NAV_ICONS[item.href] ?? Circle
-        const isActive = item.href === activeHref
+              <span className="truncate whitespace-nowrap">{label}</span>
+              {grouped && (
+                <ChevronRight
+                  size={16}
+                  aria-hidden="true"
+                  className={cn(
+                    'ml-auto shrink-0 transition-[color,transform] duration-150 ease-out motion-reduce:transition-none motion-reduce:duration-0',
+                    selected ? 'text-[#966100]' : 'text-[#71717a] group-hover:text-[#27272a]',
+                    open && 'rotate-90'
+                  )}
+                />
+              )}
+            </span>
+          </>
+        )
+        if (!grouped) return (
+          <Link key={label} href={links[0].href} className={style} title={compact ? label : undefined}
+            aria-current={selected ? 'page' : undefined} onClick={onNavigate}>{content}</Link>
+        )
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            aria-current={isActive ? 'page' : undefined}
-            title={item.label}
-            className={cn(
-              'flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors',
-              'min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
-              'group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2',
-              isActive
-                ? 'bg-primary text-primary-foreground shadow-xs'
-                : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+          <div key={label}>
+            <button
+              type="button"
+              className={style}
+              title={compact ? label : undefined}
+              aria-expanded={!compact && open}
+              onClick={() => {
+                if (compact) {
+                  expandOnInteract()
+                  setExpanded(label)
+                  return
+                }
+                setExpanded(open ? undefined : label)
+              }}
+            >
+              {content}
+            </button>
+            {!compact && open && (
+              <div className="space-y-0.5 py-1 pl-9">
+                {links.map(page => (
+                  <Link
+                    key={page.href}
+                    href={page.href}
+                    onClick={onNavigate}
+                    aria-current={page === active ? 'page' : undefined}
+                    className="flex min-h-11 items-center rounded-lg px-2.5 text-sm font-normal whitespace-nowrap text-[#52525b] transition-colors duration-150 ease-out motion-reduce:transition-none motion-reduce:duration-0 hover:font-medium hover:text-[#27272a] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-zinc-700 aria-[current=page]:font-semibold aria-[current=page]:text-[#966100] aria-[current=page]:hover:font-semibold aria-[current=page]:hover:text-[#966100]"
+                  >
+                    {page.label}
+                  </Link>
+                ))}
+              </div>
             )}
-          >
-            <Icon className="h-4 w-4 shrink-0" />
-            <span className="truncate group-data-[collapsible=icon]:hidden">{item.label}</span>
-          </Link>
+          </div>
         )
       })}
     </nav>
@@ -174,7 +308,17 @@ export function AppShell({
   // Close the mobile drawer on Escape and return focus to the menu trigger.
   useEffect(() => {
     if (!mobileOpen) return
+    drawerRef.current?.querySelector('button')?.focus()
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        const controls = Array.from(drawerRef.current?.querySelectorAll<HTMLElement>('button, a, summary') ?? [])
+          .filter(el => el.getClientRects().length)
+        const first = controls[0], last = controls[controls.length - 1]
+        if (document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault()
+          ;(e.shiftKey ? last : first)?.focus()
+        }
+      }
       if (e.key === 'Escape') {
         e.stopPropagation()
         setMobileOpen(false)
@@ -203,13 +347,13 @@ export function AppShell({
   const breadcrumbs = buildBreadcrumbs(pathname, getVisibleNavItems(user.role, enabledModules))
 
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={false} style={{ "--sidebar-width-icon": "4rem", "--sidebar-width": "15.5rem" } as React.CSSProperties}>
       <Sidebar collapsible="icon">
-        <aside aria-label="Sidebar navigation" className="flex flex-1 flex-col min-h-0 bg-card text-card-foreground border-r border-border">
-          <SidebarHeader className="h-14 flex-row items-center gap-2 border-b border-border bg-card px-3">
+        <aside aria-label="Sidebar navigation" className="flex flex-1 flex-col min-h-0 overflow-hidden bg-white text-zinc-900">
+          <SidebarHeader className="h-16 shrink-0 flex-row items-center overflow-hidden px-4">
             <Link
               href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'}
-              className="flex items-center gap-2.5 font-bold text-card-foreground min-w-0"
+              className="flex items-center gap-2.5 font-semibold text-zinc-900 min-w-0"
             >
               <Image
                 src="/icons/lean-logo.png"
@@ -217,19 +361,19 @@ export function AppShell({
                 width={28}
                 height={28}
                 loading="eager"
-                className="h-7 w-7 rounded-lg object-contain shrink-0"
+                className="h-10 w-8 rounded bg-white object-contain shrink-0"
               />
-              <span className="font-display text-lg tracking-wide truncate group-data-[collapsible=icon]:hidden">
-                UniHR
+              <span className="text-base tracking-[0.14em] whitespace-nowrap transition-opacity duration-150 motion-reduce:transition-none motion-reduce:duration-0 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0">
+                LEAN CUBE
               </span>
             </Link>
           </SidebarHeader>
 
-          <SidebarContent className="bg-card">
-            <ShellNavLinks user={user} enabledModules={enabledModules} />
+          <SidebarContent>
+            <ShellNavLinks key={pathname} user={user} enabledModules={enabledModules} />
           </SidebarContent>
 
-          <SidebarFooter className="border-t border-zinc-200 dark:border-zinc-800 bg-card p-2 group-data-[collapsible=icon]:hidden">
+          <SidebarFooter className="p-3 empty:hidden group-data-[collapsible=icon]:hidden">
             <PwaRegister />
           </SidebarFooter>
         </aside>
@@ -245,23 +389,23 @@ export function AppShell({
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
-            className="absolute left-0 top-0 bottom-0 w-64 bg-card text-card-foreground flex flex-col border-r border-border animate-in slide-in-from-left duration-200"
+            className="absolute left-0 top-0 bottom-0 w-72 max-w-[90vw] bg-white text-zinc-900 flex flex-col animate-in slide-in-from-left duration-200"
           >
-            <div className="flex h-14 items-center justify-between px-4 border-b border-border">
-              <span className="flex items-center gap-2.5 font-bold text-card-foreground">
+            <div className="flex h-16 items-center justify-between px-4">
+              <span className="flex items-center gap-2.5 font-semibold text-zinc-900">
                 <Image
                   src="/icons/lean-logo.png"
                   alt="LEAN"
                   width={28}
                   height={28}
-                  className="h-7 w-7 rounded-lg object-contain shrink-0"
+                  className="h-10 w-8 rounded bg-white object-contain shrink-0"
                 />
-                <span className="font-display text-lg tracking-wide">UniHR</span>
+                <span className="text-sm tracking-widest whitespace-nowrap">LEAN CUBE</span>
               </span>
               <Button
                 variant="ghost"
                 size="icon"
-                className="min-h-11 min-w-11 text-card-foreground hover:bg-accent hover:text-accent-foreground"
+                className="min-h-11 min-w-11 text-zinc-900 hover:bg-zinc-100"
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close navigation menu"
               >
@@ -269,11 +413,12 @@ export function AppShell({
               </Button>
             </div>
             <ShellNavLinks
+              forceExpanded
               user={user}
               enabledModules={enabledModules}
               onNavigate={() => setMobileOpen(false)}
             />
-            <div className="px-2 pb-2 mt-auto border-t border-zinc-200 dark:border-zinc-800 pt-2">
+            <div className="px-2 pb-2 mt-auto pt-2 empty:hidden">
               <PwaRegister />
             </div>
           </aside>
@@ -281,7 +426,7 @@ export function AppShell({
       )}
 
       <SidebarInset className="min-w-0 bg-background">
-        <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-3 sm:px-4">
+        <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-0 md:gap-2 border-b border-border bg-card px-3 sm:px-4">
           <Button
             ref={menuButtonRef}
             variant="ghost"
@@ -299,7 +444,7 @@ export function AppShell({
 
           <Link
             href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'}
-            className="flex md:hidden items-center gap-2 font-bold text-foreground"
+            className="flex md:hidden min-w-0 mr-auto items-center gap-1 font-bold text-foreground [&>span]:truncate"
           >
             <Image
               src="/icons/lean-logo.png"
@@ -307,39 +452,16 @@ export function AppShell({
               width={28}
               height={28}
               loading="eager"
-              className="h-7 w-7 rounded-lg object-contain shrink-0"
+              className="h-10 w-8 rounded bg-white object-contain shrink-0"
             />
-            <span className="font-display text-lg tracking-wide">UniHR</span>
+            <span className="text-sm tracking-widest whitespace-nowrap">LEAN CUBE</span>
           </Link>
 
-          {/* Ledger-style company context: code + type on a single tabular line. */}
-          <div
-            className="hidden md:flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
-            aria-label="Accessible companies"
-          >
-            <span className="text-foreground font-semibold tracking-wide uppercase">Companies:</span>
-            {companies.map((c, i) => (
-              <span key={c.id} className="flex items-center gap-1.5">
-                {i > 0 && <span aria-hidden="true">·</span>}
-                <span>{c.code}</span>
-                <span className="text-muted-foreground">{c.type === 'INSTITUTE' ? 'T&P' : 'Normal'}</span>
-              </span>
-            ))}
-          </div>
-
-          {/* Compact single-line ledger summary on mobile (< md): code + type. */}
-          <div
-            className="md:hidden ml-1 text-xs text-muted-foreground tabular-nums truncate"
-            aria-label="Accessible companies"
-          >
-            <span className="text-foreground font-semibold uppercase">Companies:</span>{' '}
-            <span>{ledgerSummary}</span>
-          </div>
-
+          <PageSearch pages={visiblePages(user.role, enabledModules)} />
           {breadcrumbs.length > 0 && (
             <nav
               aria-label="Breadcrumb"
-              className="hidden md:flex items-center gap-1.5 border-l border-border pl-3 text-xs text-muted-foreground min-w-0"
+              className="hidden lg:flex items-center gap-1.5 border-l border-border pl-3 text-xs text-muted-foreground min-w-0"
             >
               {breadcrumbs.map((crumb, i) => (
                 <span key={crumb.href} className="flex items-center gap-1.5 min-w-0">
@@ -366,7 +488,12 @@ export function AppShell({
             </nav>
           )}
 
-          <div className="ml-auto flex items-center gap-1">
+          <div className="md:ml-auto flex shrink-0 items-center gap-0 sm:gap-1">
+            <div aria-label="Accessible companies" title={companies.map(c => c.code + ' / ' + c.name).join(', ')}
+              className="mr-3 hidden max-w-52 truncate text-xs text-muted-foreground xl:block">
+              Companies: {companies.map(c => c.code).join(' / ') || ledgerSummary}
+            </div>
+
             <Button
               variant="ghost"
               size="icon"
@@ -386,7 +513,7 @@ export function AppShell({
               )}
             </Button>
 
-            <div className="pl-2 border-l border-zinc-200 dark:border-zinc-800">
+            <div className="sm:pl-2 border-l border-zinc-200 dark:border-zinc-800">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" className="gap-2 px-2 min-h-11">
@@ -394,7 +521,7 @@ export function AppShell({
                     <span className="w-7 h-7 rounded-full bg-teal-100 text-primary text-xs font-bold flex items-center justify-center">
                       {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
                     </span>
-                    <span className="hidden sm:block text-sm max-w-[140px] truncate">{user.name}</span>
+                    <span className="hidden md:block text-right text-sm leading-tight"><span className="block max-w-[112px] truncate">{user.name}</span><span className="block text-xs font-normal text-muted-foreground">{ROLE_LABELS[user.role]}</span></span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
@@ -406,6 +533,7 @@ export function AppShell({
                       {user.employeeCode && <Badge variant="outline" className="text-[10px]">{user.employeeCode}</Badge>}
                     </div>
                   </DropdownMenuLabel>
+                  <div className="px-2 pb-2 text-xs text-muted-foreground">Companies: {companies.map(c => c.code).join(' / ') || ledgerSummary}</div>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => router.push('/profile')}>My Profile</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => signOut({ callbackUrl: '/login' })} className="text-destructive">
@@ -417,7 +545,7 @@ export function AppShell({
           </div>
         </header>
 
-        <div className="flex-1 min-w-0 p-4 sm:p-6 bg-background">{children}</div>
+        <div className="cube-canvas flex-1 min-w-0 p-4 sm:p-6">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   )

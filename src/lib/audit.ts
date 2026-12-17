@@ -1,6 +1,6 @@
 import { db } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
-import { redactSalaryAuditMeta } from '@/lib/payroll/salary-visibility'
+import { redactSalaryAuditMeta } from '@/lib/shared/salary-visibility'
 
 type DbOrTx = Prisma.TransactionClient | typeof db
 

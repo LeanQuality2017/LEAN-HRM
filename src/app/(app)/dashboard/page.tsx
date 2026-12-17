@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
-import { getAuth, getAdministeredCompanyIds, getEmployedCompanyIds } from '@/lib/api-auth'
+import { getAuth, getAdministeredCompanyIds } from '@/lib/api-auth'
+import { getDashboardAnnouncements } from '@/lib/announcements'
 import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
 import { AttendanceWidget } from '@/components/attendance-widget'
 import { NotificationsCard } from '@/components/notifications-card'
@@ -207,36 +208,9 @@ export default async function DashboardPage({
       ? (selectedCompanyId ? [selectedCompanyId] : administeredCids)
       : []
 
-  // Build announcement query where clause based on explicit scope
-  let announcementWhere: Record<string, unknown> = {}
-  if (isSuperAdmin) {
-    announcementWhere = selectedCompanyId
-      ? { OR: [{ companyId: null }, { companyId: selectedCompanyId }] }
-      : {}
-  } else if (isCompanyAdminOrHr) {
-    if (effectiveAdminCids && effectiveAdminCids.length > 0) {
-      announcementWhere = { OR: [{ companyId: null }, { companyId: { in: effectiveAdminCids } }] }
-    } else {
-      announcementWhere = { companyId: null }
-    }
-  } else {
-    // MANAGER, EMPLOYEE, STUDENT
-    const employedCids = await getEmployedCompanyIds(auth)
-    if (employedCids.length > 0) {
-      announcementWhere = { OR: [{ companyId: null }, { companyId: { in: employedCids } }] }
-    } else {
-      announcementWhere = { companyId: null }
-    }
-  }
-
   const [notifs, announcements] = await Promise.all([
     db.notification.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 10 }),
-    db.announcement.findMany({
-      where: { ...announcementWhere, archivedAt: null },
-      orderBy: { createdAt: 'desc' },
-      take: 4,
-      include: { company: { select: { code: true } } },
-    }),
+    getDashboardAnnouncements(auth, selectedCompanyId),
   ])
 
   // ============ SHARED / ADMIN / MANAGER DATA ============

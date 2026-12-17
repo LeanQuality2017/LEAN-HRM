@@ -4,9 +4,15 @@ import { getToken } from 'next-auth/jwt'
 import { checkPageAccess } from '@/lib/page-guard'
 
 const isDev = process.env.NODE_ENV !== 'production'
+const PUBLIC_FONT_ASSET_RE = /^\/fonts\/[^/]+\.woff2$/
 
 // Next.js 16 proxy / middleware with per-request Nonce & CSP
 export async function proxy(req: NextRequest) {
+  const { pathname } = req.nextUrl
+  if (PUBLIC_FONT_ASSET_RE.test(pathname) && !pathname.includes('..')) {
+    return NextResponse.next()
+  }
+
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64')
 
   const cspHeader = isDev
@@ -15,7 +21,6 @@ export async function proxy(req: NextRequest) {
 
   const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET })
   const hasSession = !!token
-  const { pathname } = req.nextUrl
 
   if (pathname === '/login' && hasSession) {
     const target = token?.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'
@@ -57,5 +62,5 @@ export async function proxy(req: NextRequest) {
 export const middleware = proxy
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icons|manifest.json|sw.js|.*\\.png$).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icons|manifest.json|sw.js|fonts/[^/]+\\.woff2$|.*\\.png$).*)'],
 }

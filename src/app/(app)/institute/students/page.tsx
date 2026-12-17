@@ -5,11 +5,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { AddStudentButton, EditStudentButton } from './actions'
-import { fmtMoney, HR_ROLES, STUDENT_STATUS } from '@/lib/constants'
+import { fmtMoney, HR_ROLES, ROLES, STUDENT_STATUS } from '@/lib/constants'
 import { Download, GraduationCap, Search } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 import { netConfirmedFromRows } from '@/lib/institute/fee-ledger'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 
 function statusText(s: string) {
   const map: Record<string, string> = {
@@ -83,7 +83,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
               </a>
             </Button>
           )}
-          <AddStudentButton batches={batchOptions} />
+          {role === ROLES.HR && !!scopeIds?.length && <AddStudentButton batches={batchOptions} />}
         </div>
       </div>
 

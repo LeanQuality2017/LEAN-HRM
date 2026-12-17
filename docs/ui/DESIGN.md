@@ -1,5 +1,7 @@
 # UniHR Design Direction
 
+> Phase 7 reference. For current shell styling and navigation, follow [LEAN CUBE workspace decisions](DESIGN-SYSTEM.md).
+
 This document is the locked direction for all Phase 7 UI work on UniHR. It implements the owner-approved **Operations Ledger** voice and is governed by `docs/ui/UI-GUIDELINES.md` (authoritative) and `antislop.md` (filter only). Every UI pull request in this phase must cite a section from `UI-GUIDELINES.md` and this file, and run the Delivery Gate before declaring done.
 
 ## 1. Design Read

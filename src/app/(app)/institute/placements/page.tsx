@@ -8,7 +8,7 @@ import { fmtDate, fmtMoney } from '@/lib/constants'
 import { Handshake, TrendingUp, IndianRupee } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 import { computeAveragePlacementSalary } from '@/lib/institute/money'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 
 function placementStatusText(status: string) {
   const map: Record<string, string> = {

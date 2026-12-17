@@ -1,0 +1,26 @@
+{
+  "format": "SHA256 of sorted UTF-8 relative paths, NUL, file bytes, NUL per file at installation",
+  "skills": {
+    "hallmark": {
+      "source": "Nutlope/hallmark",
+      "commit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+      "path": "skills/hallmark",
+      "files": 187,
+      "sha256": "8b04437dcbf40dd457fca3109f3cfb453d1aee0d668867607053501b560d5d86"
+    },
+    "ui-ux-pro-max": {
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "commit": "b8120d26abb98dd435d8fdc47f780e44475b357b",
+      "path": ".claude/skills/ui-ux-pro-max",
+      "files": 91,
+      "sha256": "b1a22407cbb36042544dd20d44315300b1beb1bf53fc294ffb24aff4bb41a677"
+    },
+    "anti-slop": {
+      "source": "rand/cc-polymath",
+      "commit": "baa2df114416570f5e0e2961143d20e3716a2fc8",
+      "path": "skills/anti-slop",
+      "files": 9,
+      "sha256": "d6ccaf5a766f96730e2187abd696ffcfcc3136c22f4f78eb93903bb44cb24f7d"
+    }
+  }
+}

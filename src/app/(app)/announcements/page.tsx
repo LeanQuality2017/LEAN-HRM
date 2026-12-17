@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
-import { db } from '@/lib/db'
+import { getAnnouncementsPageData } from '@/lib/announcements'
 import { Card, CardContent } from '@/components/ui/card'
 import { NewAnnouncementButton } from './new-button'
 import { AnnouncementRowActions } from './row-actions'
@@ -11,34 +11,11 @@ import { Megaphone } from 'lucide-react'
 export default async function AnnouncementsPage() {
   const session = await getServerSession(authOptions)
   if (!session?.user?.id) redirect('/login')
-  const role = session.user.role
-  const employeeId = session.user.employeeId
-  const isSuperAdmin = role === 'SUPER_ADMIN'
-  const canPost = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'].includes(role)
 
-  const companyScope = isSuperAdmin
-    ? null
-    : employeeId
-      ? (await db.employeeCompanyAssignment.findMany({ where: { employeeId }, select: { companyId: true } })).map((a) => a.companyId)
-      : []
-
-  const scopeWhere = isSuperAdmin
-    ? {}
-    : companyScope
-      ? { OR: [{ companyId: null }, { companyId: { in: companyScope } }] }
-      : {}
-
-  const announcements = await db.announcement.findMany({
-    where: { ...scopeWhere, archivedAt: null },
-    orderBy: { createdAt: 'desc' }, take: 50,
-    include: { company: { select: { code: true } }, createdBy: { select: { name: true } } },
+  const { isSuperAdmin, canPost, announcements, companies } = await getAnnouncementsPageData({
+    role: session.user.role,
+    employeeId: session.user.employeeId,
   })
-
-  const companies = canPost
-    ? role === 'SUPER_ADMIN'
-      ? await db.company.findMany({ select: { id: true, name: true }, orderBy: { createdAt: 'asc' } })
-      : await db.company.findMany({ where: { id: { in: companyScope?.length ? companyScope : [''] } }, select: { id: true, name: true } })
-    : []
 
   return (
     <div className="space-y-4">

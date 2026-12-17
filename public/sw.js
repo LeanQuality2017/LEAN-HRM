@@ -84,10 +84,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // RULE 3: Static assets (/_next/static, /icons, manifest) -> Cache-first with revalidate
+  // RULE 3: Static assets (/_next/static, /icons, /fonts/*.woff2, manifest) -> Cache-first with revalidate
+  const isPublicFontAsset =
+    /^\/fonts\/[^/]+\.woff2$/.test(url.pathname) &&
+    !url.pathname.includes('..');
   const isStatic =
     url.pathname.startsWith('/_next/static/') ||
     url.pathname.startsWith('/icons/') ||
+    isPublicFontAsset ||
     url.pathname === '/manifest.json' ||
     url.pathname === '/favicon.ico';
 

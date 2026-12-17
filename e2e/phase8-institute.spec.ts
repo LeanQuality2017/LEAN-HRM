@@ -26,13 +26,7 @@ test.describe('Phase 8 /institute/* ledger', () => {
       await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible()
       await expect(page.getByRole('columnheader', { name: 'Contact Email' })).toBeVisible()
 
-      await page.getByRole('button', { name: 'Register Student' }).click()
-      const addStudentDialog = page.getByRole('dialog', { name: 'Register Student' })
-      await expect(addStudentDialog).toBeVisible()
-      await expect(addStudentDialog.getByLabel('Name *')).toBeVisible()
-      await expect(addStudentDialog.getByLabel('Contact Email')).toBeVisible()
-      await addStudentDialog.getByRole('button', { name: 'Cancel' }).click()
-      await expect(addStudentDialog).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Register Student' })).toHaveCount(0)
       await assertNoHorizontalOverflow(page)
 
       // 2. Courses & Batches
@@ -144,9 +138,12 @@ test.describe('Phase 8 /institute/* ledger', () => {
       await expect(page.getByRole('columnheader', { name: 'Contact Email' })).toBeVisible()
       await page.getByRole('button', { name: 'Register Student' }).click()
       const addDialog = page.getByRole('dialog', { name: 'Register Student' })
+      await expect(addDialog).toBeVisible()
+      await expect(addDialog.getByLabel('Name *')).toBeVisible()
       await expect(addDialog.getByLabel('Contact Email')).toBeVisible()
       await expect(addDialog.locator('input[type="password"]')).toHaveCount(0)
       await addDialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(addDialog).toHaveCount(0)
     })
   })
 

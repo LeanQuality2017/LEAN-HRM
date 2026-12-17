@@ -4,7 +4,7 @@ import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES, STUDENT_STATUS } from '@/lib/constants'
 import { validateBody, studentCreateSchema, studentUpdateSchema } from '@/lib/validation'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 import {
   getInstituteScope,
   buildInstituteCompanyFilter,
@@ -104,7 +104,7 @@ export async function GET(req: Request) {
 // POST /api/students - register student
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
+    const auth = await requireAuth([ROLES.HR])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }

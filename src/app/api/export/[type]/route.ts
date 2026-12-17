@@ -6,7 +6,7 @@ import { HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { EXPORT_TYPES, exportQuerySchema, formatCsvCell } from '@/lib/validation'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
-import { serializeMoney } from '@/lib/payroll/money'
+import { serializeMoney } from '@/lib/shared/money'
 
 // NOTE: Auth: HR_ROLES only (SUPER_ADMIN, COMPANY_ADMIN, HR).
 // EMPLOYEE, MANAGER, and STUDENT roles are rejected with HTTP 403 Forbidden.
