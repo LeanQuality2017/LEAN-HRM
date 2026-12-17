@@ -312,7 +312,7 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   },
   '/api/students': {
     GET: [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.STUDENT],
-    POST: HR_ROLES,
+    POST: [ROLES.HR],
     PATCH: HR_ROLES,
     DELETE: HR_ROLES,
   },
