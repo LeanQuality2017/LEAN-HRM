@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { signOut } from 'next-auth/react'
@@ -179,10 +180,15 @@ export function AppShell({
               href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'}
               className="flex items-center gap-2.5 font-bold text-sidebar-foreground min-w-0"
             >
-              <span className="w-7 h-7 rounded-lg bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center text-sm shrink-0">
-                U
-              </span>
-              <span className="truncate tracking-tight group-data-[collapsible=icon]:hidden">
+              <Image
+                src="/icons/lean-logo.png"
+                alt="LEAN"
+                width={28}
+                height={28}
+                loading="eager"
+                className="h-7 w-7 rounded-lg object-contain shrink-0"
+              />
+              <span className="font-display text-lg tracking-wide truncate group-data-[collapsible=icon]:hidden">
                 UniHR
               </span>
             </Link>
@@ -212,10 +218,14 @@ export function AppShell({
           >
             <div className="flex h-14 items-center justify-between px-4 border-b border-sidebar-border">
               <span className="flex items-center gap-2.5 font-bold text-sidebar-foreground">
-                <span className="w-7 h-7 rounded-lg bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center text-sm">
-                  U
-                </span>
-                UniHR
+                <Image
+                  src="/icons/lean-logo.png"
+                  alt="LEAN"
+                  width={28}
+                  height={28}
+                  className="h-7 w-7 rounded-lg object-contain shrink-0"
+                />
+                <span className="font-display text-lg tracking-wide">UniHR</span>
               </span>
               <Button
                 variant="ghost"
@@ -260,10 +270,15 @@ export function AppShell({
             href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'}
             className="flex md:hidden items-center gap-2 font-bold text-foreground"
           >
-            <span className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center text-sm">
-              U
-            </span>
-            UniHR
+            <Image
+              src="/icons/lean-logo.png"
+              alt="LEAN"
+              width={28}
+              height={28}
+              loading="eager"
+              className="h-7 w-7 rounded-lg object-contain shrink-0"
+            />
+            <span className="font-display text-lg tracking-wide">UniHR</span>
           </Link>
 
           {/* Ledger-style company context: code + type on a single tabular line. */}
@@ -304,7 +319,7 @@ export function AppShell({
             >
               <Bell className="h-5 w-5" />
               {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-destructive text-primary-foreground text-[10px] flex items-center justify-center px-1">
+                <span className="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-brand-gold text-brand-gold-foreground text-[10px] font-semibold flex items-center justify-center px-1 tabular-nums">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}

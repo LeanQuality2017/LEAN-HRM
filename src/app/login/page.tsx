@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react'
 import { signIn, getSession } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import Image from 'next/image'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -47,9 +48,8 @@ function LoginForm() {
     <div className="grid min-h-dvh grid-cols-1 md:grid-cols-[55fr_45fr]">
       {/* ── Brand panel ──────────────────────────────────────────── */}
       <div
-        className="login-brand-anim relative flex flex-col justify-center overflow-hidden
+        className="login-brand-anim relative flex flex-col justify-center overflow-hidden bg-primary text-primary-foreground
                    px-16 py-20 max-md:flex-row max-md:items-center max-md:px-6 max-md:py-5"
-        style={{ backgroundColor: '#0d2d2d', color: '#f0faf9' }}
       >
         {/* SVG grain overlay */}
         <svg
@@ -72,29 +72,35 @@ function LoginForm() {
 
         {/* Wordmark */}
         <span
-          className="relative z-10 font-sans font-bold tracking-[0.1em] text-sm uppercase
+          className="relative z-10 inline-flex items-center gap-3 font-display tracking-[0.12em] text-lg uppercase text-primary-foreground
                      mb-6 max-md:mb-0 max-md:mr-5"
-          style={{ color: '#f0faf9' }}
         >
-          UniHR
+          <Image
+            src="/icons/lean-logo.png"
+            alt="LEAN"
+            width={32}
+            height={32}
+            loading="eager"
+            className="h-8 w-8 rounded-lg object-contain shrink-0"
+          />
+          <span>UniHR</span>
         </span>
 
         {/* Display headline */}
         <h1
-          className="relative z-10 font-sans font-normal leading-tight max-md:hidden"
+          className="relative z-10 font-display font-normal leading-tight text-primary-foreground max-md:hidden"
           style={{
             fontSize: 'clamp(2rem, 4.5vw, 3.25rem)',
             letterSpacing: '-0.02em',
             textWrap: 'balance',
-            color: '#f0faf9',
           }}
         >
           Work,<br />simplified.
         </h1>
         {/* Mobile headline — shorter, inline with wordmark */}
         <span
-          className="relative z-10 font-sans font-normal leading-tight md:hidden"
-          style={{ fontSize: 'clamp(1.1rem, 4vw, 1.4rem)', letterSpacing: '-0.01em', color: 'rgba(240,250,249,0.75)' }}
+          className="relative z-10 font-display font-normal leading-tight text-primary-foreground/80 md:hidden"
+          style={{ fontSize: 'clamp(1.1rem, 4vw, 1.4rem)', letterSpacing: '-0.01em' }}
         >
           Work, simplified.
         </span>
