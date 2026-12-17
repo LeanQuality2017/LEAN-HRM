@@ -1,7 +1,10 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Controller, useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -10,6 +13,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
 import { Archive, Loader2, Pencil } from 'lucide-react'
+
+const announcementEditFormSchema = z.object({
+  companyId: z.string().trim().max(120),
+  title: z.string().trim().min(1, 'Title is required.').max(120, 'Title cannot exceed 120 characters'),
+  content: z.string().trim().min(1, 'Content is required.').max(2000, 'Content cannot exceed 2000 characters'),
+})
 
 interface AnnouncementRowActionsProps {
   announcement: {
@@ -25,50 +34,48 @@ export function AnnouncementRowActions({ announcement, companies }: Announcement
   const router = useRouter()
   const [editOpen, setEditOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
   const [archiving, setArchiving] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
   const [archiveError, setArchiveError] = useState<string | null>(null)
-  const [form, setForm] = useState({
-    title: announcement.title,
-    content: announcement.content,
-    companyId: announcement.companyId ?? 'all',
+  const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<z.infer<typeof announcementEditFormSchema>>({
+    resolver: zodResolver(announcementEditFormSchema),
+    defaultValues: {
+      title: announcement.title,
+      content: announcement.content,
+      companyId: announcement.companyId ?? 'all',
+    },
   })
+  const alertMessage = errors.title?.message || errors.content?.message || errors.companyId?.message || editError
 
   function openEdit() {
-    setForm({
+    reset({
       title: announcement.title,
       content: announcement.content,
       companyId: announcement.companyId ?? 'all',
     })
+    clearErrors()
     setEditError(null)
     setEditOpen(true)
   }
 
-  async function handleEditSubmit(e: FormEvent) {
-    e.preventDefault()
+  async function onEditSubmit(values: z.infer<typeof announcementEditFormSchema>) {
     setEditError(null)
-    if (!form.title.trim() || !form.content.trim()) {
-      const msg = 'Title and content are required.'
-      setEditError(msg)
-      toast({ title: 'Title & content required', variant: 'destructive' })
-      return
-    }
-    setSaving(true)
     try {
       const res = await fetch(`/api/announcements/${encodeURIComponent(announcement.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: form.title,
-          content: form.content,
-          companyId: form.companyId === 'all' ? null : form.companyId,
+          title: values.title,
+          content: values.content,
+          companyId: values.companyId === 'all' ? null : values.companyId,
         }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
         const msg = json.error || 'Failed to update announcement'
-        setEditError(msg)
+        const matched = /^(title|content|companyId):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof typeof values, { message: matched[2] })
+        else setEditError(msg)
         toast({ title: 'Error', description: msg, variant: 'destructive' })
         return
       }
@@ -79,8 +86,6 @@ export function AnnouncementRowActions({ announcement, companies }: Announcement
       const msg = 'Network error while updating announcement.'
       setEditError(msg)
       toast({ title: 'Error', description: msg, variant: 'destructive' })
-    } finally {
-      setSaving(false)
     }
   }
 
@@ -143,67 +148,69 @@ export function AnnouncementRowActions({ announcement, companies }: Announcement
         Archive
       </Button>
 
-      <Dialog open={editOpen} onOpenChange={(next) => { setEditOpen(next); setEditError(null) }}>
+      <Dialog open={editOpen} onOpenChange={(next) => { setEditOpen(next); setEditError(null); clearErrors() }}>
         <DialogContent className="sm:max-w-sm max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Announcement</DialogTitle>
             <DialogDescription>Update audience, title, or message content.</DialogDescription>
           </DialogHeader>
-          <form className="space-y-3" onSubmit={handleEditSubmit}>
-            {editError && (
+          <form className="space-y-3" onSubmit={handleSubmit(onEditSubmit, () => { setEditError(null); toast({ title: 'Title & content required', variant: 'destructive' }) })}>
+            {alertMessage && (
               <p
                 id={editErrorId}
                 role="alert"
                 aria-live="polite"
                 className="text-xs text-destructive border border-destructive/30 bg-destructive/5 rounded-md px-3 py-2"
               >
-                {editError}
+                {alertMessage}
               </p>
             )}
             <div className="space-y-1.5">
               <Label htmlFor={audienceId}>Audience</Label>
-              <Select value={form.companyId} onValueChange={(v) => setForm({ ...form, companyId: v })}>
-                <SelectTrigger id={audienceId} name="companyId" autoFocus className="min-h-11 w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Everyone (all companies)</SelectItem>
-                  {companies.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Controller
+                name="companyId"
+                control={control}
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange} name="companyId">
+                    <SelectTrigger id={audienceId} name="companyId" autoFocus className="min-h-11 w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Everyone (all companies)</SelectItem>
+                      {companies.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={titleId}>Title</Label>
               <Input
                 id={titleId}
-                name="title"
                 className="min-h-11"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                aria-invalid={Boolean(editError && !form.title.trim())}
-                aria-describedby={editError ? editErrorId : undefined}
+                aria-invalid={Boolean(errors.title)}
+                aria-describedby={alertMessage ? editErrorId : undefined}
+                {...register('title')}
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={contentId}>Content</Label>
               <Textarea
                 id={contentId}
-                name="content"
                 rows={4}
-                value={form.content}
-                onChange={(e) => setForm({ ...form, content: e.target.value })}
-                aria-invalid={Boolean(editError && !form.content.trim())}
-                aria-describedby={editError ? editErrorId : undefined}
+                aria-invalid={Boolean(errors.content)}
+                aria-describedby={alertMessage ? editErrorId : undefined}
+                {...register('content')}
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <Button type="button" variant="outline" className="min-h-11" onClick={() => setEditOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={saving} className="min-h-11">
-                {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+              <Button type="submit" disabled={isSubmitting} className="min-h-11">
+                {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Save Changes
               </Button>
             </div>
