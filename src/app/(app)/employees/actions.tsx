@@ -2,6 +2,9 @@
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { EmployeesSummaryStrip, EmployeesToolbar } from './employees-toolbar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -19,6 +22,32 @@ import { StatusBadge } from '@/components/status-badge'
 interface CompanyOpt { id: string; name: string; code: string }
 interface EmpOpt { id: string; name: string; code: string }
 
+const addEmployeeSchema = z.object({
+  name: z.string().trim().min(1, 'Name, email, employee code and at least one company are required.').max(120),
+  email: z.string().trim().min(1, 'Name, email, employee code and at least one company are required.').email('Enter a valid email address.').max(120),
+  employeeCode: z.string().trim().min(1, 'Name, email, employee code and at least one company are required.').max(120),
+  role: z.string().trim(),
+  designation: z.string().trim().min(1, 'Designation is required.').max(120),
+  baseSalary: z.string().trim().refine((v) => v === '' || Number(v) <= 9999999999.99, 'Salary cannot exceed 9,999,999,999.99'),
+  managerId: z.string().trim(),
+  joinedAt: z.string().trim(),
+  phone: z.string().trim().max(40),
+  companyIds: z.array(z.string()).min(1, 'Name, email, employee code and at least one company are required.'),
+})
+
+const editEmployeeSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(120),
+  phone: z.string().trim().max(40),
+  role: z.string().trim(),
+  designation: z.string().trim().min(1, 'Designation is required.').max(120),
+  baseSalary: z.string().trim().refine((v) => v === '' || Number(v) <= 9999999999.99, 'Salary cannot exceed 9,999,999,999.99'),
+  status: z.string().trim().min(1),
+  companyIds: z.array(z.string()).min(1, 'Select at least one company'),
+})
+
+type AddEmployeeValues = z.infer<typeof addEmployeeSchema>
+type EditEmployeeValues = z.infer<typeof editEmployeeSchema>
+
 export function AddEmployeeButton({
   companies,
   managers,
@@ -34,67 +63,57 @@ export function AddEmployeeButton({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [companyIds, setCompanyIds] = useState<string[]>([])
-  const [form, setForm] = useState({
+  const [serverError, setServerError] = useState<string | null>(null)
+  const defaultValues = (): AddEmployeeValues => ({
     name: '', email: '', employeeCode: '', role: 'EMPLOYEE',
-    designation: '', baseSalary: '', managerId: '', joinedAt: new Date().toISOString().slice(0, 10), phone: '',
+    designation: '', baseSalary: '', managerId: '', joinedAt: new Date().toISOString().slice(0, 10), phone: '', companyIds: [],
   })
+  const { register, control, handleSubmit, reset, setValue, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<AddEmployeeValues>({
+    resolver: zodResolver(addEmployeeSchema),
+    defaultValues: defaultValues(),
+  })
+  const companyIds = useWatch({ control, name: 'companyIds' })
+  const errorMsg = Object.values(errors)[0]?.message || serverError
 
   function toggleCompany(id: string) {
-    setCompanyIds((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]))
+    const next = companyIds.includes(id) ? companyIds.filter((c) => c !== id) : [...companyIds, id]
+    setValue('companyIds', next, { shouldValidate: true })
   }
 
-  async function submit() {
-    setErrorMsg(null)
-    if (!form.name || !form.email || !form.employeeCode || !companyIds.length) {
-      const msg = 'Name, email, employee code and at least one company are required.'
-      setErrorMsg(msg)
-      return toast({ title: 'Missing fields', description: msg, variant: 'destructive' })
+  async function onSubmit(values: AddEmployeeValues) {
+    setServerError(null)
+    try {
+      const { baseSalary: _ignoredSalary, role: _ignoredRole, companyIds: selectedCompanies, ...restForm } = values
+      const payload = {
+        ...restForm,
+        ...(canManageRole ? { role: values.role } : {}),
+        ...(canManageSalary ? { baseSalary: Number(values.baseSalary) || 0 } : {}),
+        companyId: selectedCompanies[0],
+        companyIds: selectedCompanies,
+        managerId: values.managerId || null,
+      }
+      const res = await fetch('/api/employees', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const msg = json.error || 'Failed to create employee.'
+        const matched = /^(name|email|employeeCode|role|designation|baseSalary|managerId|joinedAt|phone|companyIds):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof AddEmployeeValues, { message: matched[2] })
+        setServerError(msg)
+        return toast({ title: 'Error', description: msg, variant: 'destructive' })
+      }
+      toast({ title: 'Employee profile created', description: 'The Super Admin can provision a login from Accounts.' })
+      setOpen(false)
+      setServerError(null)
+      reset(defaultValues())
+      router.refresh()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to create employee.'
+      setServerError(msg)
+      toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
-    if (!form.designation.trim()) {
-      const msg = 'Designation is required.'
-      setErrorMsg(msg)
-      return toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-      const msg = 'Enter a valid email address.'
-      setErrorMsg(msg)
-      return toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    if (canManageSalary && Number(form.baseSalary) > 9999999999.99) {
-      const msg = 'Salary cannot exceed 9,999,999,999.99'
-      setErrorMsg(msg)
-      return toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    setLoading(true)
-    const { baseSalary: _ignoredSalary, role: _ignoredRole, ...restForm } = form
-    const payload = {
-      ...restForm,
-      ...(canManageRole ? { role: form.role } : {}),
-      ...(canManageSalary ? { baseSalary: Number(form.baseSalary) || 0 } : {}),
-      companyId: companyIds[0],
-      companyIds,
-      managerId: form.managerId || null,
-    }
-    const res = await fetch('/api/employees', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-    const json = await res.json()
-    setLoading(false)
-    if (!res.ok) {
-      const msg = json.error || 'Failed to create employee.'
-      setErrorMsg(msg)
-      return toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    toast({ title: 'Employee profile created', description: 'The Super Admin can provision a login from Accounts.' })
-    setOpen(false)
-    setErrorMsg(null)
-    setCompanyIds([])
-    setForm({ ...form, name: '', email: '', employeeCode: '', designation: '', baseSalary: '', phone: '' })
-    router.refresh()
   }
 
   return (
@@ -102,7 +121,7 @@ export function AddEmployeeButton({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (!next) setErrorMsg(null)
+        if (!next) { setServerError(null); clearErrors() }
       }}
     >
       <DialogTrigger asChild>
@@ -112,7 +131,7 @@ export function AddEmployeeButton({
       </DialogTrigger>
       <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Add Employee</DialogTitle></DialogHeader>
-        <div className="space-y-3">
+        <form onSubmit={handleSubmit(onSubmit, (errs) => { toast({ title: 'Error', description: Object.values(errs)[0]?.message || 'Check employee details.', variant: 'destructive' }) })} className="space-y-3">
           <p className="text-xs text-muted-foreground">
             This creates an employee profile. A login account is provisioned separately by the Super Admin.
           </p>
@@ -129,45 +148,47 @@ export function AddEmployeeButton({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-name">Name *</Label>
-              <Input id="add-emp-name" name="name" autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="min-h-11" />
+              <Input id="add-emp-name" autoFocus aria-invalid={Boolean(errors.name)} {...register('name')} className="min-h-11" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-code">Employee Code *</Label>
-              <Input id="add-emp-code" name="employeeCode" value={form.employeeCode} onChange={(e) => setForm({ ...form, employeeCode: e.target.value })} placeholder="LQS-E003" className="min-h-11" />
+              <Input id="add-emp-code" placeholder="LQS-E003" aria-invalid={Boolean(errors.employeeCode)} {...register('employeeCode')} className="min-h-11" />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-email">Email *</Label>
-              <Input id="add-emp-email" name="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="min-h-11" />
+              <Input id="add-emp-email" type="email" aria-invalid={Boolean(errors.email)} {...register('email')} className="min-h-11" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-phone">Phone</Label>
-              <Input id="add-emp-phone" name="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="min-h-11" />
+              <Input id="add-emp-phone" {...register('phone')} className="min-h-11" />
             </div>
           </div>
           {canManageRole && (
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-role">Role</Label>
-              <Select name="role" value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
-                <SelectTrigger id="add-emp-role" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {Object.values(ROLES)
-                    .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
-                    .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <Controller name="role" control={control} render={({ field }) => (
+                <Select name="role" value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger id="add-emp-role" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.values(ROLES)
+                      .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
+                      .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )} />
             </div>
           )}
           <div className={`grid grid-cols-1 ${canManageSalary ? 'sm:grid-cols-2' : ''} gap-3`}>
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-designation">Designation</Label>
-              <Input id="add-emp-designation" name="designation" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} className="min-h-11" />
+              <Input id="add-emp-designation" aria-invalid={Boolean(errors.designation)} {...register('designation')} className="min-h-11" />
             </div>
             {canManageSalary && (
               <div className="space-y-1.5">
                 <Label htmlFor="add-emp-salary">Base Salary (₹)</Label>
-                <Input id="add-emp-salary" name="baseSalary" type="number" step="0.01" inputMode="decimal" value={form.baseSalary} onChange={(e) => setForm({ ...form, baseSalary: e.target.value })} className="min-h-11" />
+                <Input id="add-emp-salary" type="number" step="0.01" inputMode="decimal" aria-invalid={Boolean(errors.baseSalary)} {...register('baseSalary')} className="min-h-11" />
               </div>
             )}
           </div>
@@ -187,28 +208,30 @@ export function AddEmployeeButton({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-manager">Reporting Manager</Label>
-              <Select name="managerId" value={form.managerId} onValueChange={(v) => setForm({ ...form, managerId: v })}>
-                <SelectTrigger id="add-emp-manager" className="min-h-11 w-full"><SelectValue placeholder="None" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  {managers.map((m) => <SelectItem key={m.id} value={m.id}>{m.code} · {m.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <Controller name="managerId" control={control} render={({ field }) => (
+                <Select name="managerId" value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger id="add-emp-manager" className="min-h-11 w-full"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    {managers.map((m) => <SelectItem key={m.id} value={m.id}>{m.code} · {m.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-joined">Joined At</Label>
-              <Input id="add-emp-joined" name="joinedAt" type="date" value={form.joinedAt} onChange={(e) => setForm({ ...form, joinedAt: e.target.value })} className="min-h-11" />
+              <Input id="add-emp-joined" type="date" {...register('joinedAt')} className="min-h-11" />
             </div>
           </div>
           <div className="flex gap-2 pt-1">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)} className="min-h-11">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting} className="min-h-11">
               Cancel
             </Button>
-            <Button type="button" onClick={submit} disabled={loading} className="flex-1 min-h-11">
-              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Employee
+            <Button type="submit" disabled={isSubmitting} className="flex-1 min-h-11">
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Employee
             </Button>
           </div>
-        </div>
+        </form>
       </DialogContent>
     </Dialog>
   )
@@ -232,67 +255,59 @@ export function EditEmployeeButton({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [companyIds, setCompanyIds] = useState<string[]>(employee.companyIds)
-  const [form, setForm] = useState({
+  const [serverError, setServerError] = useState<string | null>(null)
+  const initialValues: EditEmployeeValues = {
     name: employee.name,
     phone: employee.phone ?? '',
     role: employee.role,
     designation: employee.designation,
     baseSalary: employee.baseSalary != null ? String(employee.baseSalary) : '',
     status: employee.status,
+    companyIds: employee.companyIds,
+  }
+  const { register, control, handleSubmit, reset, setValue, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<EditEmployeeValues>({
+    resolver: zodResolver(editEmployeeSchema),
+    defaultValues: initialValues,
   })
+  const companyIds = useWatch({ control, name: 'companyIds' })
+  const errorMsg = Object.values(errors)[0]?.message || serverError
 
   function toggleCompany(id: string) {
-    setCompanyIds((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]))
+    const next = companyIds.includes(id) ? companyIds.filter((c) => c !== id) : [...companyIds, id]
+    setValue('companyIds', next, { shouldValidate: true })
   }
 
-  async function submit() {
-    setErrorMsg(null)
-    if (!form.name.trim()) {
-      const msg = 'Name is required'
-      setErrorMsg(msg)
-      return toast({ title: 'Error', description: msg, variant: 'destructive' })
+  async function onSubmit(values: EditEmployeeValues) {
+    setServerError(null)
+    try {
+      const { baseSalary: _ignoredSalary, role: _ignoredRole, companyIds: selectedCompanies, ...restForm } = values
+      const payload = {
+        ...restForm,
+        ...(canManageRole ? { role: values.role } : {}),
+        ...(canManageSalary ? { baseSalary: Number(values.baseSalary) || 0 } : {}),
+        companyIds: selectedCompanies,
+      }
+      const res = await fetch(`/api/employees?id=${employee.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const msg = json.error || 'Failed to update employee.'
+        const matched = /^(name|phone|role|designation|baseSalary|status|companyIds):\s*(.+)$/i.exec(msg)
+        if (matched) setError(matched[1] as keyof EditEmployeeValues, { message: matched[2] })
+        setServerError(msg)
+        return toast({ title: 'Error', description: msg, variant: 'destructive' })
+      }
+      toast({ title: 'Employee updated' })
+      setOpen(false)
+      setServerError(null)
+      router.refresh()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update employee.'
+      setServerError(msg)
+      toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
-    if (!form.designation.trim()) {
-      const msg = 'Designation is required.'
-      setErrorMsg(msg)
-      return toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    if (!companyIds.length) {
-      const msg = 'Select at least one company'
-      setErrorMsg(msg)
-      return toast({ title: msg, variant: 'destructive' })
-    }
-    if (canManageSalary && Number(form.baseSalary) > 9999999999.99) {
-      const msg = 'Salary cannot exceed 9,999,999,999.99'
-      setErrorMsg(msg)
-      return toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    setLoading(true)
-    const { baseSalary: _ignoredSalary, role: _ignoredRole, ...restForm } = form
-    const payload = {
-      ...restForm,
-      ...(canManageRole ? { role: form.role } : {}),
-      ...(canManageSalary ? { baseSalary: Number(form.baseSalary) || 0 } : {}),
-      companyIds,
-    }
-    const res = await fetch(`/api/employees?id=${employee.id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-    const json = await res.json()
-    setLoading(false)
-    if (!res.ok) {
-      const msg = json.error || 'Failed to update employee.'
-      setErrorMsg(msg)
-      return toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-    toast({ title: 'Employee updated' })
-    setOpen(false)
-    setErrorMsg(null)
-    router.refresh()
   }
 
   return (
@@ -300,7 +315,9 @@ export function EditEmployeeButton({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (!next) setErrorMsg(null)
+        setServerError(null)
+        clearErrors()
+        if (next) reset(initialValues)
       }}
     >
       <DialogTrigger asChild>
@@ -310,7 +327,7 @@ export function EditEmployeeButton({
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Edit Employee</DialogTitle></DialogHeader>
-        <div className="space-y-3">
+        <form onSubmit={handleSubmit(onSubmit, (errs) => { toast({ title: 'Error', description: Object.values(errs)[0]?.message || 'Check employee details.', variant: 'destructive' }) })} className="space-y-3">
           {errorMsg && (
             <div
               role="alert"
@@ -324,44 +341,48 @@ export function EditEmployeeButton({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor={`edit-emp-name-${employee.id}`}>Name</Label>
-              <Input id={`edit-emp-name-${employee.id}`} name="name" autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="min-h-11" />
+              <Input id={`edit-emp-name-${employee.id}`} autoFocus aria-invalid={Boolean(errors.name)} {...register('name')} className="min-h-11" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`edit-emp-phone-${employee.id}`}>Phone</Label>
-              <Input id={`edit-emp-phone-${employee.id}`} name="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="min-h-11" />
+              <Input id={`edit-emp-phone-${employee.id}`} {...register('phone')} className="min-h-11" />
             </div>
           </div>
           <div className={`grid grid-cols-1 ${canManageRole ? 'sm:grid-cols-2' : ''} gap-3`}>
             {canManageRole && (
               <div className="space-y-1.5">
                 <Label htmlFor={`edit-emp-role-${employee.id}`}>Role</Label>
-                <Select name="role" value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
-                  <SelectTrigger id={`edit-emp-role-${employee.id}`} className="min-h-11 w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {Object.values(ROLES)
-                      .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
-                      .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <Controller name="role" control={control} render={({ field }) => (
+                  <Select name="role" value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id={`edit-emp-role-${employee.id}`} className="min-h-11 w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.values(ROLES)
+                        .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
+                        .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )} />
               </div>
             )}
             <div className="space-y-1.5">
               <Label htmlFor={`edit-emp-status-${employee.id}`}>Status</Label>
-              <Select name="status" value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
-                <SelectTrigger id={`edit-emp-status-${employee.id}`} className="min-h-11 w-full"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="ACTIVE">ACTIVE</SelectItem><SelectItem value="INACTIVE">INACTIVE</SelectItem></SelectContent>
-              </Select>
+              <Controller name="status" control={control} render={({ field }) => (
+                <Select name="status" value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger id={`edit-emp-status-${employee.id}`} className="min-h-11 w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="ACTIVE">ACTIVE</SelectItem><SelectItem value="INACTIVE">INACTIVE</SelectItem></SelectContent>
+                </Select>
+              )} />
             </div>
           </div>
           <div className={`grid grid-cols-1 ${canManageSalary ? 'sm:grid-cols-2' : ''} gap-3`}>
             <div className="space-y-1.5">
               <Label htmlFor={`edit-emp-designation-${employee.id}`}>Designation</Label>
-              <Input id={`edit-emp-designation-${employee.id}`} name="designation" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} className="min-h-11" />
+              <Input id={`edit-emp-designation-${employee.id}`} aria-invalid={Boolean(errors.designation)} {...register('designation')} className="min-h-11" />
             </div>
             {canManageSalary && (
               <div className="space-y-1.5">
                 <Label htmlFor={`edit-emp-salary-${employee.id}`}>Base Salary (₹)</Label>
-                <Input id={`edit-emp-salary-${employee.id}`} name="baseSalary" type="number" step="0.01" inputMode="decimal" value={form.baseSalary} onChange={(e) => setForm({ ...form, baseSalary: e.target.value })} className="min-h-11" />
+                <Input id={`edit-emp-salary-${employee.id}`} type="number" step="0.01" inputMode="decimal" aria-invalid={Boolean(errors.baseSalary)} {...register('baseSalary')} className="min-h-11" />
               </div>
             )}
           </div>
@@ -379,14 +400,14 @@ export function EditEmployeeButton({
             </div>
           </div>
           <div className="flex gap-2 pt-1">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)} className="min-h-11">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting} className="min-h-11">
               Cancel
             </Button>
-            <Button type="button" onClick={submit} disabled={loading} className="flex-1 min-h-11">
-              {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save Changes
+            <Button type="submit" disabled={isSubmitting} className="flex-1 min-h-11">
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Save Changes
             </Button>
           </div>
-        </div>
+        </form>
       </DialogContent>
     </Dialog>
   )
