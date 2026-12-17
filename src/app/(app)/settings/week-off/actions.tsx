@@ -2,6 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Controller, useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -17,6 +20,15 @@ import { toast } from '@/hooks/use-toast'
 import { Loader2, Pencil } from 'lucide-react'
 import { WEEKDAY_OPTIONS, normalizeWeeklyOffDays } from '@/lib/calendar/week-off'
 
+const weekOffSchema = z.object({
+  weeklyOffDays: z
+    .array(z.number().int().min(0).max(6))
+    .min(1, 'Select at least one weekly off day.')
+    .max(6, 'At least one working day per week is required.'),
+})
+
+type WeekOffFormValues = z.infer<typeof weekOffSchema>
+
 export interface WeekOffCompany {
   id: string
   code: string
@@ -27,54 +39,55 @@ export interface WeekOffCompany {
 export function EditWeekOffButton({ company }: { company: WeekOffCompany }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [selected, setSelected] = useState<number[]>(() => normalizeWeeklyOffDays(company.weeklyOffDays))
-  const [error, setError] = useState('')
-
-  function toggleDay(day: number, checked: boolean) {
-    setError('')
-    setSelected((prev) => (checked ? [...prev, day] : prev.filter((d) => d !== day)))
-  }
+  const [serverError, setServerError] = useState<string | null>(null)
+  const {
+    control,
+    handleSubmit,
+    reset,
+    setError,
+    clearErrors,
+    formState: { errors, isSubmitting },
+  } = useForm<WeekOffFormValues>({
+    resolver: zodResolver(weekOffSchema),
+    defaultValues: { weeklyOffDays: normalizeWeeklyOffDays(company.weeklyOffDays) },
+  })
+  const alertMessage = errors.weeklyOffDays?.message || serverError
 
   function handleOpenChange(next: boolean) {
     setOpen(next)
+    setServerError(null)
+    clearErrors()
     if (next) {
-      setSelected(normalizeWeeklyOffDays(company.weeklyOffDays))
-      setError('')
+      reset({ weeklyOffDays: normalizeWeeklyOffDays(company.weeklyOffDays) })
     }
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    if (selected.length === 0) {
-      setError('Select at least one weekly off day.')
-      return
-    }
-    if (selected.length > 6) {
-      setError('At least one working day per week is required.')
-      return
-    }
-
-    setLoading(true)
+  async function onSubmit(values: WeekOffFormValues) {
+    setServerError(null)
     try {
       const res = await fetch('/api/calendar/week-off', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           companyId: company.id,
-          weeklyOffDays: [...selected].sort((a, b) => a - b),
+          weeklyOffDays: [...values.weeklyOffDays].sort((a, b) => a - b),
         }),
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(json.error || 'Something went wrong.')
+        const msg = json.error || 'Something went wrong.'
+        setError('weeklyOffDays', { message: msg })
+        setServerError(msg)
+        toast({ title: 'Error', description: msg, variant: 'destructive' })
         return
       }
       toast({ title: 'Week-off policy updated', description: `${company.code} week-off days saved.` })
       setOpen(false)
       router.refresh()
-    } finally {
-      setLoading(false)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Something went wrong.'
+      setServerError(msg)
+      toast({ title: 'Error', description: msg, variant: 'destructive' })
     }
   }
 
@@ -95,41 +108,54 @@ export function EditWeekOffButton({ company }: { company: WeekOffCompany }) {
             Select the weekly off days for {company.name}. At least one working day per week is required.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-4">
-          <fieldset className="space-y-2" aria-describedby={error ? errorId : undefined}>
-            <legend className="text-sm font-medium">Weekly off days</legend>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {WEEKDAY_OPTIONS.map((option) => {
-                const id = `weekoff-${company.id}-${option.value}`
-                return (
-                  <div key={option.value} className="flex items-center gap-2.5 min-h-11 px-2 rounded-md border">
-                    <Checkbox
-                      id={id}
-                      name={`weeklyOffDay-${option.value}`}
-                      autoFocus={option.value === WEEKDAY_OPTIONS[0].value}
-                      checked={selected.includes(option.value)}
-                      onCheckedChange={(checked) => toggleDay(option.value, checked === true)}
-                      aria-invalid={Boolean(error)}
-                    />
-                    <Label htmlFor={id} className="font-normal flex-1 cursor-pointer">
-                      {option.label}
-                    </Label>
-                  </div>
-                )
-              })}
-            </div>
-          </fieldset>
-          {error && (
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <Controller
+            name="weeklyOffDays"
+            control={control}
+            render={({ field }) => (
+              <fieldset className="space-y-2" aria-describedby={alertMessage ? errorId : undefined}>
+                <legend className="text-sm font-medium">Weekly off days</legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {WEEKDAY_OPTIONS.map((option) => {
+                    const id = `weekoff-${company.id}-${option.value}`
+                    const isChecked = field.value.includes(option.value)
+                    return (
+                      <div key={option.value} className="flex items-center gap-2.5 min-h-11 px-2 rounded-md border">
+                        <Checkbox
+                          id={id}
+                          name={`weeklyOffDay-${option.value}`}
+                          autoFocus={option.value === WEEKDAY_OPTIONS[0].value}
+                          checked={isChecked}
+                          onCheckedChange={(checked) => {
+                            setServerError(null)
+                            const next = checked === true
+                              ? [...field.value, option.value]
+                              : field.value.filter((d) => d !== option.value)
+                            field.onChange(next)
+                          }}
+                          aria-invalid={Boolean(alertMessage)}
+                        />
+                        <Label htmlFor={id} className="font-normal flex-1 cursor-pointer">
+                          {option.label}
+                        </Label>
+                      </div>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            )}
+          />
+          {alertMessage && (
             <p id={errorId} role="alert" aria-live="polite" className="text-sm text-destructive">
-              {error}
+              {alertMessage}
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading} className="min-h-11">
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={isSubmitting} className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" className="min-h-11" disabled={loading}>
-              {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+            <Button type="submit" className="min-h-11" disabled={isSubmitting}>
+              {isSubmitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Policy
             </Button>
           </div>
