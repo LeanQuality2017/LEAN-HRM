@@ -2,6 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Controller, useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -13,48 +16,96 @@ import { ATTENDANCE_STATUSES } from '@/lib/constants'
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 
+const attendanceEditFormSchema = z.object({
+  status: z.enum(ATTENDANCE_STATUSES),
+  note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters'),
+})
+
+type AttendanceEditFormValues = z.infer<typeof attendanceEditFormSchema>
+
 export function AttendanceEditButton({ id, status, note }: { id: string; status: string; note: string | null }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [form, setForm] = useState({ status, note: note ?? '' })
+  const initialStatus = ATTENDANCE_STATUSES.includes(status as (typeof ATTENDANCE_STATUSES)[number])
+    ? (status as (typeof ATTENDANCE_STATUSES)[number])
+    : ATTENDANCE_STATUSES[0]
+  const {
+    register,
+    control,
+    handleSubmit,
+    reset,
+    setError,
+    clearErrors,
+    formState: { errors, isSubmitting },
+  } = useForm<AttendanceEditFormValues>({
+    resolver: zodResolver(attendanceEditFormSchema),
+    defaultValues: { status: initialStatus, note: note ?? '' },
+  })
 
-  async function save() {
-    setLoading(true)
+  async function onSubmit(values: AttendanceEditFormValues) {
     const res = await fetch(`/api/attendance?id=${id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form),
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(values),
     })
     const json = await res.json()
-    setLoading(false)
-    if (!res.ok) return toast({ title: 'Error', description: json.error, variant: 'destructive' })
+    if (!res.ok) {
+      const msg = json.error || 'Failed to update attendance'
+      const matched = /^(status|note):\s*(.+)$/i.exec(msg)
+      if (matched) {
+        setError(matched[1] as keyof AttendanceEditFormValues, { message: matched[2] })
+      }
+      return toast({ title: 'Error', description: msg, variant: 'destructive' })
+    }
     toast({ title: 'Attendance updated' })
     setOpen(false)
+    reset(values)
     router.refresh()
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) {
+          clearErrors()
+          reset({ status: initialStatus, note: note ?? '' })
+        }
+      }}
+    >
       <DialogTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="Edit attendance"><Pencil className="h-3.5 w-3.5" /></Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-xs">
         <DialogHeader><DialogTitle>Edit Attendance</DialogTitle></DialogHeader>
-        <div className="space-y-3">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
           <div className="space-y-1.5">
             <Label>Status</Label>
-            <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {ATTENDANCE_STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replaceAll('_', ' ')}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <Controller
+              name="status"
+              control={control}
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger aria-invalid={Boolean(errors.status)}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {ATTENDANCE_STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replaceAll('_', ' ')}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )}
+            />
           </div>
           <div className="space-y-1.5">
             <Label>Note</Label>
-            <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Reason for manual change" />
+            <Input
+              aria-invalid={Boolean(errors.note)}
+              placeholder="Reason for manual change"
+              {...register('note')}
+            />
+            {errors.note && <p className="text-xs text-destructive">{errors.note.message}</p>}
           </div>
-          <Button onClick={save} disabled={loading} className="w-full">Save</Button>
-        </div>
+          <Button type="submit" disabled={isSubmitting} className="w-full">Save</Button>
+        </form>
       </DialogContent>
     </Dialog>
   )
