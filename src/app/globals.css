@@ -44,7 +44,7 @@
   --font-sans: "Outfit", "Outfit Fallback", sans-serif;
   --font-heading: "Outfit", "Outfit Fallback", sans-serif;
   --font-body: "Outfit", "Outfit Fallback", sans-serif;
-  --font-mono: "Outfit", "Outfit Fallback", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --font-serif: "Outfit", "Outfit Fallback", sans-serif;
   --font-editorial: "Outfit", "Outfit Fallback", sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
@@ -140,6 +140,7 @@
   --sidebar-ring: oklch(0.21 0.006 285.9); /* #18181B */
   --scrollbar-thumb: color-mix(in oklch, var(--muted-foreground) 72%, var(--background));
   --scrollbar-thumb-hover: var(--muted-foreground);
+
   --scrollbar-track: transparent;
 }
 
@@ -279,6 +280,7 @@
   }
   .font-mono {
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .text-hero-display {
     font-size: clamp(2.4rem, 5.5vw, 4.4rem);
@@ -452,12 +454,59 @@
 
 /* Authenticated workspace only. */
 .cube-canvas {
-  background-image:
-    radial-gradient(circle, rgb(69 57 36 / 2%) .6px, transparent .85px),
-    linear-gradient(128deg, #fffdf9 8%, #faf7ef 48%, #f5eddc);
-  background-size: 8px 8px, cover;
-  background-attachment: scroll, fixed;
+  background-color: var(--background);
 }
-.dark .cube-canvas {
-  background-image: linear-gradient(128deg, #101114, #19191b);
+
+/* Prevent route-loading skeleton flash on fast transitions (< 150ms) */
+@keyframes route-loading-reveal {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.route-loading-delayed {
+  animation: route-loading-reveal 120ms ease-out 150ms both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-loading-delayed {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* Student profile thin completion progress bar */
+.student-completion-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  border-radius: 9999px;
+  background-color: var(--muted);
+}
+.student-completion-progress::-webkit-progress-bar {
+  background-color: transparent;
+  border-radius: 9999px;
+}
+.student-completion-progress::-webkit-progress-value {
+  background-color: #92400E;
+  border-radius: 9999px;
+  transition: inline-size 150ms ease-out;
+}
+.student-completion-progress::-moz-progress-bar {
+  background-color: #92400E;
+  border-radius: 9999px;
+  transition: inline-size 150ms ease-out;
+}
+.dark .student-completion-progress::-webkit-progress-value {
+  background-color: var(--brand-gold);
+}
+.dark .student-completion-progress::-moz-progress-bar {
+  background-color: var(--brand-gold);
+}
+@media (prefers-reduced-motion: reduce) {
+  .student-completion-progress::-webkit-progress-value,
+  .student-completion-progress::-moz-progress-bar {
+    transition: none;
+  }
+}
+/* Prevent background toast viewport from covering open modal sheets/drawers */
+body:has([data-slot="sheet-content"][data-state="open"]) [data-toast-viewport] {
+  z-index: 40;
 }

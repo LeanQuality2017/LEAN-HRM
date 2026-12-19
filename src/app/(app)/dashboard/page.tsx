@@ -12,7 +12,8 @@ import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 import { getLatestPaidPayslipForEmployee } from '@/lib/payroll/employee-payslips'
 import { KpiStrip, type KpiItem } from './kpi-strip'
 import { QuickActions, type QuickActionItem } from './quick-actions'
-import { DashboardChartsRow, type CompanyHeadcountPoint } from './dashboard-charts'
+import { DashboardChartsRow } from './dashboard-charts-loader'
+import type { CompanyHeadcountPoint } from './dashboard-charts'
 import { DashboardCompanyFilter, type DashboardCompanyOption } from './company-filter'
 import type { AttendanceSeriesPoint } from './attendance-sparkline'
 
@@ -173,31 +174,64 @@ export default async function DashboardPage({
   const sp = searchParams ? await searchParams : {}
   const requestedCompanyId = typeof sp.companyId === 'string' ? sp.companyId.trim() : ''
 
-  let administeredCids: string[] = []
-  let availableCompanies: (DashboardCompanyOption & { type: string })[] = []
-
-  if (isSuperAdmin) {
-    availableCompanies = await db.company.findMany({
-      where: { isActive: true },
-      select: { id: true, code: true, name: true, type: true },
-      orderBy: { code: 'asc' },
-    })
-  } else if (isCompanyAdminOrHr) {
-    administeredCids = (await getAdministeredCompanyIds(auth)) || []
-    if (administeredCids.length > 0) {
-      availableCompanies = await db.company.findMany({
-        where: { id: { in: administeredCids }, isActive: true },
+  const loadAvailableCompanies = async (): Promise<{
+    administeredCids: string[]
+    availableCompanies: (DashboardCompanyOption & { type: string })[]
+  }> => {
+    if (isSuperAdmin) {
+      const companies = await db.company.findMany({
+        where: { isActive: true },
         select: { id: true, code: true, name: true, type: true },
         orderBy: { code: 'asc' },
       })
+      return { administeredCids: [], availableCompanies: companies }
     }
+    if (isCompanyAdminOrHr) {
+      const cids = (await getAdministeredCompanyIds(auth)) || []
+      if (cids.length > 0) {
+        const companies = await db.company.findMany({
+          where: { id: { in: cids }, isActive: true },
+          select: { id: true, code: true, name: true, type: true },
+          orderBy: { code: 'asc' },
+        })
+        return { administeredCids: cids, availableCompanies: companies }
+      }
+      return { administeredCids: cids, availableCompanies: [] }
+    }
+    return { administeredCids: [], availableCompanies: [] }
   }
+
+  let companyScopeResult: {
+    administeredCids: string[]
+    availableCompanies: (DashboardCompanyOption & { type: string })[]
+  }
+  let notifs: Awaited<ReturnType<typeof db.notification.findMany>> = []
+  let announcements: Awaited<ReturnType<typeof getDashboardAnnouncements>> = []
+
+  if (!requestedCompanyId) {
+    ;[companyScopeResult, notifs, announcements] = await Promise.all([
+      loadAvailableCompanies(),
+      db.notification.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 10 }),
+      getDashboardAnnouncements(auth, null),
+    ])
+  } else {
+    ;[companyScopeResult, notifs] = await Promise.all([
+      loadAvailableCompanies(),
+      db.notification.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 10 }),
+    ])
+  }
+
+  const { administeredCids, availableCompanies } = companyScopeResult
 
   // Validate requestedCompanyId strictly against the caller's authorized company list
   const selectedCompany = requestedCompanyId
     ? availableCompanies.find((c) => c.id === requestedCompanyId) ?? null
     : null
   const selectedCompanyId = selectedCompany?.id ?? null
+
+  if (requestedCompanyId) {
+    announcements = await getDashboardAnnouncements(auth, selectedCompanyId)
+  }
 
   // Effective company IDs for queries:
   // - SUPER_ADMIN: [selectedCompanyId] when filtered, or null (all companies)
@@ -207,11 +241,6 @@ export default async function DashboardPage({
     : isCompanyAdminOrHr
       ? (selectedCompanyId ? [selectedCompanyId] : administeredCids)
       : []
-
-  const [notifs, announcements] = await Promise.all([
-    db.notification.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 10 }),
-    getDashboardAnnouncements(auth, selectedCompanyId),
-  ])
 
   // ============ SHARED / ADMIN / MANAGER DATA ============
   const today = startOfToday()
@@ -244,8 +273,8 @@ export default async function DashboardPage({
         db.jobOpening.count({ where: { status: 'OPEN' } }),
         db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] } } }),
         canViewSettlement ? db.fullAndFinalCase.count({ where: { status: { not: FULL_AND_FINAL_STATUS.PAID } } }) : 0,
-        instituteAllowed ? db.student.count() : 0,
-        instituteAllowed ? db.student.count({ where: { status: 'PLACED' } }) : 0,
+        instituteAllowed ? db.student.count({ where: { archivedAt: null } }) : 0,
+        instituteAllowed ? db.student.count({ where: { archivedAt: null, status: 'PLACED' } }) : 0,
         db.attendance.groupBy({
           by: ['date'],
           where: { date: { gte: start14, lt: end14 }, checkIn: { not: null } },
@@ -276,7 +305,9 @@ export default async function DashboardPage({
       // Scoped to selectedCompanyId (SUPER_ADMIN or COMPANY_ADMIN/HR) or all administeredCids (COMPANY_ADMIN/HR)
       const scopedList = effectiveAdminCids || []
       if (scopedList.length > 0) {
-        const instCount = await db.company.count({ where: { id: { in: scopedList }, type: 'INSTITUTE' } })
+        const instCount = instituteAllowed
+          ? await db.company.count({ where: { id: { in: scopedList }, type: 'INSTITUTE' } })
+          : 0
         hasInstituteScope = instituteAllowed && instCount > 0
         const leaveRequesterRoles = isSuperAdmin ? ['HR', 'COMPANY_ADMIN'] : ['EMPLOYEE', 'MANAGER']
 
@@ -290,8 +321,8 @@ export default async function DashboardPage({
           canViewSettlement
             ? db.fullAndFinalCase.count({ where: { status: { not: FULL_AND_FINAL_STATUS.PAID }, companyId: { in: scopedList } } })
             : 0,
-          hasInstituteScope ? db.student.count({ where: { companyId: { in: scopedList } } }) : 0,
-          hasInstituteScope ? db.student.count({ where: { companyId: { in: scopedList }, status: 'PLACED' } }) : 0,
+          hasInstituteScope ? db.student.count({ where: { companyId: { in: scopedList }, archivedAt: null } }) : 0,
+          hasInstituteScope ? db.student.count({ where: { companyId: { in: scopedList }, archivedAt: null, status: 'PLACED' } }) : 0,
           db.attendance.groupBy({
             by: ['date'],
             where: { date: { gte: start14, lt: end14 }, checkIn: { not: null }, companyId: { in: scopedList } },
@@ -459,19 +490,12 @@ export default async function DashboardPage({
 
     return (
       <div className="space-y-6">
-        <div className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-xs">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2 text-eyebrow text-muted-foreground">
-                <span>{ROLE_LABELS[role]}</span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{todayLabel}</span>
-              </div>
-              <h1 className="font-display text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
-                Good day, {firstName}
-              </h1>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                <span>{scopeSubtitle}</span>
+        <PageHeader
+          title={`Good day, ${firstName}`}
+          description={`${ROLE_LABELS[role]} · ${scopeSubtitle} · ${todayLabel}`}
+          actions={
+            selectedCompany || ((isSuperAdmin || isCompanyAdminOrHr) && availableCompanies.length > 1) ? (
+              <div className="flex flex-wrap items-center gap-3">
                 {selectedCompany && (
                   <Link
                     href="/dashboard"
@@ -480,18 +504,16 @@ export default async function DashboardPage({
                     View all companies
                   </Link>
                 )}
+                {(isSuperAdmin || isCompanyAdminOrHr) && availableCompanies.length > 1 && (
+                  <DashboardCompanyFilter
+                    companies={availableCompanies}
+                    selectedCompanyId={selectedCompanyId}
+                  />
+                )}
               </div>
-            </div>
-            {(isSuperAdmin || isCompanyAdminOrHr) && availableCompanies.length > 1 && (
-              <div className="shrink-0">
-                <DashboardCompanyFilter
-                  companies={availableCompanies}
-                  selectedCompanyId={selectedCompanyId}
-                />
-              </div>
-            )}
-          </div>
-        </div>
+            ) : undefined
+          }
+        />
 
         <KpiStrip items={kpiItems} />
 
@@ -571,7 +593,7 @@ export default async function DashboardPage({
               </h2>
               <Link
                 href="/announcements"
-                className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs"
+                className="inline-flex items-center justify-end min-h-11 min-w-11 px-1 -my-2 -mr-1 md:min-h-0 md:min-w-0 md:px-0 md:my-0 md:mr-0 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs"
               >
                 View all
               </Link>
@@ -607,35 +629,33 @@ export default async function DashboardPage({
   }
 
   // ============ EMPLOYEE DASHBOARD ============
-  const todayAtt = employeeId
-    ? await (async () => {
-        try {
-          const companyId = await resolveAttendanceCompanyId(employeeId)
-          const comp = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } })
-          const zonedToday = startOfZonedDay(new Date(), comp?.timezone || 'Asia/Kolkata')
-          return await db.attendance.findUnique({
-            where: { employeeId_companyId_date: { employeeId, companyId, date: zonedToday } },
-          })
-        } catch (err) {
-          console.error('[attendance-scope]', err)
-          return null
-        }
-      })()
-    : null
-  const [myLeaves, myReports, latestPayslip, myKpis] = await Promise.all([
-    employeeId ? db.leaveRequest.count({ where: { employeeId, status: 'PENDING' } }) : Promise.resolve(0),
-    employeeId ? db.dailyWorkReport.count({ where: { employeeId, status: 'SUBMITTED' } }) : Promise.resolve(0),
-    employeeId && payrollAllowed ? getLatestPaidPayslipForEmployee(employeeId) : Promise.resolve(null),
-    employeeId ? db.kPI.findMany({ where: { employeeId }, take: 4 }) : Promise.resolve([]),
-  ])
-  const recentReports = employeeId
-    ? await db.dailyWorkReport.findMany({
-        where: { employeeId },
-        orderBy: { date: 'desc' },
-        take: 3,
-        include: { comments: { include: { user: { select: { name: true } } } } },
-      })
-    : []
+  const [todayAtt, myLeaves, myReports, latestPayslip, myKpis, recentReports] = employeeId
+    ? await Promise.all([
+        (async () => {
+          try {
+            const companyId = await resolveAttendanceCompanyId(employeeId)
+            const comp = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } })
+            const zonedToday = startOfZonedDay(new Date(), comp?.timezone || 'Asia/Kolkata')
+            return await db.attendance.findUnique({
+              where: { employeeId_companyId_date: { employeeId, companyId, date: zonedToday } },
+            })
+          } catch (err) {
+            console.error('[attendance-scope]', err)
+            return null
+          }
+        })(),
+        db.leaveRequest.count({ where: { employeeId, status: 'PENDING' } }),
+        db.dailyWorkReport.count({ where: { employeeId, status: 'SUBMITTED' } }),
+        payrollAllowed ? getLatestPaidPayslipForEmployee(employeeId) : Promise.resolve(null),
+        db.kPI.findMany({ where: { employeeId }, take: 4 }),
+        db.dailyWorkReport.findMany({
+          where: { employeeId },
+          orderBy: { date: 'desc' },
+          take: 3,
+          include: { comments: { include: { user: { select: { name: true } } } } },
+        }),
+      ])
+    : [null, 0, 0, null, [], []]
 
   const myRequestRows: ActionRow[] = [
     { label: 'Pending leave requests', count: myLeaves, href: '/leaves' },
@@ -644,20 +664,6 @@ export default async function DashboardPage({
 
   const employeeKpiItems: KpiItem[] = employeeId
     ? [
-        {
-          label: 'Pending Leaves',
-          value: myLeaves,
-          emptyLabel: 'All clear',
-          icon: 'calendar-clock',
-          tone: myLeaves > 0 ? 'warn' : 'default',
-        },
-        {
-          label: 'Reports in Review',
-          value: myReports,
-          emptyLabel: 'All clear',
-          icon: 'file-text',
-          tone: myReports > 0 ? 'warn' : 'default',
-        },
         {
           label: 'Assigned KPIs',
           value: myKpis.length,
@@ -670,36 +676,23 @@ export default async function DashboardPage({
               {
                 label: 'Latest Net Pay',
                 value: latestPayslip ? fmtMoney(latestPayslip.netPay) : 'None issued',
-                hint: latestPayslip ? `${latestPayslip.month}/${latestPayslip.year}` : undefined,
+                hint: latestPayslip ? `${latestPayslip.month}/${latestPayslip.year} · ${latestPayslip.status}` : undefined,
                 icon: 'wallet' as const,
                 tone: latestPayslip ? ('good' as const) : ('default' as const),
                 href: '/payroll',
               },
             ]
-          : [
-              {
-                label: 'Recent Reports',
-                value: recentReports.length,
-                emptyLabel: 'None yet',
-                icon: 'file-text' as const,
-              },
-            ]),
+          : []),
       ]
     : []
 
-  const isStudent = role === ROLES.STUDENT
-  const employeeQuickActions: QuickActionItem[] = isStudent
-    ? [
-        { label: 'Notice Board', href: '/announcements', icon: 'megaphone' },
-        { label: 'Account & Docs', href: '/profile', icon: 'user-circle' },
-      ]
-    : [
-        { label: 'Check-in Register', href: '/attendance', icon: 'calendar-check' },
-        ...(payrollAllowed ? [{ label: 'My Payslips', href: '/payroll', icon: 'wallet' as const }] : []),
-        { label: 'KPI & Goals', href: '/performance', icon: 'target' },
-        { label: 'Notice Board', href: '/announcements', icon: 'megaphone' },
-        { label: 'Account & Docs', href: '/profile', icon: 'user-circle' },
-      ]
+  const employeeQuickActions: QuickActionItem[] = [
+    { label: 'Check-in Register', href: '/attendance', icon: 'calendar-check' },
+    ...(payrollAllowed ? [{ label: 'My Payslips', href: '/payroll', icon: 'wallet' as const }] : []),
+    { label: 'KPI & Goals', href: '/performance', icon: 'target' },
+    { label: 'Notice Board', href: '/announcements', icon: 'megaphone' },
+    { label: 'Account & Docs', href: '/profile', icon: 'user-circle' },
+  ]
 
   return (
     <div className="space-y-6">
@@ -722,19 +715,10 @@ export default async function DashboardPage({
         <h2 id="my-requests-heading" className="text-sm font-semibold text-foreground">
           My requests
         </h2>
-        <div className="rounded-xl border border-border bg-card shadow-xs divide-y divide-border overflow-hidden">
+        <div className="border-y border-border divide-y divide-border bg-card">
           {myRequestRows.map((row) => (
             <PendingRow key={row.href} row={row} />
           ))}
-          {payrollAllowed && (
-            <RegisterRow
-              label="Latest payslip"
-              value={latestPayslip ? fmtMoney(latestPayslip.netPay) : 'None issued'}
-              sub={latestPayslip ? `${latestPayslip.month}/${latestPayslip.year} · ${latestPayslip.status}` : undefined}
-              href="/payroll"
-            />
-          )}
-          <RegisterRow label="My KPIs" value={myKpis.length} href="/performance" />
         </div>
       </section>
 

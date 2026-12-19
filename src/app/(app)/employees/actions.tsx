@@ -173,7 +173,7 @@ export function AddEmployeeButton({
                   <SelectTrigger id="add-emp-role" className="min-h-11 w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {Object.values(ROLES)
-                      .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
+                      .filter((r) => canAssignSuperAdmin || r !== 'SUPER_ADMIN')
                       .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
                   </SelectContent>
                 </Select>
@@ -357,7 +357,7 @@ export function EditEmployeeButton({
                     <SelectTrigger id={`edit-emp-role-${employee.id}`} className="min-h-11 w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {Object.values(ROLES)
-                        .filter((r) => r !== 'STUDENT' && (canAssignSuperAdmin || r !== 'SUPER_ADMIN'))
+                        .filter((r) => canAssignSuperAdmin || r !== 'SUPER_ADMIN')
                         .map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
                     </SelectContent>
                   </Select>
@@ -559,7 +559,7 @@ export function EmployeesTable({
     })
   }, [rows, search, selectedCompany, selectedStatus])
 
-  const columns: DataTableColumn<EmployeeRowViewModel>[] = [
+  const columns = useMemo<DataTableColumn<EmployeeRowViewModel>[]>(() => [
     {
       id: 'employee',
       header: 'Employee',
@@ -699,7 +699,7 @@ export function EmployeesTable({
         </div>
       ),
     },
-  ]
+  ], [companies, canSeeSalaries, canManageRole, canAssignSuperAdmin])
 
   return (
     <div className="space-y-4">
@@ -721,8 +721,11 @@ export function EmployeesTable({
         }}
       />
       <DataTable
+        pageResetKey={`${search}\0${selectedCompany ?? ''}\0${selectedStatus ?? ''}`}
         data={filteredRows}
         columns={columns}
+        pagination
+        pageSize={10}
         getRowKey={(row) => row.id}
         emptyMessage={hasActiveFilters ? 'No employees match your filters.' : 'No employees yet.'}
       />

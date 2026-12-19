@@ -12,7 +12,8 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type StatCardTone } from '@/components/stat-card'
-import { AttendanceSparkline, type AttendanceSeriesPoint } from './attendance-sparkline'
+import { AttendanceSparkline } from './attendance-sparkline-loader'
+import type { AttendanceSeriesPoint } from './attendance-sparkline'
 
 export type KpiIconKey =
   | 'users'
@@ -79,7 +80,7 @@ export function KpiStrip({ items }: { items: KpiItem[] }) {
                     {item.label}
                   </div>
                   <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="font-display text-3xl sm:text-4xl font-normal tracking-tight text-foreground tabular-nums">
+                    <span className="font-mono font-semibold text-3xl sm:text-4xl tracking-tight text-foreground tabular-nums">
                       {item.value}
                     </span>
                     {isZero && item.emptyLabel && (

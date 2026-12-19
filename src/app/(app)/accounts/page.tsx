@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { isLoginProvisioned, loginStateLabel } from '@/lib/account'
-import { ROLE_LABELS, ROLES } from '@/lib/constants'
+import { ROLE_LABELS, ROLES, STAFF_ROLES } from '@/lib/constants'
 import { PageHeader } from '@/components/page-header'
 import { AccountsTable, type AccountRowViewModel } from './accounts-table-columns'
 
@@ -12,7 +12,7 @@ export default async function AccountsPage() {
 
   const [users, companies] = await Promise.all([
     db.user.findMany({
-      where: { role: { not: ROLES.STUDENT } },
+      where: { role: { in: [...STAFF_ROLES] } },
       select: {
         id: true,
         name: true,

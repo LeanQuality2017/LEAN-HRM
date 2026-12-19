@@ -18,16 +18,6 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
   const sp = searchParams ? await searchParams : {}
   const q = sp.q?.trim()
 
-  const companies = isSuperAdmin
-    ? await db.company.findMany({ select: { id: true, name: true, code: true }, orderBy: { createdAt: 'asc' } })
-    : administeredCompanyIds && administeredCompanyIds.length > 0
-      ? await db.company.findMany({
-          where: { id: { in: administeredCompanyIds } },
-          select: { id: true, name: true, code: true },
-          orderBy: { createdAt: 'asc' },
-        })
-      : []
-
   const searchFilter = q
     ? {
         OR: [
@@ -64,17 +54,28 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
     _count: { select: { directReports: true } },
   }
 
-  const employees = canSeeSalaries
-    ? await db.employee.findMany({
-        where,
-        orderBy: { employeeCode: 'asc' },
-        select: { ...employeeSelect, baseSalary: true },
-      })
-    : await db.employee.findMany({
-        where,
-        orderBy: { employeeCode: 'asc' },
-        select: employeeSelect,
-      })
+  const [companies, employees] = await Promise.all([
+    isSuperAdmin
+      ? db.company.findMany({ select: { id: true, name: true, code: true }, orderBy: { createdAt: 'asc' } })
+      : administeredCompanyIds && administeredCompanyIds.length > 0
+        ? db.company.findMany({
+            where: { id: { in: administeredCompanyIds } },
+            select: { id: true, name: true, code: true },
+            orderBy: { createdAt: 'asc' },
+          })
+        : Promise.resolve([]),
+    canSeeSalaries
+      ? db.employee.findMany({
+          where,
+          orderBy: { employeeCode: 'asc' },
+          select: { ...employeeSelect, baseSalary: true },
+        })
+      : db.employee.findMany({
+          where,
+          orderBy: { employeeCode: 'asc' },
+          select: employeeSelect,
+        }),
+  ])
 
   const managers = employees
     .filter((e) => ['MANAGER', 'COMPANY_ADMIN', 'SUPER_ADMIN'].includes(e.user.role))
