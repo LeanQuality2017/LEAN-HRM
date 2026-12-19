@@ -6,7 +6,8 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
   let currentAuth: AuthContext | null = null
   const db = {
     company: { findUnique: vi.fn().mockResolvedValue({ id: 'comp_1', timezone: 'Asia/Kolkata' }) },
-    payrollRun: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+    payrollRun: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    payrollLine: { findMany: vi.fn().mockResolvedValue([]) },
     payroll: { updateMany: vi.fn() },
     payrollAdjustment: { updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     latePunchQueue: { updateMany: vi.fn(), update: vi.fn() },
@@ -126,12 +127,15 @@ describe('2.4 Attendance Lock at PROCESSED + Super Admin Revert (Spec 4.e)', () 
       year: 2026,
       status: PAYROLL_STATUS.PROCESSED,
     }
-    mockDb.payrollRun.findUnique.mockResolvedValue(existingRun)
-    mockDb.payrollRun.update.mockResolvedValue({
-      ...existingRun,
-      status: PAYROLL_STATUS.DRAFT,
-      processedAt: null,
-    })
+    mockDb.payrollRun.findUnique
+      .mockResolvedValueOnce(existingRun)
+      .mockResolvedValueOnce({
+        ...existingRun,
+        status: PAYROLL_STATUS.DRAFT,
+        processedAt: null,
+      })
+    mockDb.payrollRun.updateMany.mockResolvedValueOnce({ count: 1 })
+    mockDb.payrollLine.findMany.mockResolvedValueOnce([])
 
     const req = new Request('http://localhost:3001/api/payroll/run_nov/revert', {
       method: 'POST',

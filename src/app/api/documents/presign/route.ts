@@ -67,17 +67,6 @@ export async function POST(req: Request) {
         if (auth.employeeId !== validated.ownerId) {
           throw new ApiError(403, 'Forbidden: employees may only upload documents for their own profile')
         }
-      } else if (auth.role === ROLES.MANAGER) {
-        const isSelf = auth.employeeId === validated.ownerId
-        const isReportee = Boolean(auth.employeeId && employee.managerId === auth.employeeId)
-        if (!isSelf && !isReportee) {
-          throw new ApiError(403, 'Forbidden: managers can only upload documents for themselves or direct reports')
-        }
-        const employedIds = await getEmployedCompanyIds(auth)
-        const hasCompanyIntersection = employee.assignments.some((a) => employedIds.includes(a.companyId))
-        if (!hasCompanyIntersection) {
-          throw new ApiError(403, 'Forbidden: employee outside your company assignment scope')
-        }
       } else if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
         const administeredIds = await getAdministeredCompanyIds(auth)
         if (!administeredIds) {

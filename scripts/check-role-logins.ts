@@ -49,12 +49,12 @@ const SEED_ACCOUNTS: ExpectedAccount[] = [
   { email: 'superadmin1@unihr.com', role: 'SUPER_ADMIN', links: [{ kind: 'global' }] },
   { email: 'admin1@unihr.com', role: 'COMPANY_ADMIN', links: [{ kind: 'admin', codes: ['LQS'] }] },
   { email: 'hr1@unihr.com', role: 'HR', links: [{ kind: 'admin', codes: ['LQS'] }] },
-  { email: 'manager1@unihr.com', role: 'MANAGER', links: [{ kind: 'employee', codes: ['LQS'] }] },
+  { email: 'manager1@unihr.com', role: 'COMPANY_ADMIN', links: [{ kind: 'admin', codes: ['LQS'] }] },
   { email: 'employee1@unihr.com', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: ['LQS'] }] },
   { email: 'employee2@unihr.com', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: ['LQS'] }] },
   { email: 'admin2@unihr.com', role: 'COMPANY_ADMIN', links: [{ kind: 'admin', codes: ['LKE'] }] },
   { email: 'hr2@unihr.com', role: 'HR', links: [{ kind: 'admin', codes: ['LKE'] }] },
-  { email: 'manager2@unihr.com', role: 'MANAGER', links: [{ kind: 'employee', codes: ['LKE'] }] },
+  { email: 'manager2@unihr.com', role: 'COMPANY_ADMIN', links: [{ kind: 'admin', codes: ['LKE'] }] },
   { email: 'employee3@unihr.com', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: ['LKE'] }] },
   { email: 'employee4@unihr.com', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: ['LQS', 'LKE'] }] },
 ]
@@ -103,7 +103,7 @@ function buildRoleAccounts(companies: Array<{ code: string; type: string }>): Ex
         { kind: 'employee', codes: instituteCodes },
       ],
     },
-    { email: 'manager@unihr.test', role: 'MANAGER', links: [{ kind: 'employee', codes: [primary] }] },
+    { email: 'manager@unihr.test', role: 'COMPANY_ADMIN', links: [{ kind: 'admin', codes: [primary] }] },
     { email: 'employee@unihr.test', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: [primary] }] },
     { email: 'employee2@unihr.test', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: [primary] }] },
   ]

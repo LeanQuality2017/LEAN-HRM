@@ -17,6 +17,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
     },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     payroll: {
       findFirst: vi.fn(),
     },
@@ -111,6 +112,15 @@ describe('F7: Shared Lock Guard Inside Transaction Across All Attendance Writers
       year: 2026,
       status: PAYROLL_STATUS.PROCESSED,
     })
+    mockDb.$queryRaw.mockResolvedValue([
+      {
+        id: 'run_locked',
+        companyId: 'comp_alpha',
+        month: 10,
+        year: 2026,
+        status: PAYROLL_STATUS.PROCESSED,
+      },
+    ])
   })
 
   it('rejects POST /api/payroll/[id]/exceptions with 409 inside transaction when month is locked', async () => {

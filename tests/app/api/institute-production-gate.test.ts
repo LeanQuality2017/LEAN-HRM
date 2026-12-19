@@ -265,7 +265,7 @@ describe('Institute production enablement gate and scope', () => {
         administeredCompanyIds: [],
         employedCompanyIds: [],
       }
-      expect(checkPageAccess(role, '/institute/students')).toBe('/dashboard')
+      expect(checkPageAccess(role, '/institute/students')).toBe(role === 'MANAGER' ? '/login' : '/dashboard')
       const visible = getVisibleNavItems(role, {
         institute: isInstituteModuleVisible(role, [{ type: 'INSTITUTE' }], true),
       })

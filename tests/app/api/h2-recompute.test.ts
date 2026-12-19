@@ -39,6 +39,12 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     attendance: {
       findMany: vi.fn().mockResolvedValue([]),
     },
+    holiday: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    calendarOverride: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     leaveRequest: {
       findMany: vi.fn().mockResolvedValue([]),
     },
@@ -103,6 +109,17 @@ describe('H2: PROCESSED Recompute Fails Loudly on Calc Errors & Scoped to existi
 
   it('fails loudly with 400 and list of errors when computePayslip throws PayrollCalculationError (e.g. missing statutoryProfile)', async () => {
     // Existing run has one line with emp_broken
+    const lines = [
+      {
+        id: 'line_broken',
+        employeeId: 'emp_broken',
+        gross: new Prisma.Decimal('60000.00'),
+        deductions: new Prisma.Decimal('0.00'),
+        statutory: new Prisma.Decimal('0.00'),
+        net: new Prisma.Decimal('60000.00'),
+        componentBreakdown: null,
+      },
+    ]
     mockDb.payrollRun.findUnique.mockResolvedValue({
       id: 'run_1',
       companyId: 'comp_1',
@@ -113,18 +130,9 @@ describe('H2: PROCESSED Recompute Fails Loudly on Calc Errors & Scoped to existi
       totalDeductions: new Prisma.Decimal('0.00'),
       totalStatutory: new Prisma.Decimal('0.00'),
       totalNet: new Prisma.Decimal('50000.00'),
-      lines: [
-        {
-          id: 'line_broken',
-          employeeId: 'emp_broken',
-          gross: new Prisma.Decimal('50000.00'),
-          deductions: new Prisma.Decimal('0.00'),
-          statutory: new Prisma.Decimal('0.00'),
-          net: new Prisma.Decimal('50000.00'),
-          componentBreakdown: null,
-        },
-      ],
+      lines,
     })
+    mockDb.payrollLine.findMany.mockResolvedValue(lines)
 
     mockDb.employee.findMany.mockResolvedValue([
       {
@@ -164,6 +172,17 @@ describe('H2: PROCESSED Recompute Fails Loudly on Calc Errors & Scoped to existi
   })
 
   it('recomputes only lines present in existingRun.lines and updates totals via DB aggregate', async () => {
+    const lines = [
+      {
+        id: 'line_1',
+        employeeId: 'emp_in_run',
+        gross: new Prisma.Decimal('60000.00'),
+        deductions: new Prisma.Decimal('0.00'),
+        statutory: new Prisma.Decimal('0.00'),
+        net: new Prisma.Decimal('60000.00'),
+        componentBreakdown: null,
+      },
+    ]
     mockDb.payrollRun.findUnique.mockResolvedValue({
       id: 'run_valid_1',
       companyId: 'comp_1',
@@ -174,18 +193,9 @@ describe('H2: PROCESSED Recompute Fails Loudly on Calc Errors & Scoped to existi
       totalDeductions: new Prisma.Decimal('0.00'),
       totalStatutory: new Prisma.Decimal('0.00'),
       totalNet: new Prisma.Decimal('50000.00'),
-      lines: [
-        {
-          id: 'line_1',
-          employeeId: 'emp_in_run',
-          gross: new Prisma.Decimal('50000.00'),
-          deductions: new Prisma.Decimal('0.00'),
-          statutory: new Prisma.Decimal('0.00'),
-          net: new Prisma.Decimal('50000.00'),
-          componentBreakdown: null,
-        },
-      ],
+      lines,
     })
+    mockDb.payrollLine.findMany.mockResolvedValue(lines)
 
     mockDb.employee.findMany.mockImplementation(async (args: any) => {
       // Must query where: { id: { in: ['emp_in_run'] } }
@@ -205,9 +215,9 @@ describe('H2: PROCESSED Recompute Fails Loudly on Calc Errors & Scoped to existi
           ],
           salaryRevisions: [],
           statutoryProfile: {
-            ptExempt: true,
-            isPfCovered: false,
-            isEsiCovered: false,
+            pfApplicable: false,
+            esiApplicable: false,
+            ptState: '',
             tdsRegime: 'NEW',
           },
         },

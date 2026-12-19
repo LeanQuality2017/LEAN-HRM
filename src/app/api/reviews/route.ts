@@ -21,19 +21,7 @@ export async function GET(req: Request) {
       }
       where.employeeId = auth.employeeId || 'none'
     } else {
-      if (auth.role === 'MANAGER') {
-        const managerScope = [
-          { employee: { managerId: auth.employeeId || 'none' } },
-          { reviewerId: auth.userId },
-          { employeeId: auth.employeeId || 'none' },
-        ]
-        if (employeeId) {
-          where.employeeId = employeeId
-          where.OR = managerScope
-        } else {
-          where.OR = managerScope
-        }
-      } else if (scopedIds) {
+      if (scopedIds) {
         where.employee = { assignments: { some: { companyId: { in: scopedIds } } } }
         if (employeeId) {
           where.employeeId = employeeId
@@ -57,7 +45,7 @@ export async function GET(req: Request) {
   })
 }
 
-// POST /api/reviews - create performance review assignment (MANAGER+)
+// POST /api/reviews - create performance review assignment (management)
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(MANAGEMENT_ROLES)
@@ -80,9 +68,7 @@ export async function POST(req: Request) {
       if (!inScope) throw new ApiError(403, 'Forbidden: employee out of scope')
     }
 
-    if (auth.role === 'MANAGER' && auth.employeeId && emp.managerId !== auth.employeeId) {
-      throw new ApiError(403, 'Forbidden: managers can only review direct reports')
-    }
+
 
     const existing = await db.performanceReview.findFirst({
       where: { employeeId: body.employeeId, period: body.period },
@@ -125,9 +111,7 @@ export async function PATCH(req: Request) {
       if (!inScope) throw new ApiError(403, 'Forbidden: review out of scope')
     }
 
-    if (auth.role === 'MANAGER' && review.reviewerId !== auth.userId) {
-      throw new ApiError(403, 'Only the assigned reviewer can complete this review')
-    }
+
 
     if (review.status === REVIEW_STATUS.COMPLETED) {
       throw new ApiError(400, 'Completed reviews are immutable')

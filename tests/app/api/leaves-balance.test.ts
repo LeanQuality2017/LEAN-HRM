@@ -298,9 +298,9 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
 
   it('5.d: Approve increments used; reject of pending does not touch used', async () => {
     setAuthContext({
-      userId: 'user_hr_1',
-      role: ROLES.HR,
-      employeeId: 'hr_1',
+      userId: 'user_ca_1',
+      role: ROLES.COMPANY_ADMIN,
+      employeeId: 'ca_1',
     })
 
     // 1. Approval Case

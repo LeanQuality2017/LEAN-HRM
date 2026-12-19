@@ -108,13 +108,13 @@ const ACCOUNTS: AccountSeedDef[] = [
   },
   {
     email: 'manager.lqs@unihr.test',
-    role: ROLES.MANAGER,
+    role: ROLES.COMPANY_ADMIN,
     name: 'Helium',
     designation: 'Engineering Manager',
     companyCode: 'LQS',
     employeeCode: 'EMP-LQS-003',
     baseSalary: '95000.00',
-    scopeCompanyCodes: [],
+    scopeCompanyCodes: ['LQS'],
     managerEmail: 'admin.lqs@unihr.test',
   },
   {
@@ -152,13 +152,13 @@ const ACCOUNTS: AccountSeedDef[] = [
   },
   {
     email: 'manager.lke@unihr.test',
-    role: ROLES.MANAGER,
+    role: ROLES.COMPANY_ADMIN,
     name: 'Silicon',
     designation: 'Operations Manager',
     companyCode: 'LKE',
     employeeCode: 'EMP-LKE-003',
     baseSalary: '90000.00',
-    scopeCompanyCodes: [],
+    scopeCompanyCodes: ['LKE'],
     managerEmail: 'admin.lke@unihr.test',
   },
   {
@@ -196,13 +196,13 @@ const ACCOUNTS: AccountSeedDef[] = [
   },
   {
     email: 'manager.ybw@unihr.test',
-    role: ROLES.MANAGER,
+    role: ROLES.COMPANY_ADMIN,
     name: 'Nickel',
     designation: 'Training Manager',
     companyCode: 'YBW',
     employeeCode: 'EMP-YBW-003',
     baseSalary: '85000.00',
-    scopeCompanyCodes: [],
+    scopeCompanyCodes: ['YBW'],
     managerEmail: 'admin.ybw@unihr.test',
   },
   {

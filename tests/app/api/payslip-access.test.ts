@@ -70,10 +70,10 @@ describe('FIX 1.3: Payslip Access Control & Visibility', () => {
     vi.clearAllMocks()
   })
 
-  it('a) allows a MANAGER who owns the PAID payslip to download their own PDF and hides PROCESSED payslips with 404', async () => {
+  it('a) allows an EMPLOYEE who owns the PAID payslip to download their own PDF and hides PROCESSED payslips with 404', async () => {
     setAuthContext({
       userId: 'u_mgr_1',
-      role: ROLES.MANAGER,
+      role: ROLES.EMPLOYEE,
       employeeId: 'emp_mgr_1',
     })
 

@@ -15,7 +15,7 @@ function jobStatusText(status: string) {
 }
 
 export default async function RecruitmentPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
-  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
   const { role, administeredCompanyIds, employedCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
@@ -47,7 +47,7 @@ export default async function RecruitmentPage({ searchParams }: { searchParams?:
       appWhere = { id: '__none__' }
     }
   } else {
-    // MANAGER / EMPLOYEE: bounded by active employed companies
+    // EMPLOYEE: bounded by active employed companies
     if (employedCompanyIds && employedCompanyIds.length > 0) {
       companies = await db.company.findMany({
         where: { id: { in: employedCompanyIds } },

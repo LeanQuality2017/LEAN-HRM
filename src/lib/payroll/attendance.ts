@@ -12,6 +12,7 @@ export interface CompanyPayRuleInput {
   workingDaysBasis: string // 'CALENDAR' | 'FIXED_26' | 'FIXED_30'
   lopDivisor?: Prisma.Decimal | string | number | null
   otMultiplier?: Prisma.Decimal | string | number | null
+  lopDeductionMode?: string | null // 'GROSS' | 'BASIC'
 }
 
 export interface EmployeeDatesInput {
@@ -29,6 +30,16 @@ export interface LopResult {
   lopDivisor: Prisma.Decimal
   prorationFactor: Prisma.Decimal
   otHours: Prisma.Decimal
+  /** Employment-only proration factor (pre-join / post-exit only; excludes attendance LOP). */
+  employmentProrationFactor: Prisma.Decimal
+  /** Unworked days due to mid-month join/exit on the pay rule's basis. */
+  unworkedEmploymentDays: Prisma.Decimal
+  /** Attendance & approved unpaid leave LOP days rounded to 2dp. */
+  attendanceLopDays: Prisma.Decimal
+  /** Actual calendar days in the payroll month (28/29/30/31). */
+  calendarDaysInMonth: Prisma.Decimal
+  /** Actual calendar days outside employment window (capped at calendarDaysInMonth). */
+  unworkedCalendarDays: Prisma.Decimal
 }
 
 export interface ComputeLopOptions {
@@ -118,6 +129,18 @@ export function computeLop(
     2
   )
 
+  // Employment-only proration factor (separate from attendance LOP)
+  const employedCalendarDays = max(ZERO, sub(calendarDaysDecimal, unworkedCalendarDays))
+  const employmentPaidDays = round(max(ZERO, sub(totalMonthDays, unworkedBasisDays)), 2)
+  let employmentProrationFactor: Prisma.Decimal
+  if (employedCalendarDays.isZero() || employmentPaidDays.isZero()) {
+    employmentProrationFactor = ZERO
+  } else if (unworkedCalendarDays.isZero() || employmentPaidDays.greaterThanOrEqualTo(lopDivisor)) {
+    employmentProrationFactor = new Prisma.Decimal('1.00')
+  } else {
+    employmentProrationFactor = div(employmentPaidDays, lopDivisor)
+  }
+
   // Add attendance LOP (loss-of-pay reported during active employment)
   const attendanceLop = round(toDecimal(summary?.lopDays ?? 0), 2)
 
@@ -147,6 +170,11 @@ export function computeLop(
     lopDivisor,
     prorationFactor,
     otHours,
+    employmentProrationFactor,
+    unworkedEmploymentDays: unworkedBasisDays,
+    attendanceLopDays: attendanceLop,
+    calendarDaysInMonth: calendarDaysDecimal,
+    unworkedCalendarDays,
   }
 }
 

@@ -11,7 +11,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     employee: { findMany: vi.fn(), findUnique: vi.fn() },
     payroll: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     payrollRun: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-    payrollLine: { findFirst: vi.fn(), aggregate: vi.fn() },
+    payrollLine: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]), aggregate: vi.fn() },
     payrollAdjustment: { findMany: vi.fn().mockResolvedValue([]) },
     attendanceSummary: { findMany: vi.fn().mockResolvedValue([]) },
     notification: { create: vi.fn() },
@@ -137,9 +137,12 @@ describe('Payroll payment audit trail', () => {
       lockedAt: new Date('2026-11-01T00:00:00Z'),
       processedAt: new Date('2026-11-02T00:00:00Z'),
       paidAt: null,
-      lines: [],
+      lines: [{ employeeId: 'emp_1' }],
     }
-    mockDb.payrollRun.findUnique.mockResolvedValueOnce(existingRun)
+    mockDb.payrollRun.findUnique.mockResolvedValue(existingRun)
+    mockDb.payrollLine.findMany
+      .mockResolvedValueOnce(existingRun.lines)
+      .mockResolvedValueOnce([])
     mockDb.payrollRun.update.mockResolvedValueOnce({
       ...existingRun,
       status: PAYROLL_STATUS.PAID,
@@ -290,7 +293,10 @@ describe('Payroll payment audit trail', () => {
       paidAt: null,
       lines: [],
     }
-    mockDb.payrollRun.findUnique.mockResolvedValueOnce(existingRun)
+    mockDb.payrollRun.findUnique.mockResolvedValue(existingRun)
+    mockDb.payrollLine.findMany
+      .mockResolvedValueOnce(existingRun.lines)
+      .mockResolvedValueOnce([])
     mockDb.payrollRun.update.mockResolvedValueOnce({
       ...existingRun,
       status: PAYROLL_STATUS.PROCESSED,

@@ -51,9 +51,7 @@ export async function GET(req: Request) {
         }
       }
 
-      if (auth.role === 'MANAGER' && targetEmployeeId !== auth.employeeId && employee.managerId !== auth.employeeId) {
-        throw new ApiError(403, 'Forbidden: managers can only view direct reports')
-      }
+
     }
 
     // Resolve leave year

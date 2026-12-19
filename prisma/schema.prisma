@@ -87,7 +87,7 @@ model User {
   passwordHash String
   name         String
   phone        String?
-  role         String   @default("EMPLOYEE") // SUPER_ADMIN | COMPANY_ADMIN | HR | MANAGER | EMPLOYEE
+  role         String   @default("EMPLOYEE") // SUPER_ADMIN | COMPANY_ADMIN | HR | EMPLOYEE
   isActive     Boolean  @default(true)
   tokenVersion Int      @default(1)
   createdAt    DateTime @default(now())

@@ -15,11 +15,11 @@ function reviewStatusText(status: string) {
 }
 
 export default async function PerformancePage() {
-  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
   const { role, employeeId, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
-  const isManager = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'].includes(role)
+  const isManager = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)
 
   let reviewWhere: Record<string, unknown> = {}
   let kpiWhere: Record<string, unknown> = {}
@@ -57,16 +57,6 @@ export default async function PerformancePage() {
           },
         },
       }
-    } else {
-      reviewWhere = { id: '__none__' }
-      kpiWhere = { id: '__none__' }
-      empWhere = { id: '__none__' }
-    }
-  } else if (role === 'MANAGER') {
-    if (employeeId) {
-      reviewWhere = { employee: { managerId: employeeId } }
-      kpiWhere = { employee: { managerId: employeeId } }
-      empWhere = { status: 'ACTIVE', managerId: employeeId }
     } else {
       reviewWhere = { id: '__none__' }
       kpiWhere = { id: '__none__' }

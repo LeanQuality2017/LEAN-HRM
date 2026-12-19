@@ -133,7 +133,7 @@ describe('PART B - Timezone Governance & UTC Independence', () => {
     setAuthContext({
       userId: 'u_emp_tz',
       employeeId: 'emp_tz_1',
-      role: ROLES.MANAGER,
+      role: ROLES.COMPANY_ADMIN,
     })
 
     mockDb.employeeCompanyAssignment.findMany.mockResolvedValue([

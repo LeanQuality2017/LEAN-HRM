@@ -235,7 +235,8 @@ async function main() {
   const manager = await createStaff({
     email: 'manager@uitest.unihr.local',
     name: 'UI Manager',
-    role: 'MANAGER',
+    role: 'COMPANY_ADMIN',
+    scopeCompanies: [lqs.id],
     empCode: 'UI-MGR-001',
     companyId: lqs.id,
   })
@@ -473,7 +474,7 @@ async function main() {
   console.log('| --- | --- | --- |')
   console.log(`| SUPER_ADMIN | ${superAdmin.user.email} | ${rawPassword} |`)
   console.log(`| COMPANY_ADMIN | ${companyAdmin.user.email} | ${rawPassword} |`)
-  console.log(`| MANAGER | ${manager.user.email} | ${rawPassword} |`)
+  console.log(`| COMPANY_ADMIN | ${manager.user.email} | ${rawPassword} |`)
   console.log(`| HR | ${hr.user.email} | ${rawPassword} |`)
   console.log(`| HR (INSTITUTE) | ${hrYbw.user.email} | ${rawPassword} |`)
   console.log(`| EMPLOYEE | ${emp1.user.email} | ${rawPassword} |`)

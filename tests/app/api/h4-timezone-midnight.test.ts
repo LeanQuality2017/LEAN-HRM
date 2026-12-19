@@ -104,10 +104,10 @@ describe('H4: Attendance/Leave Dates Normalization to UTC Midnight in Company Ti
 
   it('leave approval generates attendance row with exact UTC midnight 00:00:00.000Z', async () => {
     setAuthContext({
-      userId: 'u_hr',
-      role: ROLES.HR,
+      userId: 'u_ca',
+      role: ROLES.COMPANY_ADMIN,
       employeeId: null,
-      name: 'HR',
+      name: 'Company Admin',
     })
     mockDb.company.findUnique.mockResolvedValue({
       id: 'comp_1',

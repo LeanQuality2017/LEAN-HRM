@@ -156,7 +156,7 @@ describe('Full and final settlement integration (secured workflow)', () => {
         { id: hrAUserId, email: hrAEmail, name: 'FF HR A', passwordHash: pwdHash, role: ROLES.HR, isActive: true },
         { id: hrBUserId, email: hrBEmail, name: 'FF HR B', passwordHash: pwdHash, role: ROLES.HR, isActive: true },
         { id: adminAUserId, email: adminAEmail, name: 'FF Admin A', passwordHash: pwdHash, role: ROLES.COMPANY_ADMIN, isActive: true },
-        { id: managerAUserId, email: managerAEmail, name: 'FF Manager A', passwordHash: pwdHash, role: ROLES.MANAGER, isActive: true },
+        { id: managerAUserId, email: managerAEmail, name: 'FF Manager A', passwordHash: pwdHash, role: ROLES.EMPLOYEE, isActive: true },
         { id: employeeAUserId, email: employeeAEmail, name: 'FF Employee A', passwordHash: pwdHash, role: ROLES.EMPLOYEE, isActive: true },
         { id: studentUserId, email: studentEmail, name: 'FF Student', passwordHash: pwdHash, role: 'STUDENT', isActive: true },
         { id: disabledUserId, email: disabledEmail, name: 'FF Disabled Exit', passwordHash: pwdHash, role: ROLES.EMPLOYEE, isActive: true },
@@ -515,7 +515,7 @@ describe('Full and final settlement integration (secured workflow)', () => {
 
     for (const [userId, role] of [
       [adminAUserId, ROLES.COMPANY_ADMIN],
-      [managerAUserId, ROLES.MANAGER],
+      [managerAUserId, ROLES.EMPLOYEE],
       [employeeAUserId, ROLES.EMPLOYEE],
       [studentUserId, 'STUDENT'],
     ] as const) {

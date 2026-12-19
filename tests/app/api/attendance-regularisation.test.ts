@@ -30,6 +30,7 @@ const { mockDb, getAuthContext, setAuthContext, getScopedIds, setScopedIds } = v
       findUnique: vi.fn().mockResolvedValue(null),
       findFirst: vi.fn().mockResolvedValue(null),
     },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     employee: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
@@ -239,7 +240,7 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
     // Step B: Manager approves
     setAuthContext({
       userId: 'user_mgr_1',
-      role: ROLES.MANAGER,
+      role: ROLES.COMPANY_ADMIN,
       employeeId: 'emp_mgr_1',
     })
     setScopedIds(['company_alpha'])
@@ -442,12 +443,12 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
     expect(mockDb.attendanceRegularisation.update).not.toHaveBeenCalled()
   })
 
-  // 7. MANAGER SELF-APPROVAL ATTEMPT (MUST FAIL 403)
+  // 7. COMPANY ADMIN SELF-APPROVAL ATTEMPT (MUST FAIL 403)
   it('7. Manager self-approval attempt (must fail 403): Manager cannot approve their own regularisation', async () => {
     // Current user is MANAGER attempting to review their own regularisation request
     setAuthContext({
       userId: 'user_mgr_1',
-      role: ROLES.MANAGER,
+      role: ROLES.COMPANY_ADMIN,
       employeeId: 'emp_mgr_1',
     })
     setScopedIds(['company_alpha'])
@@ -465,7 +466,7 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
         employeeCode: 'MGR-001',
         managerId: null,
         userId: 'user_mgr_1',
-        user: { id: 'user_mgr_1', role: ROLES.MANAGER },
+        user: { id: 'user_mgr_1', role: ROLES.COMPANY_ADMIN },
       },
     })
 
@@ -573,7 +574,7 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
         employeeCode: 'MGR-001',
         managerId: null,
         userId: 'user_mgr_1',
-        user: { id: 'user_mgr_1', role: ROLES.MANAGER },
+        user: { id: 'user_mgr_1', role: ROLES.COMPANY_ADMIN },
       },
     })
 
@@ -643,7 +644,7 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
     // Reviewer is Manager of company_alpha
     setAuthContext({
       userId: 'user_mgr_1',
-      role: ROLES.MANAGER,
+      role: ROLES.COMPANY_ADMIN,
       employeeId: 'emp_mgr_1',
     })
     setScopedIds(['company_alpha'])
@@ -689,7 +690,7 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
 
     setAuthContext({
       userId: 'user_mgr_1',
-      role: ROLES.MANAGER,
+      role: ROLES.COMPANY_ADMIN,
       employeeId: 'emp_mgr_1',
     })
     setScopedIds(['company_alpha'])

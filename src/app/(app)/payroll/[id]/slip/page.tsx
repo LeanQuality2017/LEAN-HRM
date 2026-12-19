@@ -40,7 +40,7 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
   if (!isPayrollEnabled()) {
     redirect('/dashboard')
   }
-  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
   const { role, userId, administeredCompanyIds } = auth
 
   const { id } = await params

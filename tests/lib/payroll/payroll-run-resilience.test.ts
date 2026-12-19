@@ -39,10 +39,14 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     payrollLine: {
       findMany: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn(),
     },
     payroll: {
       upsert: vi.fn(),
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn(),
+      update: vi.fn(),
     },
     notification: {
       create: vi.fn(),

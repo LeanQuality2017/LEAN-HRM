@@ -19,7 +19,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     payrollLine: {
       findFirst: vi.fn(),
-      findMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
       upsert: vi.fn(),
       aggregate: vi.fn(),
@@ -31,9 +31,15 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     employee: {
       findUnique: vi.fn(),
-      findMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     attendance: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    holiday: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    calendarOverride: {
       findMany: vi.fn().mockResolvedValue([]),
     },
     leaveRequest: {
@@ -183,6 +189,7 @@ describe('F6: Atomic Recompute Lock & Manual Line Preservation', () => {
       totalNet: new Prisma.Decimal('90000.00'),
       lines: [manualLine],
     })
+    mockDb.payrollLine.findMany.mockResolvedValue([manualLine])
 
     // Lock update succeeds
     mockDb.payrollRun.updateMany.mockResolvedValue({ count: 1 })

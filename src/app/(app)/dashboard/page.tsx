@@ -166,7 +166,6 @@ export default async function DashboardPage({
 
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
-  const isManager = role === 'MANAGER'
   const payrollAllowed = isPayrollEnabled()
   const instituteAllowed = isInstituteEnabled()
   const canViewSettlement = payrollAllowed && (isSuperAdmin || role === ROLES.HR)
@@ -242,10 +241,10 @@ export default async function DashboardPage({
       ? (selectedCompanyId ? [selectedCompanyId] : administeredCids)
       : []
 
-  // ============ SHARED / ADMIN / MANAGER DATA ============
+  // ============ SHARED / ADMIN DATA ============
   const today = startOfToday()
 
-  if (isSuperAdmin || isCompanyAdminOrHr || isManager) {
+  if (isSuperAdmin || isCompanyAdminOrHr) {
     const start14 = new Date(today.getTime() - 13 * 86_400_000)
     const end14 = new Date(today.getTime() + 86_400_000)
 
@@ -268,7 +267,7 @@ export default async function DashboardPage({
       const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, oExit, sCount, plCount, att14, compCounts] = await Promise.all([
         db.employee.count({ where: { status: 'ACTIVE' } }),
         db.attendance.count({ where: { date: today, checkIn: { not: null } } }),
-        db.leaveRequest.count({ where: { status: 'PENDING', employee: { user: { role: { in: ['HR', 'COMPANY_ADMIN'] } } } } }),
+        db.leaveRequest.count({ where: { status: 'PENDING', employee: { userId: { not: auth.userId }, user: { role: { in: ['EMPLOYEE', 'HR', 'COMPANY_ADMIN'] } } } } }),
         db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today } } }),
         db.jobOpening.count({ where: { status: 'OPEN' } }),
         db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] } } }),
@@ -309,12 +308,18 @@ export default async function DashboardPage({
           ? await db.company.count({ where: { id: { in: scopedList }, type: 'INSTITUTE' } })
           : 0
         hasInstituteScope = instituteAllowed && instCount > 0
-        const leaveRequesterRoles = isSuperAdmin ? ['HR', 'COMPANY_ADMIN'] : ['EMPLOYEE', 'MANAGER']
+        const leaveRequesterRoles = isSuperAdmin
+          ? ['EMPLOYEE', 'HR', 'COMPANY_ADMIN']
+          : role === 'COMPANY_ADMIN'
+            ? ['EMPLOYEE', 'HR']
+            : []
 
         const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, oExit, sCount, plCount, att14, compCounts] = await Promise.all([
           db.employee.count({ where: { status: 'ACTIVE', assignments: { some: { companyId: { in: scopedList } } } } }),
           db.attendance.count({ where: { date: today, checkIn: { not: null }, companyId: { in: scopedList } } }),
-          db.leaveRequest.count({ where: { status: 'PENDING', employee: { user: { role: { in: leaveRequesterRoles } }, assignments: { some: { companyId: { in: scopedList } } } } } }),
+          leaveRequesterRoles.length > 0
+            ? db.leaveRequest.count({ where: { status: 'PENDING', employee: { userId: { not: auth.userId }, user: { role: { in: leaveRequesterRoles } }, assignments: { some: { companyId: { in: scopedList } } } } } })
+            : Promise.resolve(0),
           db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, companyId: { in: scopedList } } }),
           db.jobOpening.count({ where: { status: 'OPEN', companyId: { in: scopedList } } }),
           db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] }, jobOpening: { companyId: { in: scopedList } } } }),
@@ -351,39 +356,6 @@ export default async function DashboardPage({
         headcountByCompany = compCounts.map((c) => ({ code: c.code, name: c.name, count: c._count.assignments }))
       }
       // If scopedList.length === 0: missing scope denies access; counts remain 0.
-    } else if (isManager) {
-      // Manager access strictly scoped to direct reports
-      if (employeeId) {
-        const [eCount, tPresent, pLeaves, rReview, att14, compCounts] = await Promise.all([
-          db.employee.count({ where: { status: 'ACTIVE', managerId: employeeId } }),
-          db.attendance.count({ where: { date: today, checkIn: { not: null }, employee: { managerId: employeeId } } }),
-          db.leaveRequest.count({ where: { status: 'PENDING', employee: { managerId: employeeId } } }),
-          db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, employee: { managerId: employeeId } } }),
-          db.attendance.groupBy({
-            by: ['date'],
-            where: { date: { gte: start14, lt: end14 }, checkIn: { not: null }, employee: { managerId: employeeId } },
-            _count: { _all: true },
-          }),
-          db.company.findMany({
-            where: {
-              isActive: true,
-              assignments: { some: { employee: { status: 'ACTIVE', managerId: employeeId } } },
-            },
-            select: {
-              code: true,
-              name: true,
-              _count: { select: { assignments: { where: { employee: { status: 'ACTIVE', managerId: employeeId } } } } },
-            },
-            orderBy: { code: 'asc' },
-          }),
-        ])
-        empCount = eCount
-        todayPresent = tPresent
-        pendingLeaves = pLeaves
-        reportsToReview = rReview
-        attendanceSeries = buildAttendanceSeries(att14)
-        headcountByCompany = compCounts.map((c) => ({ code: c.code, name: c.name, count: c._count.assignments }))
-      }
     }
 
     const scopeSubtitle = selectedCompany
@@ -399,90 +371,56 @@ export default async function DashboardPage({
           : 'Your team at a glance'
 
     const actionRows: ActionRow[] = [
-      ...(!isManager ? [{ label: 'Leave approvals', count: pendingLeaves, href: '/leaves/approvals' }] : []),
+      ...(['SUPER_ADMIN', 'COMPANY_ADMIN'].includes(role) ? [{ label: 'Leave approvals', count: pendingLeaves, href: '/leaves/approvals' }] : []),
       { label: 'Work reports to review', count: reportsToReview, href: '/work-reports' },
-      ...(!isManager ? [{ label: 'Candidates to screen', count: pendingApps, href: '/recruitment' }] : []),
+      { label: 'Candidates to screen', count: pendingApps, href: '/recruitment' },
       ...(canViewSettlement ? [{ label: 'Open exit / F&F cases', count: openExitCases, href: '/payroll/settlement' }] : []),
     ].sort((a, b) => b.count - a.count)
 
     const totalPendingActions = actionRows.reduce((sum, row) => sum + row.count, 0)
 
-    const kpiItems: KpiItem[] = isManager
-      ? [
-          {
-            label: 'Direct Reports',
-            value: empCount,
-            emptyLabel: 'No direct reports',
-            icon: 'users',
-            href: '/employees',
-          },
-          {
-            label: 'Team Check-ins',
-            value: todayPresent,
-            emptyLabel: 'No check-ins yet today',
-            sparkline: attendanceSeries,
-            icon: 'user-check',
-            hint: empCount > 0 ? `${todayPresent} of ${empCount} checked in` : undefined,
-            href: '/attendance',
-          },
-          {
-            label: 'Team Leave Queue',
-            value: pendingLeaves,
-            emptyLabel: 'All clear',
-            icon: 'calendar-clock',
-            tone: pendingLeaves > 0 ? 'warn' : 'default',
-          },
-          {
-            label: 'Team EOD Queue',
-            value: reportsToReview,
-            emptyLabel: 'All clear',
-            icon: 'file-text',
-            tone: reportsToReview > 0 ? 'warn' : 'default',
-          },
-        ]
-      : [
-          {
-            label: 'Active Headcount',
-            value: empCount,
-            emptyLabel: 'No active staff',
-            icon: 'users',
-            href: '/employees',
-          },
-          {
-            label: 'Today Check-ins',
-            value: todayPresent,
-            emptyLabel: 'No check-ins yet today',
-            sparkline: attendanceSeries,
-            icon: 'user-check',
-            hint: empCount > 0 ? `${todayPresent} of ${empCount} active` : undefined,
-            href: '/attendance',
-          },
-          {
-            label: 'Leave Queue',
-            value: pendingLeaves,
-            emptyLabel: 'All clear',
-            icon: 'calendar-clock',
-            tone: pendingLeaves > 0 ? 'warn' : 'default',
-          },
-          {
-            label: 'Open Positions',
-            value: openJobs,
-            emptyLabel: 'No open roles',
-            icon: 'briefcase',
-            hint: `${pendingApps} candidates to screen`,
-            href: '/recruitment',
-          },
-        ]
+    const kpiItems: KpiItem[] = [
+      {
+        label: 'Active Headcount',
+        value: empCount,
+        emptyLabel: 'No active staff',
+        icon: 'users',
+        href: '/employees',
+      },
+      {
+        label: 'Today Check-ins',
+        value: todayPresent,
+        emptyLabel: 'No check-ins yet today',
+        sparkline: attendanceSeries,
+        icon: 'user-check',
+        hint: empCount > 0 ? `${todayPresent} of ${empCount} active` : undefined,
+        href: '/attendance',
+      },
+      {
+        label: 'Leave Queue',
+        value: pendingLeaves,
+        emptyLabel: 'All clear',
+        icon: 'calendar-clock',
+        tone: pendingLeaves > 0 ? 'warn' : 'default',
+      },
+      {
+        label: 'Open Positions',
+        value: openJobs,
+        emptyLabel: 'No open roles',
+        icon: 'briefcase',
+        hint: `${pendingApps} candidates to screen`,
+        href: '/recruitment',
+      },
+    ]
 
     const quickActions: QuickActionItem[] = [
       { label: 'Staff Directory', href: '/employees', icon: 'users' },
       { label: 'Check-in Register', href: '/attendance', icon: 'calendar-check' },
-      ...(!isManager ? [{ label: 'Company Directory', href: '/companies', icon: 'building' as const }] : []),
+      { label: 'Company Directory', href: '/companies', icon: 'building' as const },
       ...(isSuperAdmin ? [{ label: 'Login Provisioning', href: '/accounts', icon: 'key-round' as const }] : []),
-      ...(!isManager ? [{ label: 'Asset Register', href: '/assets', icon: 'package' as const }] : []),
-      ...(isManager ? [{ label: 'Leave Requests', href: '/leaves', icon: 'calendar-x' as const }] : []),
+      { label: 'Asset Register', href: '/assets', icon: 'package' as const },
       ...(payrollAllowed
-        ? [{ label: isManager ? 'My Payslips' : 'Salary Runs', href: '/payroll', icon: 'wallet' as const }]
+        ? [{ label: 'Salary Runs', href: '/payroll', icon: 'wallet' as const }]
         : []),
       ...(hasInstituteScope ? [{ label: 'Student Directory', href: '/institute/students', icon: 'graduation-cap' as const }] : []),
       { label: 'Notice Board', href: '/announcements', icon: 'megaphone' },
@@ -564,7 +502,7 @@ export default async function DashboardPage({
             <div className="divide-y divide-border">
               <RegisterRow label="Present today" value={todayPresent} href="/attendance" />
               <RegisterRow label="Active employees" value={empCount} href="/employees" />
-              {!isManager && <RegisterRow label="Open jobs" value={openJobs} href="/recruitment" />}
+              <RegisterRow label="Open jobs" value={openJobs} href="/recruitment" />
               {hasInstituteScope && (
                 <>
                   <RegisterRow label="Institute students" value={students} href="/institute/students" />

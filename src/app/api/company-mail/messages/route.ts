@@ -34,7 +34,7 @@ export async function GET(req: Request) {
         where.mailAccountId = mailAccountIdParam
       }
     } else {
-      // HR, COMPANY_ADMIN, MANAGER, EMPLOYEE: strictly own connected mailbox(es) only
+      // HR, COMPANY_ADMIN, EMPLOYEE: strictly own connected mailbox(es) only
       const employeeId = await requireActiveEmployeeId(auth)
       const ownConnectedAccounts = await db.companyMailAccount.findMany({
         where: {

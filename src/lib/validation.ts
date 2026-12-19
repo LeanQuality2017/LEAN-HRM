@@ -149,7 +149,6 @@ export const roleEnum = z.enum([
   ROLES.SUPER_ADMIN,
   ROLES.COMPANY_ADMIN,
   ROLES.HR,
-  ROLES.MANAGER,
   ROLES.EMPLOYEE,
 ])
 

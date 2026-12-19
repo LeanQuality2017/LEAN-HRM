@@ -44,12 +44,7 @@ export async function GET(req: Request) {
       }
       // When fetching pending approvals queue (not own requests), filter by reviewer authority
       if (status === 'PENDING' && !employeeId) {
-        if (auth.role === 'MANAGER') {
-          where.employee = {
-            managerId: auth.employeeId ?? '__none__',
-            user: { role: 'EMPLOYEE' },
-          }
-        } else if (auth.role === 'HR' || auth.role === 'COMPANY_ADMIN') {
+        if (auth.role === 'HR' || auth.role === 'COMPANY_ADMIN') {
           where.employee = {
             user: { role: 'EMPLOYEE' },
           }

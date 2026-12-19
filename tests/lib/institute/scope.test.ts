@@ -34,7 +34,7 @@ describe('T2: Institute Shared Scope Helper (src/lib/institute/scope.ts)', () =>
     expect(superScope).toBeNull()
 
     await expect(
-      getInstituteScope({ userId: 'u_mgr', role: ROLES.MANAGER })
+      getInstituteScope({ userId: 'u_mgr', role: 'MANAGER' })
     ).rejects.toMatchObject({ status: 403 })
 
     await expect(

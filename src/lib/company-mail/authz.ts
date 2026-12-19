@@ -105,7 +105,7 @@ export async function canAccessMailMessage(
     return adminCompanyIds.includes(message.companyId)
   }
 
-  // HR, COMPANY_ADMIN, MANAGER, EMPLOYEE: strictly own connected mailbox only
+  // HR, COMPANY_ADMIN, EMPLOYEE: strictly own connected mailbox only
   if (!auth.employeeId) return false
   if (message.employeeId !== auth.employeeId) return false
   if (message.mailAccount.employeeId !== auth.employeeId) return false

@@ -26,6 +26,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     latePunchQueue: { updateMany: vi.fn() },
     notification: { create: vi.fn() },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_id' }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
   return {
@@ -79,6 +80,7 @@ describe('2.3 Payroll LOP & Missing-Day Exceptions (Spec 4.d)', () => {
     mockDb.calendarOverride.findUnique.mockResolvedValue(null)
     mockDb.holiday.findMany.mockResolvedValue([])
     mockDb.holiday.findFirst.mockResolvedValue(null)
+    mockDb.payrollLine.findMany.mockResolvedValue([])
     mockDb.payrollLine.aggregate.mockResolvedValue({
       _sum: {
         gross: new Prisma.Decimal('50000.00'),
@@ -145,6 +147,15 @@ describe('2.3 Payroll LOP & Missing-Day Exceptions (Spec 4.d)', () => {
       year: 2026,
       status: PAYROLL_STATUS.LOCKED,
     })
+    mockDb.$queryRaw.mockResolvedValue([
+      {
+        id: 'run_lock_1',
+        companyId: 'comp_1',
+        month: 11,
+        year: 2026,
+        status: PAYROLL_STATUS.LOCKED,
+      },
+    ])
 
     mockDb.attendance.upsert.mockResolvedValue({
       id: 'att_lop_1',

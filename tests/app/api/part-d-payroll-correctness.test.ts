@@ -327,8 +327,21 @@ describe('PART D - Payroll Correctness (Recompute, Proration, Exceptions)', () =
     expect(json.errors[0].employeeId).toBe('emp_neg')
   })
 
-  // D1: Transition to PROCESSED recomputes lines inside transaction
-  it('D1: PATCH /api/payroll to PROCESSED recomputes lines and totals from updated attendance', async () => {
+  // D1: Phase 08B.3 — Transition to PROCESSED blocks silent drift if inputs changed after locking
+  it('D1: PATCH /api/payroll to PROCESSED returns 409 when recomputed values drift from locked PayrollLine', async () => {
+    const lockedLines = [
+      {
+        id: 'line_1',
+        employeeId: 'emp_1',
+        gross: new Prisma.Decimal('50000.00'),
+        deductions: new Prisma.Decimal('0.00'),
+        statutory: new Prisma.Decimal('0.00'),
+        tds: new Prisma.Decimal('0.00'),
+        net: new Prisma.Decimal('50000.00'),
+        daysPaid: new Prisma.Decimal('31.00'),
+        lopDays: new Prisma.Decimal('0.00'),
+      },
+    ]
     mockDb.payrollRun.findUnique.mockResolvedValue({
       id: 'run_oct_recompute',
       companyId: 'comp_alpha',
@@ -339,15 +352,9 @@ describe('PART D - Payroll Correctness (Recompute, Proration, Exceptions)', () =
       totalDeductions: new Prisma.Decimal('0.00'),
       totalStatutory: new Prisma.Decimal('0.00'),
       totalNet: new Prisma.Decimal('50000.00'),
-      lines: [
-        {
-          id: 'line_1',
-          employeeId: 'emp_1',
-          gross: new Prisma.Decimal('50000.00'),
-          net: new Prisma.Decimal('50000.00'),
-        },
-      ],
+      lines: lockedLines,
     })
+    mockDb.payrollLine.findMany.mockResolvedValue(lockedLines)
 
     mockDb.company.findUnique.mockResolvedValue({
       id: 'comp_alpha',
@@ -389,14 +396,6 @@ describe('PART D - Payroll Correctness (Recompute, Proration, Exceptions)', () =
     )
     mockDb.leaveRequest.findMany.mockResolvedValue([])
 
-    mockDb.payrollRun.update.mockImplementation(async ({ data }: any) => ({
-      id: 'run_oct_recompute',
-      companyId: 'comp_alpha',
-      month: 10,
-      year: 2026,
-      ...data,
-    }))
-
     const req = new Request('http://localhost:3000/api/payroll?runId=run_oct_recompute', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -408,21 +407,9 @@ describe('PART D - Payroll Correctness (Recompute, Proration, Exceptions)', () =
     })
 
     const res = await patchPayroll(req)
-    expect(res.status).toBe(200)
-
-    // PayrollLine must have been recomputed/upserted with the new salary
-    expect(mockDb.payrollLine.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          runId_employeeId: {
-            runId: 'run_oct_recompute',
-            employeeId: 'emp_1',
-          },
-        }),
-        create: expect.objectContaining({
-          gross: expect.any(Prisma.Decimal),
-        }),
-      })
-    )
+    expect(res.status).toBe(409)
+    const json = await res.json()
+    expect(json.error).toMatch(/Locked payroll inputs changed after locking/i)
+    expect(mockDb.payrollLine.upsert).not.toHaveBeenCalled()
   })
 })

@@ -2,11 +2,12 @@ import { z } from 'zod'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, assertCompanyInScope, getScopedCompanyIds } from '@/lib/api-auth'
 import { isPayrollEnabled } from '@/lib/feature-gates'
-import { ROLES, STAFF_ROLES } from '@/lib/constants'
+import { ROLES, PAYROLL_STATUS } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
+import { recalculateDraftEmployeeLine } from '@/lib/payroll/recalculate-draft'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
-import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { assertAttendanceNotLocked, lockPayrollRunRow } from '@/lib/attendance/lock'
 
 const exceptionResolveSchema = z.object({
   employeeId: z.string().min(1, 'employeeId is required'),
@@ -73,14 +74,26 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const status = body.action === 'MARK_LOP' ? 'ABSENT' : body.action === 'REGULARIZE_HALF_DAY' ? 'HALF_DAY' : 'PRESENT'
     const notes = body.reason || (body.action === 'MARK_LOP' ? 'Marked LOP via payroll exception' : body.action === 'REGULARIZE_HALF_DAY' ? 'Regularized half day via payroll exception' : 'Regularized via payroll exception')
 
-    const attendance = await db.$transaction(async (tx) => {
-      await assertAttendanceNotLocked(run.companyId, normalizedDate, tx, undefined, { allowLockedStatus: true })
+    const { attendance, recalculation } = await db.$transaction(async (tx) => {
+      // Lock the PayrollRun row FIRST so concurrent DRAFT -> LOCKED / PROCESSED / PAID transitions
+      // serialize strictly and stale pre-transaction status can never authorize draft recalculation.
+      const lockedRun = await lockPayrollRunRow(tx, id)
+      if (!lockedRun) {
+        throw new ApiError(404, 'Payroll run not found')
+      }
+      assertCompanyInScope(lockedRun.companyId, scopedIds)
 
-      return tx.attendance.upsert({
+      if (lockedRun.status === PAYROLL_STATUS.PAID) {
+        throw new ApiError(400, 'Paid payroll records are immutable')
+      }
+
+      await assertAttendanceNotLocked(lockedRun.companyId, normalizedDate, tx, undefined, { allowLockedStatus: true })
+
+      const savedAttendance = await tx.attendance.upsert({
         where: {
           employeeId_companyId_date: {
             employeeId: body.employeeId,
-            companyId: run.companyId,
+            companyId: lockedRun.companyId,
             date: normalizedDate,
           },
         },
@@ -92,7 +105,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         },
         create: {
           employeeId: body.employeeId,
-          companyId: run.companyId,
+          companyId: lockedRun.companyId,
           date: normalizedDate,
           status,
           isLop,
@@ -100,12 +113,27 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           note: notes,
         },
       })
+
+      // Automatically recalculate affected employee ONLY while the locked PayrollRun row is DRAFT.
+      // Never mutate LOCKED, PROCESSED, or PAID payroll results.
+      const recalc =
+        lockedRun.status === PAYROLL_STATUS.DRAFT
+          ? await recalculateDraftEmployeeLine(tx, {
+              run: lockedRun,
+              employeeId: body.employeeId,
+              userId: auth.userId,
+              trigger: `EXCEPTION_${body.action}`,
+            })
+          : { recalculated: false, reason: 'NON_DRAFT_RUN' as const }
+
+      return { attendance: savedAttendance, recalculation: recalc }
     })
 
     return Response.json({
       ok: true,
       message: `Exception resolved as ${body.action}`,
       data: attendance,
+      recalculated: recalculation.recalculated,
     })
   })
 }

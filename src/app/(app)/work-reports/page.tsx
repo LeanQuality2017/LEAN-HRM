@@ -22,12 +22,12 @@ function reportStatusText(status: string) {
 }
 
 export default async function WorkReportsPage({ searchParams }: { searchParams: Promise<{ scope?: string; companyId?: string; page?: string }> }) {
-  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
   const { role, employeeId, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
   const sp = await searchParams
-  const canReview = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'].includes(role)
+  const canReview = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)
   const scope = sp.scope ?? (canReview ? 'team' : 'mine')
   const page = Math.max(1, parseInt(sp.page || '1', 10) || 1)
   const pageSize = 25
@@ -52,12 +52,6 @@ export default async function WorkReportsPage({ searchParams }: { searchParams: 
         } else {
           where.companyId = { in: administeredCompanyIds }
         }
-      }
-    } else if (role === 'MANAGER') {
-      if (employeeId) {
-        where.employee = { managerId: employeeId }
-      } else {
-        where.id = '__none__'
       }
     } else {
       where.id = '__none__'

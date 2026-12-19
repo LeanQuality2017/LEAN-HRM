@@ -9,7 +9,7 @@ import { resolveAttendanceCompanyId } from '@/lib/attendance'
 // POST /api/work-reports - submit daily EOD report
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
     if (!auth.employeeId) throw new ApiError(400, 'Not an employee account')
     const body = validateBody(workReportCreateSchema, await req.json())
 
@@ -84,7 +84,7 @@ export async function GET(req: Request) {
       } else if (scopedIds) {
         where.companyId = { in: scopedIds }
       }
-      if (auth.role === 'MANAGER' && auth.employeeId) where.employee = { managerId: auth.employeeId }
+
     } else {
       if (!auth.employeeId) return Response.json({ ok: true, data: [], page: 1, pageSize: 25, total: 0 })
       where.employeeId = auth.employeeId

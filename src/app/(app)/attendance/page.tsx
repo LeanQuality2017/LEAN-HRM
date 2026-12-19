@@ -17,11 +17,11 @@ import { PaginationControls } from '@/components/pagination-controls'
 import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<{ date?: string; companyId?: string; page?: string; tab?: string }> }) {
-  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
   const { role, employeeId, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
-  const isAdmin = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'].includes(role)
+  const isAdmin = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)
   const canManageLatePunches = isSuperAdmin || isCompanyAdminOrHr
   const sp = await searchParams
   const isLatePunchTab = canManageLatePunches && sp.tab === 'late-punches'
@@ -45,13 +45,6 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       } else {
         where.companyId = { in: administeredCompanyIds }
       }
-    }
-  } else if (role === 'MANAGER') {
-    // C5_ATTENDANCE = KEEP: existing manager reporting line filter
-    if (employeeId) {
-      where.employee = { managerId: employeeId }
-    } else {
-      where.id = '__none__'
     }
   } else if (role === 'EMPLOYEE') {
     if (employeeId) {

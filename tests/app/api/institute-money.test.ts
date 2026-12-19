@@ -39,6 +39,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     payroll: {
       findMany: vi.fn(),
     },
+    payrollLine: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     auditLog: {
       create: vi.fn(),
     },
@@ -277,7 +280,9 @@ describe('Institute money API boundaries', () => {
   })
 
   it('GET /api/export/payroll emits exact fixed-2 CSV money strings', async () => {
+    mockDb.payrollLine.findMany.mockResolvedValue([])
     mockDb.payroll.findMany.mockResolvedValue([{
+      employeeId: 'emp_1',
       month: 11,
       year: 2026,
       basic: new Prisma.Decimal('45000.10'),
@@ -286,7 +291,7 @@ describe('Institute money API boundaries', () => {
       netPay: new Prisma.Decimal('45000.10'),
       status: 'PAID',
       paidAt: new Date('2026-12-01T00:00:00.000Z'),
-      employee: { employeeCode: 'EMP-001', user: { name: 'Employee' } },
+      employee: { id: 'emp_1', employeeCode: 'EMP-001', user: { name: 'Employee' } },
     }])
 
     const response = await exportGet(
@@ -296,7 +301,8 @@ describe('Institute money API boundaries', () => {
     const csv = await response.text()
 
     expect(response.status).toBe(200)
-    expect(csv).toContain('45000.10,45000.10,45000.10,45000.10')
+    expect(csv).toContain('45000.10,45000.10,90000.20,')
+    expect(csv).toContain(',45000.10,,,45000.10,PAID,')
     expect(csv).not.toContain('45000.099')
   })
 

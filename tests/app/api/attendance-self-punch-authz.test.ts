@@ -121,7 +121,7 @@ describe('Self-punch authorization: POST /api/attendance', () => {
   })
 
   it('allows MANAGER to punch (check-in)', async () => {
-    setAuthContext({ role: ROLES.MANAGER })
+    setAuthContext({ role: ROLES.COMPANY_ADMIN })
     const res = await punchAttendance()
     expect(res.status).toBe(200)
     const json = await res.json()

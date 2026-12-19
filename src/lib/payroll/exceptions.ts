@@ -41,6 +41,7 @@ export async function getUnresolvedAttendanceExceptions(
   if (!payRule) {
     throw new ApiError(400, 'Company pay rule is not configured')
   }
+  const timeZone = payRule.timezone || DEFAULT_TIMEZONE
 
   const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
   const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
@@ -91,18 +92,19 @@ export async function getUnresolvedAttendanceExceptions(
 
   const attendanceMap = new Map<string, Set<string>>()
   for (const a of attendances) {
-    const k = normalizeDateKey(a.date, DEFAULT_TIMEZONE)
+    const k = normalizeDateKey(a.date, timeZone)
     if (!attendanceMap.has(a.employeeId)) {
       attendanceMap.set(a.employeeId, new Set())
     }
     attendanceMap.get(a.employeeId)!.add(k)
   }
 
-  // Fetch all approved leaves in month
+  // Fetch all approved leaves for this company in month
   const leaves = await client.leaveRequest.findMany({
     where: {
       employeeId: { in: employeeIds },
       status: 'APPROVED',
+      leaveType: { companyId },
       startDate: { lte: monthEnd },
       endDate: { gte: monthStart },
     },
@@ -111,8 +113,8 @@ export async function getUnresolvedAttendanceExceptions(
 
   const leaveMap = new Map<string, Set<string>>()
   for (const l of leaves) {
-    const startK = normalizeDateKey(l.startDate, DEFAULT_TIMEZONE)
-    const endK = normalizeDateKey(l.endDate, DEFAULT_TIMEZONE)
+    const startK = normalizeDateKey(l.startDate, timeZone)
+    const endK = normalizeDateKey(l.endDate, timeZone)
     const sDate = dateKeyToUtcDate(startK)
     const eDate = dateKeyToUtcDate(endK)
 
@@ -121,9 +123,9 @@ export async function getUnresolvedAttendanceExceptions(
     }
     const set = leaveMap.get(l.employeeId)!
 
-    let cur = new Date(sDate)
+    const cur = new Date(sDate)
     while (cur.getTime() <= eDate.getTime()) {
-      const k = normalizeDateKey(cur, DEFAULT_TIMEZONE)
+      const k = normalizeDateKey(cur, timeZone)
       set.add(k)
       cur.setUTCDate(cur.getUTCDate() + 1)
     }
@@ -135,9 +137,9 @@ export async function getUnresolvedAttendanceExceptions(
     const empAtt = attendanceMap.get(emp.id)
     const empLeave = leaveMap.get(emp.id)
 
-    const joinKey = emp.joinedAt ? normalizeDateKey(emp.joinedAt, DEFAULT_TIMEZONE) : null
+    const joinKey = emp.joinedAt ? normalizeDateKey(emp.joinedAt, timeZone) : null
     const exitRaw = emp.exitDate || emp.resignedAt
-    const exitKey = exitRaw ? normalizeDateKey(exitRaw, DEFAULT_TIMEZONE) : null
+    const exitKey = exitRaw ? normalizeDateKey(exitRaw, timeZone) : null
 
     for (const workingDate of expectedWorkingDates) {
       // Mid-month joiner: evaluate only dates >= joinedAt

@@ -141,7 +141,7 @@ export async function getAdministeredCompanyIds(
     return getCachedAdministeredCompanyIdsByUser(auth.userId)
   }
 
-  // Non-administrative roles (MANAGER, EMPLOYEE, STUDENT) fail closed to []
+  // Non-administrative roles (EMPLOYEE, STUDENT) fail closed to []
   return []
 }
 
@@ -168,7 +168,7 @@ export async function getEmployedCompanyIds(
 // Resolve the caller's authorized company IDs for tenant-isolated queries:
 // - SUPER_ADMIN returns null (unrestricted group access)
 // - COMPANY_ADMIN / HR returns UserCompanyScope companyIds (or [] if none)
-// - MANAGER / EMPLOYEE returns active EmployeeCompanyAssignment companyIds (or [] if none)
+// - EMPLOYEE returns active EmployeeCompanyAssignment companyIds (or [] if none)
 export async function getScopedCompanyIds(
   auth: AuthContext | { role: string; userId: string; employeeId?: string | null }
 ): Promise<string[] | null> {
@@ -180,7 +180,7 @@ export async function getScopedCompanyIds(
     return getAdministeredCompanyIds(auth)
   }
 
-  if (auth.role === 'MANAGER' || auth.role === 'EMPLOYEE') {
+  if (auth.role === 'EMPLOYEE') {
     return getEmployedCompanyIds(auth)
   }
 

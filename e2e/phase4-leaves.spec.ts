@@ -60,8 +60,17 @@ test.describe('Phase 4 /leaves and /leaves/approvals ledger', () => {
     }
   })
 
-  test('2. HR opens /leaves/approvals, rejects E2E leave flow with comment (if pending), and has no 390px overflow', async ({ browser }) => {
-    const context = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+  test('2. HR cannot access /leaves/approvals; COMPANY_ADMIN rejects E2E leave flow with comment (if pending), and has no 390px overflow', async ({ browser }) => {
+    const hrCtx = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+    const hrPage = await hrCtx.newPage()
+    try {
+      await hrPage.goto('/leaves/approvals', { waitUntil: 'networkidle' })
+      await expect(hrPage).not.toHaveURL(/\/leaves\/approvals$/)
+    } finally {
+      await hrCtx.close()
+    }
+
+    const context = await browser.newContext({ storageState: '.playwright/auth/cadmin.json' })
     const page = await context.newPage()
     try {
       await page.setViewportSize({ width: 1280, height: 800 })
