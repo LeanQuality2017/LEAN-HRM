@@ -1,7 +1,7 @@
 # UniHR — Student & Employee Requirements Gap Analysis
 
-**Audit Mode:** Strictly Read-Only (No schema, API, form, or permission changes made)  
-**Source Folder:** `hrms students sample/` (5 Excel `.xlsx` workbooks)  
+**Audit Mode:** Strictly Read-Only (No schema, API, form, or permission changes made)
+**Source Folder:** `hrms students sample/` (5 Excel `.xlsx` workbooks)
 **Verified Codebase Baseline:** repository root (`prisma/schema.prisma`, `src/app/`, `src/lib/`)
 
 ---
