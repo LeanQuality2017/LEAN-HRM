@@ -310,11 +310,84 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
     PATCH: HR_ROLES,
     DELETE: HR_ROLES,
   },
-  '/api/students': {
-    GET: [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.STUDENT],
-    POST: [ROLES.HR],
+  '/api/student-drafts': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+  },
+  '/api/student-drafts/[id]': {
+    GET: HR_ROLES,
     PATCH: HR_ROLES,
     DELETE: HR_ROLES,
+  },
+  '/api/student-drafts/[id]/documents/[documentId]': {
+    DELETE: HR_ROLES,
+  },
+  '/api/student-drafts/[id]/submit': {
+    POST: HR_ROLES,
+  },
+  '/api/students': {
+    GET: HR_ROLES,
+    POST: HR_ROLES,
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/students/[id]': {
+    GET: HR_ROLES,
+    PATCH: HR_ROLES,
+  },
+  '/api/students/[id]/archive': {
+    POST: HR_ROLES,
+  },
+  '/api/students/[id]/assessments': {
+    GET: HR_ROLES,
+  },
+  '/api/students/[id]/certifications': {
+    POST: HR_ROLES,
+  },
+  '/api/students/[id]/certifications/[certificationId]': {
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/students/[id]/correct-id': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/students/[id]/documents/[documentId]': {
+    DELETE: HR_ROLES,
+  },
+  '/api/students/[id]/educations': {
+    POST: HR_ROLES,
+  },
+  '/api/students/[id]/educations/[educationId]': {
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/students/[id]/fees': {
+    GET: HR_ROLES,
+  },
+  '/api/students/[id]/history': {
+    GET: HR_ROLES,
+  },
+  '/api/students/[id]/quick-preview': {
+    GET: HR_ROLES,
+  },
+  '/api/students/[id]/restore': {
+    POST: HR_ROLES,
+  },
+  '/api/students/[id]/resume-readiness': {
+    GET: HR_ROLES,
+  },
+  '/api/students/[id]/skills': {
+    POST: HR_ROLES,
+  },
+  '/api/students/[id]/skills/[skillId]': {
+    PATCH: HR_ROLES,
+    DELETE: HR_ROLES,
+  },
+  '/api/students/directory': {
+    GET: HR_ROLES,
+  },
+  '/api/students/export': {
+    GET: HR_ROLES,
   },
   '/api/training': {
     GET: HR_ROLES,

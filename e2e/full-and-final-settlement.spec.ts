@@ -1,24 +1,12 @@
 import { test, expect, type Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
-import fs from 'node:fs'
-import path from 'node:path'
+import { resolveAndEnforceTestDbEnv } from './test-env'
 
 const ROLE_PASSWORD = process.env.E2E_ROLE_PASSWORD || 'UniHR@2026'
 
 function getTestRunnerDb(): PrismaClient {
-  if (!process.env.DATABASE_URL) {
-    const envPath = path.resolve(process.cwd(), '.env')
-    if (fs.existsSync(envPath)) {
-      const line = fs
-        .readFileSync(envPath, 'utf8')
-        .split(/\r?\n/)
-        .find((l) => l.startsWith('DATABASE_URL='))
-      if (line) {
-        process.env.DATABASE_URL = line.slice('DATABASE_URL='.length).trim().replace(/^["']|["']$/g, '')
-      }
-    }
-  }
-  return new PrismaClient()
+  const testDb = resolveAndEnforceTestDbEnv()
+  return new PrismaClient({ datasourceUrl: testDb.url })
 }
 
 async function assertNoHorizontalOverflow(page: Page) {

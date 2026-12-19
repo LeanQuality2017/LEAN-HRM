@@ -1,7 +1,17 @@
 import { defineConfig, devices } from '@playwright/test'
+import {
+  ensurePlaywrightTsconfig,
+  resolveAndEnforceTestDbEnv,
+  resolvePlaywrightBaseUrl,
+} from './e2e/test-env'
+
+const testDb = resolveAndEnforceTestDbEnv()
+const { port, baseUrl } = resolvePlaywrightBaseUrl()
+ensurePlaywrightTsconfig()
 
 export default defineConfig({
   testDir: './e2e',
+  globalSetup: './e2e/global.setup.ts',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
@@ -11,7 +21,7 @@ export default defineConfig({
   expect: { timeout: 20_000 },
   reporter: [['html'], ['list'], ['json', { outputFile: 'playwright-report/report.json' }]],
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3001',
+    baseURL: baseUrl,
     trace: 'on-first-retry',
     navigationTimeout: 90_000,
     actionTimeout: 30_000,
@@ -33,9 +43,20 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev',
-    url: 'http://localhost:3001/login',
-    reuseExistingServer: !process.env.CI,
+    command: `npx next dev -p ${port}`,
+    url: `${baseUrl}/login`,
+    reuseExistingServer: false,
     timeout: 300_000,
+    env: {
+      ...process.env,
+      DATABASE_URL: testDb.url,
+      TEST_DATABASE_URL: testDb.url,
+      NEXTAUTH_URL: baseUrl,
+      ENABLE_DEMO_MODULES: 'true',
+      ENABLE_PAYROLL: 'true',
+      ENABLE_INSTITUTE: 'true',
+      EMAIL_ENABLED: 'false',
+      PLAYWRIGHT_E2E: '1',
+    },
   },
 })

@@ -158,7 +158,7 @@ describe('Full and final settlement integration (secured workflow)', () => {
         { id: adminAUserId, email: adminAEmail, name: 'FF Admin A', passwordHash: pwdHash, role: ROLES.COMPANY_ADMIN, isActive: true },
         { id: managerAUserId, email: managerAEmail, name: 'FF Manager A', passwordHash: pwdHash, role: ROLES.MANAGER, isActive: true },
         { id: employeeAUserId, email: employeeAEmail, name: 'FF Employee A', passwordHash: pwdHash, role: ROLES.EMPLOYEE, isActive: true },
-        { id: studentUserId, email: studentEmail, name: 'FF Student', passwordHash: pwdHash, role: ROLES.STUDENT, isActive: true },
+        { id: studentUserId, email: studentEmail, name: 'FF Student', passwordHash: pwdHash, role: 'STUDENT', isActive: true },
         { id: disabledUserId, email: disabledEmail, name: 'FF Disabled Exit', passwordHash: pwdHash, role: ROLES.EMPLOYEE, isActive: true },
       ],
     })
@@ -517,7 +517,7 @@ describe('Full and final settlement integration (secured workflow)', () => {
       [adminAUserId, ROLES.COMPANY_ADMIN],
       [managerAUserId, ROLES.MANAGER],
       [employeeAUserId, ROLES.EMPLOYEE],
-      [studentUserId, ROLES.STUDENT],
+      [studentUserId, 'STUDENT'],
     ] as const) {
       as(userId, role)
       expect((await listGET(plainRequest('/api/payroll/settlement'))).status).toBe(403)

@@ -15,6 +15,8 @@ vi.mock('next-auth', () => ({
 
 import { db } from '@/lib/db'
 import { GET as studentsGET, POST as studentsPOST, PATCH as studentsPATCH, DELETE as studentsDELETE } from '@/app/api/students/route'
+import { POST as archiveStudentPOST } from '@/app/api/students/[id]/archive/route'
+import { POST as restoreStudentPOST } from '@/app/api/students/[id]/restore/route'
 import { GET as coursesGET, POST as coursesPOST, PATCH as coursesPATCH, DELETE as coursesDELETE } from '@/app/api/courses/route'
 import { GET as batchesGET, POST as batchesPOST, PATCH as batchesPATCH, DELETE as batchesDELETE } from '@/app/api/batches/route'
 import { POST as enrollPOST } from '@/app/api/enroll/route'
@@ -39,8 +41,6 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
   const empUserId = `u_emp_${suffix}`
   const normAdminUserId = `u_nadm_${suffix}`
   const normHrUserId = `u_nhr_${suffix}`
-  const studentAUserId = `u_stua_${suffix}`
-  const studentBUserId = `u_stub_${suffix}`
 
   const mgrEmpId = `e_mgr_${suffix}`
   const empEmpId = `e_emp_${suffix}`
@@ -85,8 +85,6 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
         { id: empUserId, email: `emp_${suffix}@b3a.test`, name: 'Emp A', role: 'EMPLOYEE', passwordHash: 'x', isActive: true },
         { id: normAdminUserId, email: `nadm_${suffix}@b3a.test`, name: 'Norm Admin', role: 'COMPANY_ADMIN', passwordHash: 'x', isActive: true },
         { id: normHrUserId, email: `nhr_${suffix}@b3a.test`, name: 'Norm HR', role: 'HR', passwordHash: 'x', isActive: true },
-        { id: studentAUserId, email: `stua_${suffix}@b3a.test`, name: 'Student User A', role: 'STUDENT', passwordHash: 'x', isActive: true },
-        { id: studentBUserId, email: `stub_${suffix}@b3a.test`, name: 'Student User B', role: 'STUDENT', passwordHash: 'x', isActive: true },
       ],
     })
 
@@ -134,10 +132,10 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     batchBId = bB.id
 
     const sA = await db.student.create({
-      data: { companyId: instAId, userId: studentAUserId, code: `SA_${suffix}`, name: 'Student Alpha', email: `sa_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
+      data: { companyId: instAId, code: `SA_${suffix}`, name: 'Student Alpha', email: `sa_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
     })
     const sB = await db.student.create({
-      data: { companyId: instBId, userId: studentBUserId, code: `SB_${suffix}`, name: 'Student Beta', email: `sb_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
+      data: { companyId: instBId, code: `SB_${suffix}`, name: 'Student Beta', email: `sb_stu_${suffix}@b3a.test`, status: 'ENROLLED' },
     })
     studentAId = sA.id
     studentBId = sB.id
@@ -199,7 +197,7 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     await db.document.deleteMany({ where: { id: { in: [docAId, docBId] } } })
     await db.auditLog.deleteMany({
       where: {
-        userId: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId, normAdminUserId, normHrUserId, studentAUserId, studentBUserId] },
+        userId: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId, normAdminUserId, normHrUserId] },
       },
     })
     await db.employeeCompanyAssignment.deleteMany({ where: { employeeId: { in: [mgrEmpId, empEmpId] } } })
@@ -207,7 +205,7 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     await db.company.deleteMany({ where: { id: { in: [instAId, instBId, normCoId] } } })
     await db.user.deleteMany({
       where: {
-        id: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId, mgrUserId, empUserId, normAdminUserId, normHrUserId, studentAUserId, studentBUserId] },
+        id: { in: [saUserId, adminAUserId, hrAUserId, hrBUserId, mgrUserId, empUserId, normAdminUserId, normHrUserId] },
       },
     })
     await db.$disconnect()
@@ -244,8 +242,10 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
       (await assessmentsPATCH(new Request(`http://localhost:3001/api/assessments?id=${assessmentBId}`, { method: 'PATCH', body: JSON.stringify({ results: [{ studentId: studentBId, score: 50 }] }) }))).status
     ).toBe(404)
 
-    // Cross-company DELETE -> 404
-    expect((await studentsDELETE(new Request(`http://localhost:3001/api/students?id=${studentBId}`, { method: 'DELETE' }))).status).toBe(404)
+    // Permanent delete on students disabled -> 405; cross-company archive/restore -> 404
+    expect((await studentsDELETE(new Request(`http://localhost:3001/api/students?id=${studentBId}`, { method: 'DELETE' }))).status).toBe(405)
+    expect((await archiveStudentPOST(new Request(`http://localhost:3001/api/students/${studentBId}/archive`, { method: 'POST' }), { params: Promise.resolve({ id: studentBId }) })).status).toBe(404)
+    expect((await restoreStudentPOST(new Request(`http://localhost:3001/api/students/${studentBId}/restore`, { method: 'POST' }), { params: Promise.resolve({ id: studentBId }) })).status).toBe(404)
     expect((await coursesDELETE(new Request(`http://localhost:3001/api/courses?id=${courseBId}`, { method: 'DELETE' }))).status).toBe(404)
     expect((await batchesDELETE(new Request(`http://localhost:3001/api/batches?id=${batchBId}`, { method: 'DELETE' }))).status).toBe(404)
     expect((await feesDELETE(new Request(`http://localhost:3001/api/fees?id=${feeBId}`, { method: 'DELETE' }))).status).toBe(405)
@@ -463,36 +463,12 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     expect(expLines.length).toBe(1) // Header only
   })
 
-  it('Step 5.c: STUDENT user can read only own student record and own documents, 403/404 on others', async () => {
-    currentAuthUser = { id: studentAUserId, role: 'STUDENT', employeeId: null }
+  it('Step 5.c: Legacy STUDENT role token without DB user receives 401 on students and student documents', async () => {
+    currentAuthUser = { id: `legacy_stu_${suffix}`, role: 'STUDENT', employeeId: null }
 
-    // Read own student record by id -> 200
-    const ownStuRes = await studentsGET(new Request(`http://localhost:3001/api/students?id=${studentAId}`))
-    expect(ownStuRes.status).toBe(200)
-    const ownStuData = await ownStuRes.json()
-    expect(ownStuData.data.id).toBe(studentAId)
-    expect(ownStuData.data.name).toBe('Student Alpha')
-
-    // Read other student record by id -> 404
-    const foreignStuRes = await studentsGET(new Request(`http://localhost:3001/api/students?id=${studentBId}`))
-    expect(foreignStuRes.status).toBe(404)
-
-    // List students -> returns only own record
-    const listStuRes = await studentsGET(new Request('http://localhost:3001/api/students'))
-    expect(listStuRes.status).toBe(200)
-    const listStuData = await listStuRes.json()
-    expect(listStuData.data.length).toBe(1)
-    expect(listStuData.data[0].id).toBe(studentAId)
-
-    // Read own documents -> 200
-    const ownDocsRes = await documentsGET(new Request(`http://localhost:3001/api/documents?ownerType=STUDENT&ownerId=${studentAId}`))
-    expect(ownDocsRes.status).toBe(200)
-    const ownDocsData = await ownDocsRes.json()
-    expect(ownDocsData.data.some((d: { id: string }) => d.id === docAId)).toBe(true)
-
-    // Read other student documents -> 403 Forbidden
-    const foreignDocsRes = await documentsGET(new Request(`http://localhost:3001/api/documents?ownerType=STUDENT&ownerId=${studentBId}`))
-    expect(foreignDocsRes.status).toBe(403)
+    expect((await studentsGET(new Request(`http://localhost:3001/api/students?id=${studentAId}`))).status).toBe(401)
+    expect((await studentsGET(new Request('http://localhost:3001/api/students'))).status).toBe(401)
+    expect((await documentsGET(new Request(`http://localhost:3001/api/documents?ownerType=STUDENT&ownerId=${studentAId}`))).status).toBe(401)
   })
 
   it('Step 5.d: Create with client-supplied companyId outside caller scope is rejected (403), never written', async () => {
@@ -503,6 +479,7 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
       new Request('http://localhost:3001/api/students', {
         method: 'POST',
         body: JSON.stringify({
+          code: `INTRUDER-${suffix}`,
           name: 'Intruder Student',
           companyId: instBId,
         }),

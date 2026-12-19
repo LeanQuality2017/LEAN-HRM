@@ -159,7 +159,7 @@ describe('Payroll production enablement gate (fail-closed default OFF)', () => {
     expect(checkPageAccess('SUPER_ADMIN', '/payroll')).toBeNull()
     expect(checkPageAccess('COMPANY_ADMIN', '/payroll')).toBeNull()
     expect(checkPageAccess('EMPLOYEE', '/payroll')).toBeNull()
-    expect(checkPageAccess('STUDENT', '/payroll')).toBe('/dashboard')
+    expect(checkPageAccess('STUDENT', '/payroll')).toBe('/login')
 
     // Out-of-scope COMPANY_ADMIN is still blocked (403) on exceptions and revert
     currentAuth = {

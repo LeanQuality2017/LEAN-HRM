@@ -59,8 +59,11 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       await addDialog.getByRole('button', { name: 'LQS' }).click()
       await addDialog.getByRole('button', { name: 'Create Employee' }).click()
       await expect(addDialog).toHaveCount(0)
-      await expect(hrPage.getByText(empCode)).toBeVisible()
-      await expect(hrPage.getByText('No login').first()).toBeVisible()
+      // The new employee may be on another page in the sorted list.
+      await hrPage.getByLabel('Search employees', { exact: true }).fill(empCode)
+      const createdRow = hrPage.getByRole('row').filter({ hasText: empCode })
+      await expect(createdRow).toBeVisible()
+      await expect(createdRow.getByText('No login', { exact: true })).toBeVisible()
       await hrContext.close()
 
       // 2. SUPER_ADMIN visits /accounts, checks 390px layout, and provisions login

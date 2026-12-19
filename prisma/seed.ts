@@ -59,7 +59,8 @@ async function main() {
     db.studentEnrollment.deleteMany(), db.batch.deleteMany(), db.course.deleteMany(),
     db.student.deleteMany(), db.kPI.deleteMany(), db.performanceReview.deleteMany(),
     db.jobApplication.deleteMany(), db.jobOpening.deleteMany(), db.workReportComment.deleteMany(),
-    db.dailyWorkReport.deleteMany(), db.payroll.deleteMany(), db.leaveRequest.deleteMany(),
+    db.dailyWorkReport.deleteMany(), db.payroll.deleteMany(), db.leaveAccrualLedger.deleteMany(),
+    db.leaveAccrualRun.deleteMany(), db.leaveBalance.deleteMany(), db.leaveRequest.deleteMany(),
     db.leaveType.deleteMany(), db.attendance.deleteMany(), db.employeeCompanyAssignment.deleteMany(),
     db.userCompanyScope.deleteMany(), db.employee.deleteMany(), db.user.deleteMany(), db.department.deleteMany(), db.company.deleteMany(),
   ])
@@ -85,8 +86,6 @@ async function main() {
   const empB1 = await mkUser('employee3@unihr.com', 'Employee 3', 'EMPLOYEE')
   // Shared employee: works for BOTH LQS & LKE, single login
   const sharedU = await mkUser('employee4@unihr.com', 'Employee 4', 'EMPLOYEE')
-  const studU1 = await mkUser('student1@unihr.com', 'Student 1', 'STUDENT')
-  const studU2 = await mkUser('student2@unihr.com', 'Student 2', 'STUDENT')
 
   await db.userCompanyScope.createMany({
     data: [
@@ -262,13 +261,13 @@ async function main() {
   const b2 = await db.batch.create({ data: { companyId: ybw.id, courseId: dmCourse.id, name: 'DMKT-2026-Evening', startDate: daysAgo(20), endDate: daysAgo(-50), capacity: 25, status: 'ONGOING' } })
   const b3 = await db.batch.create({ data: { companyId: ybw.id, courseId: pyCourse.id, name: 'PYFS-2026-Dec', startDate: daysAgo(-30), endDate: daysAgo(-170), capacity: 30, status: 'UPCOMING' } })
 
-  const mkStudent = async (userId: string | null, code: string, name: string, email: string, phone: string, qual: string, status: string) =>
-    db.student.create({ data: { companyId: ybw.id, userId, code, name, email, phone, qualification: qual, status } })
-  const s1 = await mkStudent(studU1.id, 'STU-0001', 'Student 1', 'student1@mail.com', '+91 99111 20001', 'B.E. CSE', 'IN_TRAINING')
-  const s2 = await mkStudent(studU2.id, 'STU-0002', 'Student 2', 'student2@mail.com', '+91 99111 20002', 'B.Sc IT', 'IN_TRAINING')
-  const s3 = await mkStudent(null, 'STU-0003', 'Student 3', 'student3@mail.com', '+91 99111 20003', 'B.Com', 'PLACED')
-  const s4 = await mkStudent(null, 'STU-0004', 'Student 4', 'student4@mail.com', '+91 99111 20004', 'BBA', 'ENROLLED')
-  const s5 = await mkStudent(null, 'STU-0005', 'Student 5', 'student5@mail.com', '+91 99111 20005', 'Diploma CSE', 'ENQUIRY')
+  const mkStudent = async (code: string, name: string, email: string, phone: string, qual: string, status: string) =>
+    db.student.create({ data: { companyId: ybw.id, code, name, email, phone, qualification: qual, status } })
+  const s1 = await mkStudent('STU-0001', 'Student 1', 'student1@mail.com', '+91 99111 20001', 'B.E. CSE', 'IN_TRAINING')
+  const s2 = await mkStudent('STU-0002', 'Student 2', 'student2@mail.com', '+91 99111 20002', 'B.Sc IT', 'IN_TRAINING')
+  const s3 = await mkStudent('STU-0003', 'Student 3', 'student3@mail.com', '+91 99111 20003', 'B.Com', 'PLACED')
+  const s4 = await mkStudent('STU-0004', 'Student 4', 'student4@mail.com', '+91 99111 20004', 'BBA', 'ENROLLED')
+  const s5 = await mkStudent('STU-0005', 'Student 5', 'student5@mail.com', '+91 99111 20005', 'Diploma CSE', 'ENQUIRY')
 
   await db.studentEnrollment.createMany({ data: [
     { companyId: ybw.id, studentId: s1.id, batchId: b1.id }, { companyId: ybw.id, studentId: s2.id, batchId: b1.id },

@@ -5,7 +5,7 @@
  *  - DOES NOT create companies. It reuses the companies already in your database,
  *    so your 3 companies stay 3.
  *  - Picks one NORMAL company as the primary, one NORMAL as the secondary
- *    (for cross-tenant tests), and one INSTITUTE for the student account.
+ *    (for cross-tenant tests), and one INSTITUTE for institute HR tests.
  *  - If a NORMAL company does not exist it creates one (only then).
  *  - Employee codes are allocated against what is already in the database,
  *    so no unique-collision failures.
@@ -171,7 +171,6 @@ const SPECS: Spec[] = [
   { role: 'MANAGER',       name: 'Ravi Manager',         email: 'manager@unihr.test',   designation: 'Operations Manager', baseSalary: 75000,  isEmployee: true,  managerRole: 'COMPANY_ADMIN',  scope: 'none',     payslip: true },
   { role: 'EMPLOYEE',      name: 'Karthik Employee',     email: 'employee@unihr.test',  designation: 'Field Executive',    baseSalary: 35000,  isEmployee: true,  managerRole: 'MANAGER',        scope: 'none',     payslip: true },
   { role: 'EMPLOYEE',      name: 'Lakshmi Employee 2',   email: 'employee2@unihr.test', designation: 'Accounts Assistant', baseSalary: 28000,  isEmployee: true,  managerRole: 'MANAGER',        scope: 'none',     payslip: false },
-  { role: 'STUDENT',       name: 'Suresh Student',       email: 'student@unihr.test',   designation: 'Trainee',            baseSalary: 0,      isEmployee: false, scope: 'none',     payslip: false },
 ]
 
 const d = (y: number, m: number, day: number) => new Date(Date.UTC(y, m - 1, day))
@@ -575,27 +574,9 @@ async function main() {
     if (me && mgr) await prisma.employee.update({ where: { id: me }, data: { managerId: mgr } })
   }
 
-  // ---------- 6. Student record (only if an institute company exists) ----------
-  const studSpec = SPECS.find((s) => s.role === 'STUDENT')!
+  // ---------- 6. Student login accounts intentionally disabled ----------
   if (institute) {
-    const su = userId[studSpec.email]
-    const has = await prisma.student.findFirst({ where: { userId: su } })
-    if (!has) {
-      const codeBase = `YBW${Date.now().toString().slice(-4)}`
-      await prisma.student.create({
-        data: {
-          companyId: institute.id,
-          userId: su,
-          code: codeBase,
-          name: studSpec.name,
-          email: studSpec.email,
-          qualification: 'B.Com',
-          status: 'ENROLLED',
-        },
-      })
-    }
-  } else {
-    console.log('No INSTITUTE company — student login will have no student record.')
+    console.log('Institute present — student records are managed internally without User accounts.')
   }
 
   // ---------- 7. Leave types + balances (per assigned company, atomic with OPENING_LEGACY) ----------

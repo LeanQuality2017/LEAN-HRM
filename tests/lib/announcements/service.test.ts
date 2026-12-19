@@ -525,7 +525,7 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
         },
       })
       expect(mockDb.user.findMany).toHaveBeenCalledWith({
-        where: { isActive: true, role: { not: 'STUDENT' } },
+        where: { isActive: true },
         select: { id: true },
       })
       expect(mockDb.notification.createMany).not.toHaveBeenCalled()

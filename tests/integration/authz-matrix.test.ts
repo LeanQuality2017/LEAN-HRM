@@ -40,7 +40,6 @@ const ALL_ROLES = [
   ROLES.HR,
   ROLES.MANAGER,
   ROLES.EMPLOYEE,
-  ROLES.STUDENT,
 ] as const
 
 const routeModuleCache = new Map<string, RouteModule>()
@@ -74,6 +73,10 @@ function makeContext() {
       attachmentId: 'matrix_nonexistent_attachment',
       type: 'employees',
       lineItemId: 'matrix_nonexistent_line_item',
+      educationId: 'matrix_nonexistent_education',
+      skillId: 'matrix_nonexistent_skill',
+      certificationId: 'matrix_nonexistent_certification',
+      documentId: 'matrix_nonexistent_document',
     }),
   }
 }
@@ -88,7 +91,6 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
     HR: `matrix_hr_${suffix}`,
     MANAGER: `matrix_mgr_${suffix}`,
     EMPLOYEE: `matrix_emp_${suffix}`,
-    STUDENT: `matrix_stu_${suffix}`,
     DEACTIVATED: `matrix_deact_${suffix}`,
   }
 
@@ -163,14 +165,6 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
           isActive: true,
         },
         {
-          id: userIds.STUDENT,
-          email: `matrix_stu_${suffix}@unihr.test`,
-          name: 'Matrix Student',
-          role: ROLES.STUDENT,
-          passwordHash: 'x',
-          isActive: true,
-        },
-        {
           id: userIds.DEACTIVATED,
           email: `matrix_deact_${suffix}@unihr.test`,
           name: 'Matrix Deactivated',
@@ -222,12 +216,13 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
     usersByRole[ROLES.HR] = { id: userIds.HR, role: ROLES.HR, employeeId: empIds.HR }
     usersByRole[ROLES.MANAGER] = { id: userIds.MANAGER, role: ROLES.MANAGER, employeeId: empIds.MANAGER }
     usersByRole[ROLES.EMPLOYEE] = { id: userIds.EMPLOYEE, role: ROLES.EMPLOYEE, employeeId: empIds.EMPLOYEE }
-    usersByRole[ROLES.STUDENT] = { id: userIds.STUDENT, role: ROLES.STUDENT, employeeId: null }
     usersByRole.DEACTIVATED = { id: userIds.DEACTIVATED, role: ROLES.EMPLOYEE, employeeId: null }
   }, 30_000)
 
   afterAll(async () => {
     currentSession = null
+    await db.auditLog.deleteMany({ where: { userId: { in: Object.values(userIds) } } })
+    await db.studentDraft.deleteMany({ where: { companyId: compId } })
     await db.employeeCompanyAssignment.deleteMany({ where: { companyId: compId } })
     await db.employee.deleteMany({ where: { id: { in: Object.values(empIds) } } })
     await db.userCompanyScope.deleteMany({ where: { companyId: compId } })

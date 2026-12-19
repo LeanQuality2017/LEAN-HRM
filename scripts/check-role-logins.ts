@@ -31,7 +31,6 @@ type LinkExpectation =
   | { kind: 'global' }
   | { kind: 'admin'; codes: string[] }
   | { kind: 'employee'; codes: string[] }
-  | { kind: 'student'; codes: string[] }
 
 type ExpectedAccount = {
   email: string
@@ -58,8 +57,6 @@ const SEED_ACCOUNTS: ExpectedAccount[] = [
   { email: 'manager2@unihr.com', role: 'MANAGER', links: [{ kind: 'employee', codes: ['LKE'] }] },
   { email: 'employee3@unihr.com', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: ['LKE'] }] },
   { email: 'employee4@unihr.com', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: ['LQS', 'LKE'] }] },
-  { email: 'student1@unihr.com', role: 'STUDENT', links: [{ kind: 'student', codes: ['YBW'] }] },
-  { email: 'student2@unihr.com', role: 'STUDENT', links: [{ kind: 'student', codes: ['YBW'] }] },
 ]
 
 // Must stay in sync with scripts/seed-role-accounts.ts (v2 is adaptive:
@@ -109,7 +106,6 @@ function buildRoleAccounts(companies: Array<{ code: string; type: string }>): Ex
     { email: 'manager@unihr.test', role: 'MANAGER', links: [{ kind: 'employee', codes: [primary] }] },
     { email: 'employee@unihr.test', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: [primary] }] },
     { email: 'employee2@unihr.test', role: 'EMPLOYEE', links: [{ kind: 'employee', codes: [primary] }] },
-    { email: 'student@unihr.test', role: 'STUDENT', links: [{ kind: 'student', codes: instituteCodes }] },
   ]
 }
 
@@ -119,7 +115,6 @@ const userInclude = {
       assignments: { include: { company: { select: { code: true } } } },
     },
   },
-  student: { include: { company: { select: { code: true } } } },
   companyScopes: { include: { company: { select: { code: true } } } },
 } satisfies Prisma.UserInclude
 
@@ -163,16 +158,6 @@ function checkLink(link: LinkExpectation, user: CheckedUser): LinkResult {
       return {
         ok: result.ok,
         display: codes.map((code) => `emp:${code}`).join(',') || 'none',
-        reason: result.reason,
-      }
-    }
-
-    case 'student': {
-      const codes = user.student ? [user.student.company.code] : []
-      const result = compareCodes(link.codes, codes)
-      return {
-        ok: result.ok,
-        display: codes.map((code) => `stu:${code}`).join(',') || 'none',
         reason: result.reason,
       }
     }
@@ -300,7 +285,6 @@ async function main() {
       const links = [
         scopes !== 'none' ? `admin:${scopes}` : '',
         assignments.length ? `emp:${assignments.join(',')}` : '',
-        user.student ? `stu:${user.student.company.code}` : '',
       ].filter(Boolean).join(' ')
       console.log(
         `  ${pad(user.role, roleWidth)}${pad(user.email, emailWidth)}` +

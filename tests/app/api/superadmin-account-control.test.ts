@@ -85,17 +85,18 @@ describe('Super-Admin-Only Account & Password Control', () => {
       expect(superItems.some((i) => i.href === '/accounts')).toBe(true)
       expect(checkPageAccess(ROLES.SUPER_ADMIN, '/accounts')).toBeNull()
 
-      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE, ROLES.STUDENT]) {
+      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE]) {
         const items = getVisibleNavItems(role, { payroll: true, institute: true })
         expect(items.some((i) => i.href === '/accounts')).toBe(false)
         expect(checkPageAccess(role, '/accounts')).toBe('/dashboard')
       }
+      expect(checkPageAccess('STUDENT', '/accounts')).toBe('/login')
     })
   })
 
   describe('POST /api/users (Account Provisioning)', () => {
     it('rejects all non-SUPER_ADMIN roles with 403', async () => {
-      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE, ROLES.STUDENT]) {
+      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE, 'STUDENT']) {
         currentAuth = { userId: `u_${role}`, role, employeeId: 'e1', name: role }
         const req = new Request('http://localhost:3001/api/users', {
           method: 'POST',
@@ -108,21 +109,13 @@ describe('Super-Admin-Only Account & Password Control', () => {
     })
 
     it('rejects provisioning a STUDENT role', async () => {
-      mockDb.employee.findUnique.mockResolvedValueOnce({
-        id: 'emp_1',
-        userId: 'u_emp_1',
-        employeeCode: 'EMP-01',
-        user: { id: 'u_emp_1', email: 'emp1@test.com', role: ROLES.EMPLOYEE, passwordHash: '' },
-        assignments: [{ companyId: 'comp_1' }],
-      })
-
       const req = new Request('http://localhost:3001/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ employeeId: 'emp_1', password: 'StrongPassword123!', role: ROLES.STUDENT }),
+        body: JSON.stringify({ employeeId: 'emp_1', password: 'StrongPassword123!', role: 'STUDENT' }),
       })
       const res = await provisionUser(req)
-      expect(res.status).toBe(403)
+      expect([400, 403]).toContain(res.status)
       expect(mockDb.user.update).not.toHaveBeenCalled()
     })
 
@@ -205,7 +198,7 @@ describe('Super-Admin-Only Account & Password Control', () => {
 
   describe('POST /api/users/reset-password & POST /api/auth/change-password', () => {
     it('blocks all non-SUPER_ADMIN roles from /api/users/reset-password and /api/auth/change-password', async () => {
-      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE, ROLES.STUDENT]) {
+      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE, 'STUDENT']) {
         currentAuth = { userId: `u_${role}`, role, employeeId: 'e1', name: role }
 
         const resetReq = new Request('http://localhost:3001/api/users/reset-password', {
@@ -271,7 +264,7 @@ describe('Super-Admin-Only Account & Password Control', () => {
       mockDb.user.findUnique.mockResolvedValueOnce({
         id: 'u_stu',
         email: 'stu@test.com',
-        role: ROLES.STUDENT,
+        role: 'STUDENT',
         isActive: false,
         passwordHash: '',
       })

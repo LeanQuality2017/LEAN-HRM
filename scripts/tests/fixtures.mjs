@@ -120,7 +120,7 @@ async function main() {
         ],
       })
 
-      // 6.2 Users (11)
+      // 6.2 Users (10)
       await tx.user.createMany({
         data: [
           { id: 'tst_usr_sa', email: 'sa@test.local', name: 'Super Admin', role: 'SUPER_ADMIN', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
@@ -132,7 +132,6 @@ async function main() {
           { id: 'tst_usr_empA2', email: 'empA2@test.local', name: 'Employee A2', role: 'EMPLOYEE', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
           { id: 'tst_usr_empShared', email: 'empShared@test.local', name: 'Shared Employee', role: 'EMPLOYEE', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
           { id: 'tst_usr_empB', email: 'empB@test.local', name: 'Employee B', role: 'EMPLOYEE', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
-          { id: 'tst_usr_student', email: 'student@test.local', name: 'Student User', role: 'STUDENT', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
           { id: 'tst_usr_dead', email: 'dead@test.local', name: 'Inactive User', role: 'EMPLOYEE', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: false },
         ],
       })
@@ -219,7 +218,7 @@ async function main() {
       console.log('\n--- Running Post-Seed Model Count Assertions ---')
       const EXPECTED_COUNTS = {
         Company: 2,
-        User: 11,
+        User: 10,
         Employee: 6,
         EmployeeCompanyAssignment: 7,
         UserCompanyScope: 3,
@@ -358,19 +357,18 @@ async function main() {
       )
       assertCondition(
         'R-16',
-        allPassFormatsValid && allUsers.length === 11,
-        'All 11 password fields are non-empty and use the expected hash format'
+        allPassFormatsValid && allUsers.length === 10,
+        'All 10 password fields are non-empty and use the expected hash format'
       )
 
       const noPlaintext = allUsers.every((u) => u.passwordHash !== FIXTURE_PASSWORD)
       assertCondition('R-17', noPlaintext, 'No plaintext password is stored')
 
-      // 18. Student has no Employee record
-      const studentUser = await tx.user.findUnique({
-        where: { id: 'tst_usr_student' },
-        include: { employee: true },
+      // 18. No STUDENT login accounts exist
+      const studentUsersCount = await tx.user.count({
+        where: { role: 'STUDENT' },
       })
-      assertCondition('R-18', studentUser?.employee === null, 'STUDENT has no Employee record')
+      assertCondition('R-18', studentUsersCount === 0, 'Zero STUDENT login accounts exist')
 
       // 19. Superadmin has no Employee record and no explicit UserCompanyScope
       const saUser = await tx.user.findUnique({

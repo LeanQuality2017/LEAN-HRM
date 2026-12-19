@@ -30,7 +30,6 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
   const adminAUserId = `b3b1_aa_${suffix}`
   const hrAUserId = `b3b1_ha_${suffix}`
   const mgrUserId = `b3b1_mg_${suffix}`
-  const studentAUserId = `b3b1_su_${suffix}`
   let courseAId = ''
   let courseZeroId = ''
   let courseBId = ''
@@ -59,7 +58,6 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
         { id: adminAUserId, email: `aa_${suffix}@b3b1.test`, name: 'AdminA', role: 'COMPANY_ADMIN', passwordHash: 'x', isActive: true },
         { id: hrAUserId, email: `ha_${suffix}@b3b1.test`, name: 'HrA', role: 'HR', passwordHash: 'x', isActive: true },
         { id: mgrUserId, email: `mg_${suffix}@b3b1.test`, name: 'Mgr', role: 'MANAGER', passwordHash: 'x', isActive: true },
-        { id: studentAUserId, email: `st_${suffix}@b3b1.test`, name: 'StuA', role: 'STUDENT', passwordHash: 'x', isActive: true },
       ],
     })
     await db.userCompanyScope.createMany({
@@ -81,7 +79,7 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
     courseZeroId = courseZero.id
     courseBId = courseB.id
     const studentA = await db.student.create({
-      data: { companyId: instAId, userId: studentAUserId, code: `SA${suffix}`, name: 'Student A', status: 'ENROLLED' },
+      data: { companyId: instAId, code: `SA${suffix}`, name: 'Student A', status: 'ENROLLED' },
     })
     const studentB = await db.student.create({
       data: { companyId: instBId, code: `SB${suffix}`, name: 'Student B', status: 'ENROLLED' },
@@ -104,9 +102,8 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
     await db.student.deleteMany({ where: { companyId: { in: [instAId, instBId] } } })
     await db.course.deleteMany({ where: { companyId: { in: [instAId, instBId] } } })
     await db.userCompanyScope.deleteMany({ where: { companyId: { in: [instAId, instBId] } } })
-    await db.notification.deleteMany({ where: { userId: studentAUserId } })
     await db.auditLog.deleteMany({ where: { userId: { in: [saUserId, adminAUserId, hrAUserId] } } })
-    await db.user.deleteMany({ where: { id: { in: [saUserId, adminAUserId, hrAUserId, mgrUserId, studentAUserId] } } })
+    await db.user.deleteMany({ where: { id: { in: [saUserId, adminAUserId, hrAUserId, mgrUserId] } } })
     await db.company.deleteMany({ where: { id: { in: [instAId, instBId] } } })
     await db.$disconnect()
   })

@@ -113,8 +113,8 @@ describe('Self-punch authorization: POST /api/attendance', () => {
     expect(mockDb.attendance.create).toHaveBeenCalled()
   })
 
-  it('rejects STUDENT with 403 and performs no attendance write', async () => {
-    setAuthContext({ role: ROLES.STUDENT })
+  it('rejects legacy STUDENT string with 403 and performs no attendance write', async () => {
+    setAuthContext({ role: 'STUDENT' })
     const res = await punchAttendance()
     expect(res.status).toBe(403)
     expect(mockDb.attendance.create).not.toHaveBeenCalled()
