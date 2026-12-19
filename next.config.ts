@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
+const isPlaywrightE2E = process.env.PLAYWRIGHT_E2E === '1';
+
 const nextConfig: NextConfig = {
+  devIndicators: false,
+  ...(isPlaywrightE2E ? { distDir: ".playwright/next-e2e" } : {}),
   output: "standalone",
   outputFileTracingExcludes: {
     "/**": [
@@ -20,6 +24,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   typescript: {
     ignoreBuildErrors: false,
+    ...(isPlaywrightE2E ? { tsconfigPath: ".playwright/tsconfig.e2e.json" } : {}),
   },
   async headers() {
     return [
