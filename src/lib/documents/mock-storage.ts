@@ -125,3 +125,19 @@ export function readMockObject(fileKey: string): Uint8Array | null {
     return null
   }
 }
+
+/** Removes an object from the mock store when present. Returns true if absent or removed, false on error. */
+export function deleteMockObject(fileKey: string): boolean {
+  const full = resolveMockObjectPath(fileKey)
+  if (!full) return false
+  const fs = getNodeFs()
+  if (!fs) return false
+  try {
+    if (fs.existsSync(full)) {
+      fs.unlinkSync(full)
+    }
+    return true
+  } catch {
+    return false
+  }
+}

@@ -72,9 +72,6 @@ export async function POST(req: Request) {
     // COMPANY_ADMIN may create only HR/MANAGER/EMPLOYEE within own scope.
     // Any attempt by HR or lower to specify role -> 403.
     const targetRole = body.role ?? 'EMPLOYEE'
-    if (targetRole === ROLES.STUDENT) {
-      throw new ApiError(403, 'Forbidden: student login accounts are disabled')
-    }
     if (auth.role === 'SUPER_ADMIN') {
       // Allowed
     } else if (auth.role === 'COMPANY_ADMIN') {

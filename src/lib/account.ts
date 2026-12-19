@@ -1,4 +1,4 @@
-import { ROLES } from '@/lib/constants'
+import { STAFF_ROLES } from '@/lib/constants'
 
 /**
  * A login is provisioned only when the user has a real password hash.
@@ -9,9 +9,9 @@ export function isLoginProvisioned(passwordHash: string | null | undefined): boo
   return typeof passwordHash === 'string' && passwordHash.length > 0
 }
 
-/** Student portal logins are intentionally disabled; staff roles are allowed. */
+/** Only valid staff roles may be provisioned with login accounts. */
 export function isProvisionableRole(role: string | null | undefined): boolean {
-  return typeof role === 'string' && role.length > 0 && role !== ROLES.STUDENT
+  return typeof role === 'string' && (STAFF_ROLES as readonly string[]).includes(role)
 }
 
 /** Human-readable login state for account administration. */

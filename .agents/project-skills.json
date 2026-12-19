@@ -21,6 +21,13 @@
       "path": "skills/anti-slop",
       "files": 9,
       "sha256": "d6ccaf5a766f96730e2187abd696ffcfcc3136c22f4f78eb93903bb44cb24f7d"
+    },
+    "headroom": {
+      "source": "headroomlabs-ai/headroom",
+      "commit": "b6d4a3a5cbac75f71444a94b66939898039673ec",
+      "path": "skills/headroom",
+      "files": 2,
+      "sha256": "b212a1dea3ceba19f8f436e409efa6c4ecb0cb06fde2fd025d871bd386569bfa"
     }
   }
 }

@@ -4,6 +4,7 @@ import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { validateBody, feeCreateSchema, feeUpdateSchema } from '@/lib/validation'
 import { getInstituteScope, buildInstituteCompanyFilter, assertRecordInInstituteScope } from '@/lib/institute/scope'
+import { assertStudentActive } from '@/lib/institute/student-policy'
 import {
   allocateDocumentNumber,
   assertPaidAtNotFuture,
@@ -89,6 +90,7 @@ export async function POST(req: Request) {
     if (scopeIds !== null && !scopeIds.includes(student.companyId)) {
       throw new ApiError(400, 'Student does not belong to an authorized institute company')
     }
+    assertStudentActive(student)
 
     const course = await db.course.findUnique({ where: { id: body.courseId } })
     if (!course) throw new ApiError(404, 'Course not found')
@@ -162,17 +164,6 @@ export async function POST(req: Request) {
             receivedById: auth.userId,
           },
         })
-
-        if (student.userId) {
-          await tx.notification.create({
-            data: {
-              userId: student.userId,
-              title: 'Fee payment received',
-              message: `₹${serializeMoney(amount)} received (${invoiceNo}). Thank you.`,
-              link: '/profile',
-            },
-          })
-        }
 
         await writeFeeAudit(tx, auth.userId, AUDIT_ACTIONS.FEE_CREATE, created.id, {
           companyId,

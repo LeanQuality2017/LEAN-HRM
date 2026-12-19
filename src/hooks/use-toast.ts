@@ -191,4 +191,8 @@ function useToast() {
   }
 }
 
-export { useToast, toast }
+function dismissToast(toastId?: string) {
+  dispatch({ type: "DISMISS_TOAST", toastId })
+}
+
+export { useToast, toast, dismissToast }

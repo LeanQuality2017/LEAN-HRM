@@ -3,7 +3,6 @@ export const dynamic = 'force-dynamic'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
-import { getScopedCompanyIds } from '@/lib/api-auth'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -14,11 +13,7 @@ import { Building2, Users, CalendarCheck, GraduationCap, ArrowRight } from 'luci
 export default async function CompaniesPage() {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
   const isSuperAdmin = auth.role === 'SUPER_ADMIN'
-  const scopedIds = await getScopedCompanyIds({
-    role: auth.role,
-    userId: auth.userId,
-    employeeId: auth.employeeId,
-  })
+  const scopedIds = isSuperAdmin ? null : auth.administeredCompanyIds
 
   if (!isSuperAdmin && (!scopedIds || scopedIds.length === 0)) {
     redirect('/dashboard')
@@ -31,14 +26,26 @@ export default async function CompaniesPage() {
     include: { _count: { select: { assignments: true, attendance: true } } },
   })
 
-  const stats = await Promise.all(
-    companies.map(async (c) => ({
-      id: c.id,
-      employees: await db.employeeCompanyAssignment.count({ where: { companyId: c.id } }),
-      students: c.type === 'INSTITUTE' ? await db.student.count({ where: { companyId: c.id } }) : 0,
-    }))
+  const instituteCompanyIds = companies.filter((c) => c.type === 'INSTITUTE').map((c) => c.id)
+  const studentCounts = instituteCompanyIds.length > 0
+    ? await db.student.groupBy({
+        by: ['companyId'],
+        where: { companyId: { in: instituteCompanyIds }, archivedAt: null },
+        _count: { _all: true },
+      })
+    : []
+  const studentCountByCompany = Object.fromEntries(
+    studentCounts.map((row) => [row.companyId, row._count._all])
   )
-  const statMap = Object.fromEntries(stats.map((s) => [s.id, s]))
+  const statMap = Object.fromEntries(
+    companies.map((c) => [
+      c.id,
+      {
+        employees: c._count.assignments,
+        students: c.type === 'INSTITUTE' ? (studentCountByCompany[c.id] ?? 0) : 0,
+      },
+    ])
+  )
 
   return (
     <div className="space-y-4">

@@ -11,6 +11,7 @@ import {
   resolveCreateCompanyId,
   assertSameInstituteCompany,
 } from '@/lib/institute/scope'
+import { assertStudentActive } from '@/lib/institute/student-policy'
 
 // GET /api/assessments - list assessments or fetch single assessment (?id=)
 export async function GET(req: Request) {
@@ -73,13 +74,14 @@ export async function POST(req: Request) {
       if (studentIds.length) {
         const students = await db.student.findMany({
           where: { id: { in: studentIds } },
-          select: { id: true, companyId: true },
+          select: { id: true, companyId: true, archivedAt: true },
         })
         if (students.length !== new Set(studentIds).size) {
           throw new ApiError(400, 'One or more result studentId values were not found')
         }
         for (const s of students) {
           assertSameInstituteCompany(s.companyId, companyId, 'Student and Assessment')
+          assertStudentActive(s)
         }
       }
       for (const r of body.results) {
@@ -150,13 +152,14 @@ export async function PATCH(req: Request) {
     if (studentIds.length) {
       const students = await db.student.findMany({
         where: { id: { in: studentIds } },
-        select: { id: true, companyId: true },
+        select: { id: true, companyId: true, archivedAt: true },
       })
       if (students.length !== new Set(studentIds).size) {
         throw new ApiError(400, 'One or more studentId values were not found')
       }
       for (const s of students) {
         assertSameInstituteCompany(s.companyId, assessment.companyId, 'Student and Assessment')
+        assertStudentActive(s)
       }
     }
 

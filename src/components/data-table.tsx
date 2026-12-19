@@ -37,6 +37,7 @@ export interface DataTableProps<T> {
   searchPlaceholder?: string
   pagination?: boolean
   pageSize?: number
+  pageResetKey?: string
   emptyMessage?: string
   getRowKey?: (row: T, index: number) => string | number
   className?: string
@@ -78,6 +79,7 @@ export function DataTable<T>({
   searchPlaceholder = 'Filter records...',
   pagination = false,
   pageSize = 10,
+  pageResetKey,
   emptyMessage = 'No records found.',
   getRowKey,
   className,
@@ -112,7 +114,7 @@ export function DataTable<T>({
 
   React.useEffect(() => {
     setPage(1)
-  }, [query, sort])
+  }, [query, sort, pageResetKey])
 
   const visibleRows = React.useMemo(() => {
     if (!pagination) return sortedData

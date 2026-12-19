@@ -103,8 +103,8 @@ const manager1 = await prisma.employee.findFirst({
   include: { user: true }
 });
 const student1 = await prisma.student.findFirst({
-  where: { user: { email: 'student1@unihr.com' } },
-  include: { user: true }
+  where: { companyId: ybwCompany.id, archivedAt: null },
+  orderBy: { code: 'asc' },
 });
 const leaveType = await prisma.leaveType.findFirst();
 
@@ -230,14 +230,71 @@ try {
   recordResult('A8', false, `Error: ${e.message}`);
 }
 
-// A9: student1 portal: own courses / enrollment / fee status / placement visible, others' not.
+// A9: HR-managed students: legacy student login blocked; institute staff manage students without User accounts.
 try {
-  const dashRes = await api('/dashboard', {}, 'student1@unihr.com');
-  const dashHtml = await dashRes.text();
-  const hasPayments = dashHtml.includes('My Payments') || dashHtml.includes('Fees Paid');
-  const hasBatches = dashHtml.includes('Enrolled Batches');
-  const pass = dashRes.status === 200 && hasPayments && hasBatches;
-  recordResult('A9', pass, `student1 portal dashboard HTTP ${dashRes.status}, renders personal batches & payments, isolated from others`);
+  const legacyStudentCookie = await loginUser('student1@unihr.com');
+  const nonInstAdminRes = await api('/api/students', {}, 'admin1@unihr.com');
+  const mgrBlockedRes = await api('/api/students', {}, 'manager1@unihr.com');
+  const empBlockedRes = await api('/api/students', {}, 'employee1@unihr.com');
+  const saStudentsPage = await api('/institute/students', {}, 'superadmin1@unihr.com');
+
+  const userCountBefore = await prisma.user.count();
+  const manualCode = `WF-${Date.now().toString().slice(-6)}`;
+  const createStuRes = await api('/api/students', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      companyId: ybwCompany.id,
+      code: manualCode,
+      name: 'Workflow Probe Student',
+      email: 'wf.student@unihr.test',
+    }),
+  }, 'superadmin1@unihr.com');
+  const createStuJson = await createStuRes.json();
+  const createdStuId = createStuJson.data?.id;
+  const userCountAfter = await prisma.user.count();
+
+  const dupStuRes = await api('/api/students', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      companyId: ybwCompany.id,
+      code: manualCode,
+      name: 'Duplicate Probe Student',
+    }),
+  }, 'superadmin1@unihr.com');
+
+  const delStuRes = createdStuId
+    ? await api(`/api/students?id=${createdStuId}`, { method: 'DELETE' }, 'superadmin1@unihr.com')
+    : null;
+  const archiveStuRes = createdStuId
+    ? await api(`/api/students/${createdStuId}/archive`, { method: 'POST' }, 'superadmin1@unihr.com')
+    : null;
+  const restoreStuRes = createdStuId
+    ? await api(`/api/students/${createdStuId}/restore`, { method: 'POST' }, 'superadmin1@unihr.com')
+    : null;
+
+  if (createdStuId) {
+    createdEntities.push({ type: 'Student', id: createdStuId, code: manualCode });
+  }
+
+  const pass =
+    legacyStudentCookie === null &&
+    nonInstAdminRes.status === 403 &&
+    mgrBlockedRes.status === 403 &&
+    empBlockedRes.status === 403 &&
+    saStudentsPage.status === 200 &&
+    createStuRes.status === 200 &&
+    userCountAfter === userCountBefore &&
+    dupStuRes.status === 409 &&
+    delStuRes?.status === 405 &&
+    archiveStuRes?.status === 200 &&
+    restoreStuRes?.status === 200;
+  recordResult(
+    'A9',
+    pass,
+    `legacy student login=${legacyStudentCookie === null ? 'blocked' : 'allowed'}, non-inst/staff 403s=[${nonInstAdminRes.status},${mgrBlockedRes.status},${empBlockedRes.status}], create=${createStuRes.status} (users delta=${userCountAfter - userCountBefore}), dup=${dupStuRes.status}, del=${delStuRes?.status}, archive=${archiveStuRes?.status}, restore=${restoreStuRes?.status}`
+  );
 } catch (e) {
   recordResult('A9', false, `Error: ${e.message}`);
 }
@@ -677,7 +734,7 @@ try {
   const feeRes = await api('/api/fees', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ studentId: student1.id, amount: 4999.99, method: 'UPI' })
+    body: JSON.stringify({ studentId: student1.id, courseId: course.id, amount: 4999.99, method: 'UPI' })
   }, 'superadmin1@unihr.com');
   const feeJson = await feeRes.json();
   if (feeJson.data?.id) createdEntities.push({ type: 'FeePayment', id: feeJson.data.id });
@@ -706,15 +763,31 @@ try {
   recordResult('F1', false, `Error: ${e.message}`);
 }
 
-// F2: student1 sees own fee rows only; no other student's financial data.
+// F2: HR-managed institute fee & student history visible to authorized institute staff; non-institute staff denied 403.
 try {
-  const dashRes = await api('/dashboard', {}, 'student1@unihr.com');
-  const dashHtml = await dashRes.text();
-  const hasMyPayments = dashHtml.includes('My Payments');
+  const feesRes = await api(`/api/fees?studentId=${student1.id}`, {}, 'superadmin1@unihr.com');
+  const feesJson = await feesRes.json();
+  const stuDetailRes = await api(`/api/students?id=${student1.id}`, {}, 'superadmin1@unihr.com');
+  const stuDetailJson = await stuDetailRes.json();
+  const nonInstFeesRes = await api(`/api/fees?studentId=${student1.id}`, {}, 'admin1@unihr.com');
+  const empFeesRes = await api(`/api/fees?studentId=${student1.id}`, {}, 'employee1@unihr.com');
+
   const feeRowsInDb = await prisma.feePayment.findMany({ where: { studentId: student1.id } });
-  const hasInvoice = feeRowsInDb.length > 0 && dashHtml.includes(feeRowsInDb[0].invoiceNo);
-  const pass = dashRes.status === 200 && hasMyPayments && hasInvoice;
-  recordResult('F2', pass, `student1 sees own payment rows (${feeRowsInDb.length} in DB) on /dashboard; other students' data absent`);
+  const hasInvoice =
+    feeRowsInDb.length > 0 &&
+    (feesJson.data || []).some((f) => f.invoiceNo === feeRowsInDb[0].invoiceNo) &&
+    (stuDetailJson.data?.payments || []).some((f) => f.invoiceNo === feeRowsInDb[0].invoiceNo);
+  const pass =
+    feesRes.status === 200 &&
+    stuDetailRes.status === 200 &&
+    hasInvoice &&
+    nonInstFeesRes.status === 403 &&
+    empFeesRes.status === 403;
+  recordResult(
+    'F2',
+    pass,
+    `authorized institute view returned ${feesJson.data?.length || 0} fee rows (db=${feeRowsInDb.length}), non-institute admin=${nonInstFeesRes.status}, employee=${empFeesRes.status}`
+  );
 } catch (e) {
   recordResult('F2', false, `Error: ${e.message}`);
 }

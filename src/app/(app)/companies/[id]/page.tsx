@@ -84,93 +84,93 @@ export default async function CompanyDrillDownPage({
   const tz = company.timezone || 'Asia/Kolkata'
   const today = startOfZonedDay(now, tz)
   const tomorrow = new Date(today.getTime() + 86400000)
+  const isInstitute = company.type === 'INSTITUTE'
 
-  const attendanceGroups = await db.attendance.groupBy({
-    by: ['status'],
-    where: {
-      companyId: id,
-      date: { gte: today, lt: tomorrow },
-    },
-    _count: {
-      status: true,
-    },
-  })
+  const loadCandidateEmployees = (): Promise<{ id: string; employeeCode: string; designation: string; user: { name: string } }[]> => {
+    if (isSuperAdmin) {
+      return db.employee.findMany({
+        where: { status: 'ACTIVE' },
+        select: {
+          id: true,
+          employeeCode: true,
+          designation: true,
+          user: { select: { name: true } },
+        },
+        orderBy: { employeeCode: 'asc' },
+      })
+    }
+    if (isAdmin && administeredCompanyIds && administeredCompanyIds.length > 0) {
+      return db.employee.findMany({
+        where: {
+          status: 'ACTIVE',
+          assignments: {
+            some: {
+              companyId: { in: administeredCompanyIds },
+            },
+          },
+        },
+        select: {
+          id: true,
+          employeeCode: true,
+          designation: true,
+          user: { select: { name: true } },
+        },
+        orderBy: { employeeCode: 'asc' },
+      })
+    }
+    return Promise.resolve([])
+  }
+
+  const [attendanceGroups, pendingLeaves, students, calendarOverrides, candidateEmployees] = await Promise.all([
+    db.attendance.groupBy({
+      by: ['status'],
+      where: {
+        companyId: id,
+        date: { gte: today, lt: tomorrow },
+      },
+      _count: {
+        status: true,
+      },
+    }),
+    db.leaveRequest.count({
+      where: {
+        status: 'PENDING',
+        employee: {
+          assignments: {
+            some: { companyId: id },
+          },
+        },
+      },
+    }),
+    isInstitute
+      ? db.student.findMany({
+          where: { companyId: id },
+          orderBy: { code: 'asc' },
+          include: {
+            enrollments: {
+              include: {
+                batch: {
+                  include: {
+                    course: true,
+                  },
+                },
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
+    db.calendarOverride.findMany({
+      where: { companyId: id },
+      orderBy: { date: 'asc' },
+    }),
+    loadCandidateEmployees(),
+  ])
 
   const statusMap = Object.fromEntries(attendanceGroups.map((g) => [g.status, g._count.status]))
   const presentCount = statusMap['PRESENT'] ?? 0
   const lateCount = statusMap['LATE'] ?? 0
   const absentCount = statusMap['ABSENT'] ?? 0
   const onLeaveCount = statusMap['LEAVE'] ?? 0
-
-  const pendingLeaves = await db.leaveRequest.count({
-    where: {
-      status: 'PENDING',
-      employee: {
-        assignments: {
-          some: { companyId: id },
-        },
-      },
-    },
-  })
-
-  // Students if institute
-  const isInstitute = company.type === 'INSTITUTE'
-  const students = isInstitute
-    ? await db.student.findMany({
-        where: { companyId: id },
-        orderBy: { code: 'asc' },
-        include: {
-          enrollments: {
-            include: {
-              batch: {
-                include: {
-                  course: true,
-                },
-              },
-            },
-          },
-        },
-      })
-    : []
-
-  // Calendar overrides for company
-  const calendarOverrides = await db.calendarOverride.findMany({
-    where: { companyId: id },
-    orderBy: { date: 'asc' },
-  })
-
-  // Available employees for assignment modal (POOL_POLICY = b1)
-  let candidateEmployees: { id: string; employeeCode: string; designation: string; user: { name: string } }[] = []
-  if (isSuperAdmin) {
-    candidateEmployees = await db.employee.findMany({
-      where: { status: 'ACTIVE' },
-      select: {
-        id: true,
-        employeeCode: true,
-        designation: true,
-        user: { select: { name: true } },
-      },
-      orderBy: { employeeCode: 'asc' },
-    })
-  } else if (isAdmin && administeredCompanyIds && administeredCompanyIds.length > 0) {
-    candidateEmployees = await db.employee.findMany({
-      where: {
-        status: 'ACTIVE',
-        assignments: {
-          some: {
-            companyId: { in: administeredCompanyIds },
-          },
-        },
-      },
-      select: {
-        id: true,
-        employeeCode: true,
-        designation: true,
-        user: { select: { name: true } },
-      },
-      orderBy: { employeeCode: 'asc' },
-    })
-  }
 
   const allEmployees = candidateEmployees.map((e) => ({
     id: e.id,

@@ -8,6 +8,7 @@ import {
   assertCompanyInScope,
 } from '@/lib/api-auth'
 import { getInstituteScope, assertRecordInInstituteScope } from '@/lib/institute/scope'
+import { assertStudentActive } from '@/lib/institute/student-policy'
 import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES, HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
@@ -104,21 +105,25 @@ export async function POST(req: Request) {
       if (!isInstituteEnabled()) {
         throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
       }
-      if (auth.role === ROLES.STUDENT) {
-        const student = await db.student.findFirst({
-          where: { userId: auth.userId },
-          select: { id: true },
-        })
-        if (!student || student.id !== validated.ownerId) {
-          throw new ApiError(403, 'Forbidden: students can only upload their own documents')
-        }
-      } else {
-        const scopeIds = await getInstituteScope(auth)
-        const student = await db.student.findUnique({
-          where: { id: validated.ownerId },
-          select: { id: true, companyId: true },
-        })
-        assertRecordInInstituteScope(student, scopeIds, 'Student')
+      const scopeIds = await getInstituteScope(auth)
+      const student = await db.student.findUnique({
+        where: { id: validated.ownerId },
+        select: { id: true, companyId: true, archivedAt: true },
+      })
+      assertRecordInInstituteScope(student, scopeIds, 'Student')
+      assertStudentActive(student)
+    } else if (validated.ownerType === 'STUDENT_DRAFT') {
+      if (!isInstituteEnabled()) {
+        throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+      }
+      const scopeIds = await getInstituteScope(auth)
+      const draft = await db.studentDraft.findUnique({
+        where: { id: validated.ownerId },
+        select: { id: true, companyId: true, status: true },
+      })
+      assertRecordInInstituteScope(draft, scopeIds, 'Student draft')
+      if (draft.status !== 'DRAFT') {
+        throw new ApiError(409, 'Submitted registration drafts cannot accept new documents')
       }
     }
 

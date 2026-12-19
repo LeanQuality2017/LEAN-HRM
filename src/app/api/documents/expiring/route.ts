@@ -74,8 +74,6 @@ export async function GET(req: Request) {
       }
       where.ownerType = 'EMPLOYEE'
       where.ownerId = auth.employeeId
-    } else if (auth.role === ROLES.STUDENT) {
-      where.uploadedBy = auth.userId
     } else {
       return Response.json({ ok: true, data: [], count: 0 })
     }

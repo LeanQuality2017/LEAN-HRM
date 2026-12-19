@@ -187,6 +187,7 @@ describe('Security & Edge-Case Verification Suite', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          code: 'AUDIT-001',
           name: 'Jane Student',
           batchId: 'batch_test_1', // Providing batchId automatically enrolls without payment!
         }),

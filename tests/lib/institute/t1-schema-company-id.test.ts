@@ -4,6 +4,11 @@ import { Prisma } from '@prisma/client'
 describe('T1: Institute models must carry non-null companyId FK to Company', () => {
   const models = [
     'Student',
+    'StudentEducation',
+    'StudentCareerPreference',
+    'StudentSkill',
+    'StudentCertification',
+    'StudentDraft',
     'Course',
     'Batch',
     'StudentEnrollment',

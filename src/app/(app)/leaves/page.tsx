@@ -32,55 +32,59 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
   const pageSize = 25
   const skip = (page - 1) * pageSize
 
-  const [total, myLeaves] = employeeId
-    ? await Promise.all([
-        db.leaveRequest.count({ where: { employeeId } }),
-        db.leaveRequest.findMany({
+  // Compute live balances and pending requests for the current leave year
+  const currentYear = getLeaveYear(new Date())
+  const { yearStart, yearEnd } = getLeaveYearBoundaries(currentYear)
+
+  // Leave types: scoped to authorized employment scope for staff self-service;
+  // delegated company scope (UserCompanyScope) for administrative views; never fetch all without explicit group-wide authority.
+  const loadLeaveTypes = (): Promise<{ id: string; name: string; daysPerYear: number; companyId: string; isUnpaid: boolean }[]> => {
+    if (employeeId && employedCompanyIds.length > 0) {
+      return db.leaveType.findMany({
+        where: { companyId: { in: employedCompanyIds } },
+      })
+    }
+    if (!employeeId) {
+      if (isSuperAdmin) {
+        return db.leaveType.findMany({})
+      }
+      if (administeredCompanyIds && administeredCompanyIds.length > 0) {
+        return db.leaveType.findMany({
+          where: { companyId: { in: administeredCompanyIds } },
+        })
+      }
+    }
+    return Promise.resolve([])
+  }
+
+  const [total, myLeaves, leaveTypes, balances, pendingRequests] = await Promise.all([
+    employeeId ? db.leaveRequest.count({ where: { employeeId } }) : Promise.resolve(0),
+    employeeId
+      ? db.leaveRequest.findMany({
           where: { employeeId },
           orderBy: { createdAt: 'desc' },
           skip,
           take: pageSize,
           include: { leaveType: { select: { name: true } }, reviewedBy: { select: { name: true } } },
-        }),
-      ])
-    : [0, []]
-
-  // Leave types: scoped to authorized employment scope for staff self-service;
-  // delegated company scope (UserCompanyScope) for administrative views; never fetch all without explicit group-wide authority.
-  let leaveTypes: { id: string; name: string; daysPerYear: number; companyId: string; isUnpaid: boolean }[] = []
-  if (employeeId && employedCompanyIds.length > 0) {
-    leaveTypes = await db.leaveType.findMany({
-      where: { companyId: { in: employedCompanyIds } },
-    })
-  } else if (!employeeId) {
-    if (isSuperAdmin) {
-      leaveTypes = await db.leaveType.findMany({})
-    } else if (administeredCompanyIds && administeredCompanyIds.length > 0) {
-      leaveTypes = await db.leaveType.findMany({
-        where: { companyId: { in: administeredCompanyIds } },
-      })
-    }
-  }
-
-  // Compute live balances and pending requests for the current leave year
-  const currentYear = getLeaveYear(new Date())
-  const { yearStart, yearEnd } = getLeaveYearBoundaries(currentYear)
-
-  const [balances, pendingRequests] = employeeId
-    ? await Promise.all([
-        db.leaveBalance.findMany({
+        })
+      : Promise.resolve([]),
+    loadLeaveTypes(),
+    employeeId
+      ? db.leaveBalance.findMany({
           where: { employeeId, year: currentYear },
-        }),
-        db.leaveRequest.findMany({
+        })
+      : Promise.resolve([]),
+    employeeId
+      ? db.leaveRequest.findMany({
           where: {
             employeeId,
             status: 'PENDING',
             startDate: { gte: yearStart, lte: yearEnd },
           },
           select: { leaveTypeId: true, days: true },
-        }),
-      ])
-    : [[], []]
+        })
+      : Promise.resolve([]),
+  ])
 
   const balanceCards = leaveTypes.map((lt) => {
     const bal = balances.find((b) => b.leaveTypeId === lt.id)

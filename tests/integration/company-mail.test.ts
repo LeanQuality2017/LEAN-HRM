@@ -143,7 +143,7 @@ describe('Company Mail (Zoho OAuth, Metadata-Only, RBAC & Isolation)', () => {
         email: `student-${runId}@test.local`,
         passwordHash: 'hash',
         name: 'Student User',
-        role: ROLES.STUDENT,
+        role: 'STUDENT',
         isActive: true,
       },
     })
@@ -200,7 +200,7 @@ describe('Company Mail (Zoho OAuth, Metadata-Only, RBAC & Isolation)', () => {
     expect(gatedRes.status).toBe(404)
 
     process.env.ENABLE_COMPANY_MAIL = 'true'
-    expect(checkPageAccess(ROLES.STUDENT, '/company-mail')).toBe('/dashboard')
+    expect(checkPageAccess('STUDENT', '/company-mail')).toBe('/login')
     expect(checkPageAccess(ROLES.EMPLOYEE, '/company-mail')).toBeNull()
 
     currentSessionUserId = studentUserId

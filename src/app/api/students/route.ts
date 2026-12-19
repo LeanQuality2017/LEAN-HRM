@@ -1,115 +1,112 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
-import { isInstituteEnabled } from '@/lib/feature-gates'
-import { ROLES, STUDENT_STATUS } from '@/lib/constants'
-import { validateBody, studentCreateSchema, studentUpdateSchema } from '@/lib/validation'
-import { serializeMoney } from '@/lib/shared/money'
 import {
-  getInstituteScope,
   buildInstituteCompanyFilter,
   assertRecordInInstituteScope,
   resolveCreateCompanyId,
 } from '@/lib/institute/scope'
+import {
+  assertStudentActive,
+  requireStudentManagementScope,
+} from '@/lib/institute/student-policy'
+import {
+  getStudentResumeCountsMap,
+  listOwnedDocumentsMetadata,
+} from '@/lib/institute/student-documents'
+import {
+  studentCreateSchema,
+  studentUpdateSchema,
+  validateStudentBody,
+} from '@/lib/institute/student-validation'
+import {
+  assertStudentCodeAvailable,
+  createStudentWithProfileTx,
+  duplicateCodeMessage,
+  isUniqueConstraintError,
+  serializeStudentProfile,
+  STUDENT_PROFILE_INCLUDE,
+  updateStudentProfileTx,
+} from '@/lib/institute/student-service'
 
-type StudentWithMoney = Prisma.StudentGetPayload<{
-  include: {
-    enrollments: { include: { batch: { include: { course: true } } } }
-    payments: true
-  }
-}>
-
-function serializeStudentWithMoney(student: StudentWithMoney) {
-  return {
-    ...student,
-    payments: student.payments.map((payment) => ({
-      ...payment,
-      amount: serializeMoney(payment.amount),
-    })),
-    enrollments: student.enrollments.map((enrollment) => ({
-      ...enrollment,
-      batch: {
-        ...enrollment.batch,
-        course: {
-          ...enrollment.batch.course,
-          fee: serializeMoney(enrollment.batch.course.fee),
-        },
-      },
-    })),
-  }
-}
-
-// GET /api/students - list institute students or fetch single student (?id=); STUDENT sees own record only
+// GET /api/students - list institute students (?view=active|archived|all, ?q=) or fetch single student (?id=)
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth()
-    if (!isInstituteEnabled()) {
-      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
-    }
+    const scopeIds = await requireStudentManagementScope(auth)
 
-    const id = req ? new URL(req.url).searchParams.get('id') : null
-
-    if (auth.role === ROLES.STUDENT) {
-      if (id) {
-        const student = await db.student.findUnique({
-          where: { id },
-          include: {
-            enrollments: { include: { batch: { include: { course: true } } } },
-            payments: true,
-          },
-        })
-        if (!student || student.userId !== auth.userId) {
-          throw new ApiError(404, 'Student not found')
-        }
-        return Response.json({ ok: true, data: serializeStudentWithMoney(student) })
-      }
-      const data = await db.student.findMany({
-        where: { userId: auth.userId },
-        orderBy: { code: 'asc' },
-        include: {
-          enrollments: { include: { batch: { include: { course: true } } } },
-          payments: true,
-        },
-      })
-      return Response.json({ ok: true, data: data.map(serializeStudentWithMoney) })
-    }
-
-    const scopeIds = await getInstituteScope(auth)
+    const url = new URL(req.url)
+    const id = url.searchParams.get('id')
 
     if (id) {
       const student = await db.student.findUnique({
         where: { id },
-        include: {
-          enrollments: { include: { batch: { include: { course: true } } } },
-          payments: true,
-        },
+        include: STUDENT_PROFILE_INCLUDE,
       })
       assertRecordInInstituteScope(student, scopeIds, 'Student')
-      return Response.json({ ok: true, data: serializeStudentWithMoney(student) })
+      const docs = await listOwnedDocumentsMetadata('STUDENT', id, db)
+      return Response.json({ ok: true, data: serializeStudentProfile(student, docs) })
     }
 
-    const where: Prisma.StudentWhereInput = buildInstituteCompanyFilter(scopeIds)
+    const viewParam = url.searchParams.get('view') ?? 'active'
+    if (viewParam !== 'active' && viewParam !== 'archived' && viewParam !== 'all') {
+      throw new ApiError(400, 'Invalid view parameter; expected active, archived, or all')
+    }
+
+    const q = url.searchParams.get('q')?.trim() ?? ''
+    const where: Prisma.StudentWhereInput = {
+      ...buildInstituteCompanyFilter(scopeIds),
+      ...(viewParam === 'active'
+        ? { archivedAt: null }
+        : viewParam === 'archived'
+          ? { archivedAt: { not: null } }
+          : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { code: { contains: q, mode: 'insensitive' } },
+              { email: { contains: q, mode: 'insensitive' } },
+              { phone: { contains: q, mode: 'insensitive' } },
+              { qualification: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    }
+
     const data = await db.student.findMany({
       where,
       orderBy: { code: 'asc' },
       include: {
+        archivedBy: { select: { id: true, name: true } },
         enrollments: { include: { batch: { include: { course: true } } } },
         payments: true,
       },
     })
-    return Response.json({ ok: true, data: data.map(serializeStudentWithMoney) })
+
+    const resumeCounts = await getStudentResumeCountsMap(
+      data.map((student) => student.id),
+      db
+    )
+
+    return Response.json({
+      ok: true,
+      data: data.map((student) => ({
+        ...serializeStudentProfile(student),
+        hasResume: (resumeCounts.get(student.id) ?? 0) > 0,
+      })),
+    })
   })
 }
 
-// POST /api/students - register student
+// POST /api/students - register student with manual Student ID
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.HR])
-    if (!isInstituteEnabled()) {
-      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
-    }
-    const scopeIds = await getInstituteScope(auth)
-    const body = validateBody(studentCreateSchema, await req.json())
+    const auth = await requireAuth()
+    const scopeIds = await requireStudentManagementScope(auth)
+    const body = validateStudentBody(studentCreateSchema, await req.json())
+
+    await assertStudentCodeAvailable(db, body.code)
 
     let batchRecord: { id: string; companyId: string } | null = null
     if (body.batchId) {
@@ -118,97 +115,94 @@ export async function POST(req: Request) {
         select: { id: true, companyId: true },
       })
       if (!batchRecord) {
-        throw new ApiError(400, 'Batch not found')
+        throw new ApiError(400, 'Batch not found', { field: 'batchId' })
+      }
+    }
+
+    let courseRecord: { id: string; companyId: string } | null = null
+    if (!batchRecord && body.courseId) {
+      courseRecord = await db.course.findUnique({
+        where: { id: body.courseId },
+        select: { id: true, companyId: true },
+      })
+      if (!courseRecord) {
+        throw new ApiError(400, 'Course not found', { field: 'courseId' })
       }
     }
 
     const companyId = await resolveCreateCompanyId(scopeIds, {
       requestedCompanyId: body.companyId,
-      parentCompanyId: batchRecord?.companyId,
-      parentLabel: 'Batch',
+      parentCompanyId: batchRecord?.companyId ?? courseRecord?.companyId,
+      parentLabel: batchRecord ? 'Batch' : 'Course',
     })
 
-    const student = await db.$transaction(async (tx) => {
-      const count = await tx.student.count()
-      const code = 'STU-' + String(count + 1).padStart(4, '0')
-      const createdStudent = await tx.student.create({
-        data: {
-          companyId,
-          code,
-          name: body.name,
-          email: body.email ?? null,
-          phone: body.phone ?? null,
-          qualification: body.qualification ?? null,
-          status: body.status ?? STUDENT_STATUS.ENQUIRY,
-        },
-      })
-
-      if (body.batchId) {
-        await tx.studentEnrollment.create({
-          data: { companyId, studentId: createdStudent.id, batchId: body.batchId },
-        })
-        if (createdStudent.status === STUDENT_STATUS.ENQUIRY) {
-          await tx.student.update({
-            where: { id: createdStudent.id },
-            data: { status: STUDENT_STATUS.ENROLLED },
+    const company =
+      typeof db.company?.findUnique === 'function'
+        ? await db.company.findUnique({
+            where: { id: companyId },
+            select: { timezone: true },
           })
-          createdStudent.status = STUDENT_STATUS.ENROLLED
-        }
+        : null
+
+    try {
+      const student = await db.$transaction((tx) =>
+        createStudentWithProfileTx(tx, {
+          companyId,
+          actorUserId: auth.userId,
+          input: body,
+          timeZone: company?.timezone ?? 'Asia/Kolkata',
+        })
+      )
+
+      return Response.json({ ok: true, data: serializeStudentProfile(student) })
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        const conflict = await db.student.findUnique({
+          where: { code: body.code },
+          select: { archivedAt: true },
+        })
+        throw new ApiError(409, duplicateCodeMessage(conflict?.archivedAt ?? null), {
+          field: 'code',
+        })
       }
-
-      return createdStudent
-    })
-
-    return Response.json({ ok: true, data: student })
+      throw err
+    }
   })
 }
 
-// PATCH /api/students?id= - update student
+// PATCH /api/students?id= - update active student record (Student ID is locked after submission)
 export async function PATCH(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
-    if (!isInstituteEnabled()) {
-      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
-    }
-    const scopeIds = await getInstituteScope(auth)
+    const auth = await requireAuth()
+    const scopeIds = await requireStudentManagementScope(auth)
 
     const id = new URL(req.url).searchParams.get('id')
     if (!id) throw new ApiError(400, 'id required')
 
     const existing = await db.student.findUnique({ where: { id } })
     assertRecordInInstituteScope(existing, scopeIds, 'Student')
+    assertStudentActive(existing)
 
-    const body = validateBody(studentUpdateSchema, await req.json())
-    const student = await db.student.update({
-      where: { id },
-      data: {
-        name: body.name ?? undefined,
-        email: body.email ?? undefined,
-        phone: body.phone ?? undefined,
-        qualification: body.qualification ?? undefined,
-        status: body.status ?? undefined,
-      },
-    })
-    return Response.json({ ok: true, data: student })
+    const body = validateStudentBody(studentUpdateSchema, await req.json())
+
+    const updated = await db.$transaction((tx) =>
+      updateStudentProfileTx(tx, {
+        existing,
+        actorUserId: auth.userId,
+        actorRole: auth.role,
+        input: body,
+      })
+    )
+
+    return Response.json({ ok: true, data: serializeStudentProfile(updated) })
   })
 }
 
-// DELETE /api/students?id= - delete student
-export async function DELETE(req: Request) {
+// DELETE /api/students — permanent delete is disabled; use POST /api/students/[id]/archive
+export async function DELETE(_req: Request) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
-    if (!isInstituteEnabled()) {
-      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
-    }
-    const scopeIds = await getInstituteScope(auth)
-
-    const id = new URL(req.url).searchParams.get('id')
-    if (!id) throw new ApiError(400, 'id required')
-
-    const existing = await db.student.findUnique({ where: { id } })
-    assertRecordInInstituteScope(existing, scopeIds, 'Student')
-
-    await db.student.delete({ where: { id } })
-    return Response.json({ ok: true })
+    const auth = await requireAuth()
+    await requireStudentManagementScope(auth)
+    throw new ApiError(405, 'Students cannot be permanently deleted; use archive instead')
   })
 }

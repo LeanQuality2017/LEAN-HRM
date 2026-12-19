@@ -182,7 +182,7 @@ describe('Institute money API boundaries', () => {
   })
 
   it('POST /api/placements maps blank salary to null', async () => {
-    mockDb.student.findUnique.mockResolvedValue({ id: 'student_1', companyId: 'inst_1', userId: null })
+    mockDb.student.findUnique.mockResolvedValue({ id: 'student_1', companyId: 'inst_1', archivedAt: null })
     mockDb.placement.create.mockResolvedValue({
       id: 'placement_1', companyId: 'inst_1', studentId: 'student_1',
       companyName: 'Acme', role: 'Developer', salary: null,
@@ -205,7 +205,7 @@ describe('Institute money API boundaries', () => {
       companyName: 'Acme', role: 'Developer', salary: new Prisma.Decimal('350000.50'),
       placedAt: new Date('2026-12-01T00:00:00.000Z'), status: 'PLACED',
     }
-    mockDb.student.findUnique.mockResolvedValue({ id: 'student_1', companyId: 'inst_1', userId: null })
+    mockDb.student.findUnique.mockResolvedValue({ id: 'student_1', companyId: 'inst_1', archivedAt: null })
     mockDb.placement.findUnique.mockResolvedValue(placement)
     mockDb.placement.create.mockResolvedValue(placement)
     mockDb.placement.update.mockResolvedValue(placement)
@@ -241,15 +241,18 @@ describe('Institute money API boundaries', () => {
 
   it.each([
     [ROLES.HR, 'user_hr'],
-    [ROLES.STUDENT, 'student_user'],
+    [ROLES.COMPANY_ADMIN, 'user_cadmin'],
+    [ROLES.SUPER_ADMIN, 'user_sa'],
   ])('GET /api/students serializes nested money for %s', async (role, userId) => {
     setAuthContext({ userId, role, employeeId: null, name: 'Test User' })
     mockDb.userCompanyScope.findMany.mockResolvedValue([{ companyId: 'inst_1' }])
     mockDb.company.findMany.mockResolvedValue([{ id: 'inst_1' }])
     mockDb.student.findMany.mockResolvedValue([{
-      id: 'student_1', companyId: 'inst_1', userId: role === ROLES.STUDENT ? userId : null,
+      id: 'student_1', companyId: 'inst_1',
       code: 'STU-0001', name: 'Student', email: null, phone: null,
-      qualification: null, status: 'ENROLLED', createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      qualification: null, status: 'ENROLLED', archivedAt: null, archivedById: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
       payments: [{ id: 'payment_1', amount: new Prisma.Decimal('50000.00') }],
       enrollments: [{
         id: 'enrollment_1',

@@ -25,10 +25,6 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdmin = role === 'COMPANY_ADMIN'
   const isPayrollAdmin = isSuperAdmin || isCompanyAdmin
-  const currentUser = isSuperAdmin
-    ? await db.user.findUnique({ where: { id: auth.userId }, select: { email: true } })
-    : null
-  const userEmail = currentUser?.email ?? ''
   const sp = await searchParams
   const page = Math.max(1, parseInt(sp.page || '1', 10) || 1)
   const pageSize = 25
@@ -62,7 +58,25 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     whereLegacy.id = '__none__'
   }
 
-  const [totalLinesCount, lineRows, pendingLatePunchesCount] = await Promise.all([
+  const adminCompanyWhere = isSuperAdmin
+    ? {}
+    : administeredCompanyIds && administeredCompanyIds.length > 0
+      ? { companyId: { in: administeredCompanyIds } }
+      : { id: '__none__' }
+
+  const [
+    currentUser,
+    totalLinesCount,
+    lineRows,
+    pendingLatePunchesCount,
+    rawRuns,
+    adjCompanies,
+    adjEmployees,
+    rawAdjustments,
+  ] = await Promise.all([
+    isSuperAdmin
+      ? db.user.findUnique({ where: { id: auth.userId }, select: { email: true } })
+      : Promise.resolve(null),
     db.payrollLine.count({ where: whereLine }),
     db.payrollLine.findMany({
       where: whereLine,
@@ -83,7 +97,59 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
               : { id: '__none__' },
         })
       : Promise.resolve(0),
+    isPayrollAdmin
+      ? db.payrollRun.findMany({
+          where: adminCompanyWhere,
+          orderBy: [{ year: 'desc' }, { month: 'desc' }],
+          include: {
+            company: { select: { name: true } },
+            paidBy: { select: { name: true } },
+          },
+          take: 25,
+        })
+      : Promise.resolve([]),
+    isPayrollAdmin
+      ? db.company.findMany({
+          where: isSuperAdmin
+            ? { isActive: true }
+            : administeredCompanyIds && administeredCompanyIds.length > 0
+              ? { id: { in: administeredCompanyIds }, isActive: true }
+              : { id: '__none__' },
+          select: { id: true, code: true, name: true },
+          orderBy: { createdAt: 'asc' },
+        })
+      : Promise.resolve([]),
+    isPayrollAdmin
+      ? db.employee.findMany({
+          where: isSuperAdmin
+            ? { status: 'ACTIVE' }
+            : administeredCompanyIds && administeredCompanyIds.length > 0
+              ? { status: 'ACTIVE', assignments: { some: { companyId: { in: administeredCompanyIds } } } }
+              : { id: '__none__' },
+          select: {
+            id: true,
+            employeeCode: true,
+            user: { select: { name: true } },
+            assignments: { select: { companyId: true } },
+          },
+          orderBy: { employeeCode: 'asc' },
+        })
+      : Promise.resolve([]),
+    isPayrollAdmin
+      ? db.payrollAdjustment.findMany({
+          where: adminCompanyWhere,
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+          include: {
+            company: { select: { code: true, name: true } },
+            employee: { select: { employeeCode: true, user: { select: { name: true } } } },
+            appliedRun: { select: { id: true, month: true, year: true, status: true } },
+          },
+        })
+      : Promise.resolve([]),
   ])
+
+  const userEmail = currentUser?.email ?? ''
 
   let totalCount = totalLinesCount
   let serializedPayslips: PayslipTableRow[] = lineRows.map((l) => {
@@ -175,22 +241,6 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     paid: serializeMoney(paidTotal),
   }
 
-  const rawRuns = isPayrollAdmin
-    ? await db.payrollRun.findMany({
-        where: isSuperAdmin
-          ? {}
-          : administeredCompanyIds && administeredCompanyIds.length > 0
-            ? { companyId: { in: administeredCompanyIds } }
-            : { id: '__none__' },
-        orderBy: [{ year: 'desc' }, { month: 'desc' }],
-        include: {
-          company: { select: { name: true } },
-          paidBy: { select: { name: true } },
-        },
-        take: 25,
-      })
-    : []
-
   const runsData: PayrollRunData[] = await Promise.all(
     rawRuns.map(async (r) => {
       let exceptions: PayrollRunData['exceptions'] = []
@@ -231,48 +281,6 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       }
     })
   )
-
-  const [adjCompanies, adjEmployees, rawAdjustments] = isPayrollAdmin
-    ? await Promise.all([
-        db.company.findMany({
-          where: isSuperAdmin
-            ? { isActive: true }
-            : administeredCompanyIds && administeredCompanyIds.length > 0
-              ? { id: { in: administeredCompanyIds }, isActive: true }
-              : { id: '__none__' },
-          select: { id: true, code: true, name: true },
-          orderBy: { createdAt: 'asc' },
-        }),
-        db.employee.findMany({
-          where: isSuperAdmin
-            ? { status: 'ACTIVE' }
-            : administeredCompanyIds && administeredCompanyIds.length > 0
-              ? { status: 'ACTIVE', assignments: { some: { companyId: { in: administeredCompanyIds } } } }
-              : { id: '__none__' },
-          select: {
-            id: true,
-            employeeCode: true,
-            user: { select: { name: true } },
-            assignments: { select: { companyId: true } },
-          },
-          orderBy: { employeeCode: 'asc' },
-        }),
-        db.payrollAdjustment.findMany({
-          where: isSuperAdmin
-            ? {}
-            : administeredCompanyIds && administeredCompanyIds.length > 0
-              ? { companyId: { in: administeredCompanyIds } }
-              : { id: '__none__' },
-          orderBy: { createdAt: 'desc' },
-          take: 50,
-          include: {
-            company: { select: { code: true, name: true } },
-            employee: { select: { employeeCode: true, user: { select: { name: true } } } },
-            appliedRun: { select: { id: true, month: true, year: true, status: true } },
-          },
-        }),
-      ])
-    : [[], [], []]
 
   const adjustmentRows: AdjustmentRow[] = rawAdjustments.map((a) => ({
     id: a.id,

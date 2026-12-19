@@ -13,7 +13,7 @@ export default async function AssessmentsPage() {
   const scopeIds = await getOptionalInstituteScope(auth)
   const scopeFilter = buildInstituteCompanyFilter(scopeIds)
 
-  const [assessments, batches] = await Promise.all([
+  const [assessments, batches, batchStudents] = await Promise.all([
     db.assessment.findMany({
       where: scopeFilter,
       orderBy: { date: 'desc' },
@@ -28,12 +28,11 @@ export default async function AssessmentsPage() {
       include: { course: { select: { name: true } } },
       orderBy: { startDate: 'desc' },
     }),
+    db.studentEnrollment.findMany({
+      where: { ...scopeFilter, student: { archivedAt: null } },
+      include: { student: { select: { id: true, name: true, code: true } } },
+    }),
   ])
-
-  const batchStudents = await db.studentEnrollment.findMany({
-    where: scopeFilter,
-    include: { student: { select: { id: true, name: true, code: true } } },
-  })
   const studentsByBatch = new Map<string, { id: string; name: string; code: string }[]>()
   for (const en of batchStudents) {
     const list = studentsByBatch.get(en.batchId) ?? []

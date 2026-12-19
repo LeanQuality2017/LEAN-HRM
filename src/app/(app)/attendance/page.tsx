@@ -29,26 +29,6 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const pageSize = 25
   const skip = (page - 1) * pageSize
 
-  const pendingLatePunchesCount = canManageLatePunches
-    ? await db.latePunchQueue.count({
-        where: isSuperAdmin
-          ? { status: 'PENDING' }
-          : administeredCompanyIds && administeredCompanyIds.length > 0
-            ? { companyId: { in: administeredCompanyIds }, status: 'PENDING' }
-            : { id: '__none__' },
-      })
-    : 0
-
-  const companies = isSuperAdmin
-    ? await db.company.findMany({ select: { id: true, name: true, code: true }, orderBy: { createdAt: 'asc' } })
-    : isCompanyAdminOrHr && administeredCompanyIds && administeredCompanyIds.length > 0
-      ? await db.company.findMany({
-          where: { id: { in: administeredCompanyIds } },
-          select: { id: true, name: true, code: true },
-          orderBy: { createdAt: 'asc' },
-        })
-      : []
-
   const today = startOfToday()
   const dateFilter = sp.date ? { gte: new Date(sp.date), lt: new Date(new Date(sp.date).getTime() + 86400000) } : undefined
 
@@ -104,7 +84,25 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     }
   }
 
-  const [total, records, latePunchTotal, latePunches] = await Promise.all([
+  const [pendingLatePunchesCount, companies, total, records, latePunchTotal, latePunches, myToday] = await Promise.all([
+    canManageLatePunches
+      ? db.latePunchQueue.count({
+          where: isSuperAdmin
+            ? { status: 'PENDING' }
+            : administeredCompanyIds && administeredCompanyIds.length > 0
+              ? { companyId: { in: administeredCompanyIds }, status: 'PENDING' }
+              : { id: '__none__' },
+        })
+      : Promise.resolve(0),
+    isSuperAdmin
+      ? db.company.findMany({ select: { id: true, name: true, code: true }, orderBy: { createdAt: 'asc' } })
+      : isCompanyAdminOrHr && administeredCompanyIds && administeredCompanyIds.length > 0
+        ? db.company.findMany({
+            where: { id: { in: administeredCompanyIds } },
+            select: { id: true, name: true, code: true },
+            orderBy: { createdAt: 'asc' },
+          })
+        : Promise.resolve([]),
     isLatePunchTab ? Promise.resolve(0) : db.attendance.count({ where }),
     isLatePunchTab
       ? Promise.resolve([])
@@ -125,23 +123,22 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           include: { employee: { select: { employeeCode: true, user: { select: { name: true } } } }, company: { select: { code: true } } },
         })
       : Promise.resolve([]),
+    employeeId
+      ? (async () => {
+          try {
+            const companyId = await resolveAttendanceCompanyId(employeeId)
+            const comp = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } })
+            const zonedToday = startOfZonedDay(new Date(), comp?.timezone || 'Asia/Kolkata')
+            return await db.attendance.findUnique({
+              where: { employeeId_companyId_date: { employeeId, companyId, date: zonedToday } },
+            })
+          } catch (err) {
+            console.error('[attendance-scope]', err)
+            return null
+          }
+        })()
+      : Promise.resolve(null),
   ])
-
-  const myToday = employeeId
-    ? await (async () => {
-        try {
-          const companyId = await resolveAttendanceCompanyId(employeeId)
-          const comp = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } })
-          const zonedToday = startOfZonedDay(new Date(), comp?.timezone || 'Asia/Kolkata')
-          return await db.attendance.findUnique({
-            where: { employeeId_companyId_date: { employeeId, companyId, date: zonedToday } },
-          })
-        } catch (err) {
-          console.error('[attendance-scope]', err)
-          return null
-        }
-      })()
-    : null
 
   const exportFrom = sp.date || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
   const exportTo = sp.date || new Date().toISOString().slice(0, 10)
@@ -180,7 +177,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         breadcrumbs={[{ label: 'Attendance' }]}
         actions={
           HR_ROLES.includes(role) && !isLatePunchTab ? (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className="min-h-11 md:min-h-0">
               <a href={exportUrl} download>
                 <Download className="h-4 w-4 mr-1" /> Export CSV
               </a>

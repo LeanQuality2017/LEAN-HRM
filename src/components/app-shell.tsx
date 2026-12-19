@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
@@ -74,7 +74,7 @@ function formatSegmentLabel(segment: string): string {
     .join(' ')
 }
 
-function buildBreadcrumbs(
+export function buildBreadcrumbs(
   pathname: string | null,
   items: ReturnType<typeof getVisibleNavItems>
 ): Array<{ href: string; label: string; isLink: boolean }> {
@@ -84,7 +84,42 @@ function buildBreadcrumbs(
   }
 
   const segments = (pathname ?? '/').split('/').filter(Boolean)
+  const isStudentDraftEditPath =
+    segments.length >= 4 &&
+    segments[0] === 'institute' &&
+    segments[1] === 'students' &&
+    segments[2] === 'drafts'
+  const isStudentProfilePath =
+    segments.length === 3 &&
+    segments[0] === 'institute' &&
+    segments[1] === 'students' &&
+    segments[2] !== 'new' &&
+    segments[2] !== 'drafts'
+  const canLinkStudents = labelByHref.has('/institute/students')
+
   return segments.map((segment, index) => {
+    if (isStudentDraftEditPath && index === 2) {
+      return {
+        href: '/institute/students?view=drafts',
+        label: 'Drafts',
+        isLink: canLinkStudents,
+      }
+    }
+    if (isStudentDraftEditPath && index === 3) {
+      return {
+        href: '/' + segments.slice(0, index + 1).join('/'),
+        label: 'Edit Draft',
+        isLink: false,
+      }
+    }
+    if (isStudentProfilePath && index === 2) {
+      return {
+        href: '/' + segments.slice(0, index + 1).join('/'),
+        label: 'Student Profile',
+        isLink: false,
+      }
+    }
+
     const href = '/' + segments.slice(0, index + 1).join('/')
     const knownLabel = labelByHref.get(href)
     return {
@@ -182,20 +217,24 @@ function PageSearch({ pages }: { pages: ReturnType<typeof visiblePages> }) {
   )
 }
 
-function ShellNavLinks({ user, enabledModules, onNavigate, forceExpanded = false }: {
-  user: ShellUser
-  enabledModules?: EnabledModules
+type VisiblePage = ReturnType<typeof visiblePages>[number]
+
+function ShellNavLinks({ pages, onNavigate, forceExpanded = false }: {
+  pages: VisiblePage[]
   onNavigate?: () => void
   forceExpanded?: boolean
 }) {
   const pathname = usePathname()
   const { state, isMobile, expandOnInteract } = useSidebar()
   const compact = !forceExpanded && !isMobile && state === 'collapsed'
-  const pages = visiblePages(user.role, enabledModules)
   const active = pages.filter(p => pathname === p.href || pathname.startsWith(p.href + '/'))
     .sort((a, b) => b.href.length - a.href.length)[0]
   const activeGroup = active?.group
   const [expanded, setExpanded] = useState<string | undefined>(activeGroup)
+
+  useEffect(() => {
+    setExpanded(activeGroup)
+  }, [activeGroup])
   return (
     <nav aria-label="Main navigation" className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-3 [scrollbar-width:thin]">
       {sections.map(section => {
@@ -344,7 +383,18 @@ export function AppShell({
     companies.length === 1
       ? `${companies[0].code} · ${companies[0].type === 'INSTITUTE' ? 'T&P' : 'Normal'}`
       : `${companies.length} companies`
-  const breadcrumbs = buildBreadcrumbs(pathname, getVisibleNavItems(user.role, enabledModules))
+  const visibleItems = useMemo(
+    () => getVisibleNavItems(user.role, enabledModules),
+    [user.role, enabledModules]
+  )
+  const navPages = useMemo(
+    () => visiblePages(user.role, enabledModules),
+    [user.role, enabledModules]
+  )
+  const breadcrumbs = useMemo(
+    () => buildBreadcrumbs(pathname, visibleItems),
+    [pathname, visibleItems]
+  )
 
   return (
     <SidebarProvider defaultOpen={false} style={{ "--sidebar-width-icon": "4rem", "--sidebar-width": "15.5rem" } as React.CSSProperties}>
@@ -358,8 +408,9 @@ export function AppShell({
               <Image
                 src="/icons/lean-logo.png"
                 alt="LEAN"
-                width={28}
-                height={28}
+                width={32}
+                height={40}
+                sizes="32px"
                 loading="eager"
                 className="h-10 w-8 rounded bg-white object-contain shrink-0"
               />
@@ -370,7 +421,7 @@ export function AppShell({
           </SidebarHeader>
 
           <SidebarContent>
-            <ShellNavLinks key={pathname} user={user} enabledModules={enabledModules} />
+            <ShellNavLinks pages={navPages} />
           </SidebarContent>
 
           <SidebarFooter className="p-3 empty:hidden group-data-[collapsible=icon]:hidden">
@@ -396,8 +447,9 @@ export function AppShell({
                 <Image
                   src="/icons/lean-logo.png"
                   alt="LEAN"
-                  width={28}
-                  height={28}
+                  width={32}
+                  height={40}
+                  sizes="32px"
                   className="h-10 w-8 rounded bg-white object-contain shrink-0"
                 />
                 <span className="text-sm tracking-widest whitespace-nowrap">LEAN CUBE</span>
@@ -414,8 +466,7 @@ export function AppShell({
             </div>
             <ShellNavLinks
               forceExpanded
-              user={user}
-              enabledModules={enabledModules}
+              pages={navPages}
               onNavigate={() => setMobileOpen(false)}
             />
             <div className="px-2 pb-2 mt-auto pt-2 empty:hidden">
@@ -444,20 +495,20 @@ export function AppShell({
 
           <Link
             href={user.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'}
-            className="flex md:hidden min-w-0 mr-auto items-center gap-1 font-bold text-foreground [&>span]:truncate"
+            className="flex md:hidden min-h-11 min-w-11 mr-auto items-center gap-1 font-bold text-foreground [&>span]:truncate"
           >
             <Image
               src="/icons/lean-logo.png"
               alt="LEAN"
-              width={28}
-              height={28}
-              loading="eager"
+              width={32}
+              height={40}
+              sizes="32px"
               className="h-10 w-8 rounded bg-white object-contain shrink-0"
             />
             <span className="text-sm tracking-widest whitespace-nowrap">LEAN CUBE</span>
           </Link>
 
-          <PageSearch pages={visiblePages(user.role, enabledModules)} />
+          <PageSearch pages={navPages} />
           {breadcrumbs.length > 0 && (
             <nav
               aria-label="Breadcrumb"
@@ -495,22 +546,26 @@ export function AppShell({
             </div>
 
             <Button
+              asChild
               variant="ghost"
               size="icon"
               className="relative min-h-11 min-w-11"
-              onClick={() => router.push('/dashboard#notifications')}
-              aria-label={
-                unreadCount > 0
-                  ? `Notifications, ${unreadCount} unread`
-                  : 'Notifications'
-              }
             >
-              <Bell className="h-5 w-5" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-brand-gold text-brand-gold-foreground text-[10px] font-semibold flex items-center justify-center px-1 tabular-nums">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
+              <Link
+                href="/dashboard#notifications"
+                aria-label={
+                  unreadCount > 0
+                    ? `Notifications, ${unreadCount} unread`
+                    : 'Notifications'
+                }
+              >
+                <Bell className="h-5 w-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1 h-4 min-w-4 rounded-full bg-brand-gold text-brand-gold-foreground text-[10px] font-semibold flex items-center justify-center px-1 tabular-nums">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </Link>
             </Button>
 
             <div className="sm:pl-2 border-l border-zinc-200 dark:border-zinc-800">

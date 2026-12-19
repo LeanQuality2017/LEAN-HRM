@@ -4,14 +4,14 @@ console.log('--- RUNNING UNIHR PHASE 2 CORRECTIVE FIXES UNIT TEST SUITE ---');
 console.log('Classification: Mock-Based Logic & Authorization Unit Tests');
 
 // =================================================================
-// SECTION 1: CORRECTION A — Restrict GET /api/students
+// SECTION 1: CORRECTION A — Restrict GET /api/students (HR-Managed)
 // =================================================================
-console.log('\n[TEST SUITE A] Correction A: Student Roster Restriction');
+console.log('\n[TEST SUITE A] Correction A: Institute Student Roster Restriction');
 
 const mockStudents = [
-  { id: 'stu-1', userId: 'user-stu-1', code: 'STU-0001', name: 'Student One', payments: [{ id: 'p-1', amount: 500 }] },
-  { id: 'stu-2', userId: 'user-stu-2', code: 'STU-0002', name: 'Student Two', payments: [{ id: 'p-2', amount: 1000 }] },
-  { id: 'stu-3', userId: null, code: 'STU-0003', name: 'Student Three', payments: [] },
+  { id: 'stu-1', companyId: 'inst-1', code: 'STU-0001', name: 'Student One', payments: [{ id: 'p-1', amount: 500 }] },
+  { id: 'stu-2', companyId: 'inst-1', code: 'STU-0002', name: 'Student Two', payments: [{ id: 'p-2', amount: 1000 }] },
+  { id: 'stu-3', companyId: 'inst-2', code: 'STU-0003', name: 'Student Three', payments: [] },
 ];
 
 class ApiError extends Error {
@@ -22,72 +22,60 @@ class ApiError extends Error {
 }
 
 async function executeGetStudents(auth, queryParams = {}) {
-  // Simulates GET /api/students authorization & query generation
-  const where = {};
-  if (auth.role === 'STUDENT') {
-    where.userId = auth.userId;
-  } else if (['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(auth.role)) {
-    const adminScopes = auth.adminScopes; // null for SUPER_ADMIN, array for COMPANY_ADMIN/HR
-    if (adminScopes !== null && !adminScopes.includes('inst-1')) {
-      throw new ApiError(403, 'Forbidden: institute operations out of scope');
-    }
-  } else {
+  // Simulates GET /api/students authorization & institute scope filtering
+  if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(auth.role)) {
     throw new ApiError(403, 'Forbidden: insufficient permissions');
   }
 
-  // Database query execution with 'where' filter
-  return mockStudents.filter((s) => {
-    if (where.userId !== undefined) {
-      return s.userId === where.userId;
-    }
-    return true;
-  });
+  const adminScopes = auth.adminScopes; // null for SUPER_ADMIN, array of institute company IDs for COMPANY_ADMIN/HR
+  if (adminScopes !== null && adminScopes.length === 0) {
+    throw new ApiError(403, 'Forbidden: institute operations out of scope');
+  }
+
+  // Client-supplied ?userId= / ?studentId= / ?companyId= cannot widen scope
+  void queryParams;
+  return mockStudents.filter((s) => adminScopes === null || adminScopes.includes(s.companyId));
 }
 
-// A.1: Student can retrieve their own permitted record
-const stu1Auth = { userId: 'user-stu-1', role: 'STUDENT' };
-const stu1Result = await executeGetStudents(stu1Auth);
-assert.strictEqual(stu1Result.length, 1);
-assert.strictEqual(stu1Result[0].id, 'stu-1');
-console.log('  PASS A.1: Student successfully retrieves own linked record');
+// A.1: Super Admin retrieves institute students
+const superAdminStudentAuth = { userId: 'u-sa', role: 'SUPER_ADMIN', adminScopes: null };
+const saResult = await executeGetStudents(superAdminStudentAuth);
+assert.strictEqual(saResult.length, mockStudents.length);
+console.log('  PASS A.1: Super Admin retrieves all institute student records');
 
-// A.2: Student cannot retrieve another student's record
-assert.strictEqual(stu1Result.some((s) => s.id === 'stu-2'), false);
-console.log('  PASS A.2: Student cannot access other students records');
-
-// A.3: Student cannot enumerate the institute-wide roster
-assert.notStrictEqual(stu1Result.length, mockStudents.length);
-console.log('  PASS A.3: Student cannot enumerate full roster');
-
-// A.4: Tampered query parameters (e.g. ?userId= or ?studentId=) do not bypass authorization
-const tamperedResult = await executeGetStudents(stu1Auth, { userId: 'user-stu-2', studentId: 'stu-2' });
-assert.strictEqual(tamperedResult.length, 1);
-assert.strictEqual(tamperedResult[0].id, 'stu-1');
-console.log('  PASS A.4: Client-supplied query parameters ignored in student authorization');
-
-// A.5: Authorized administrators retain permitted access
+// A.2: Scoped institute admin/HR sees only assigned institute students
 const instituteAdminAuth = { userId: 'u-inst-admin', role: 'COMPANY_ADMIN', adminScopes: ['inst-1'] };
 const adminResult = await executeGetStudents(instituteAdminAuth);
-assert.strictEqual(adminResult.length, mockStudents.length);
+assert.strictEqual(adminResult.length, 2);
+assert.strictEqual(adminResult.some((s) => s.companyId === 'inst-2'), false);
+console.log('  PASS A.2: Scoped institute admin only sees own institute students');
 
-const nonInstituteAdminAuth = { userId: 'u-alpha-admin', role: 'COMPANY_ADMIN', adminScopes: ['alpha-1'] };
+// A.3: Tampered query parameters (e.g. ?userId=, ?studentId=, ?companyId=) do not bypass authorization
+const tamperedResult = await executeGetStudents(instituteAdminAuth, {
+  userId: 'u-sa',
+  studentId: 'stu-3',
+  companyId: 'inst-2',
+});
+assert.strictEqual(tamperedResult.length, 2);
+assert.strictEqual(tamperedResult.some((s) => s.id === 'stu-3'), false);
+console.log('  PASS A.3: Client-supplied query parameters ignored in student authorization');
+
+// A.4: Non-institute admin/HR rejected with 403
+const nonInstituteAdminAuth = { userId: 'u-alpha-admin', role: 'COMPANY_ADMIN', adminScopes: [] };
 await assert.rejects(
   async () => executeGetStudents(nonInstituteAdminAuth),
   (err) => err instanceof ApiError && err.status === 403
 );
-console.log('  PASS A.5: Authorized institute admin permitted; non-institute admin rejected with 403');
+console.log('  PASS A.4: Non-institute admin rejected with 403');
 
-// A.6: Missing or ambiguous student identity fails closed
-const unlinkedStudentAuth = { userId: 'user-unlinked', role: 'STUDENT' };
-const unlinkedResult = await executeGetStudents(unlinkedStudentAuth);
-assert.deepStrictEqual(unlinkedResult, []);
-
-const employeeAuth = { userId: 'user-emp', role: 'EMPLOYEE' };
-await assert.rejects(
-  async () => executeGetStudents(employeeAuth),
-  (err) => err instanceof ApiError && err.status === 403
-);
-console.log('  PASS A.6: Unlinked student returns empty array; unauthorized employee rejected with 403');
+// A.5: Manager, Employee, and legacy STUDENT role string rejected with 403
+for (const deniedRole of ['MANAGER', 'EMPLOYEE', 'STUDENT']) {
+  await assert.rejects(
+    async () => executeGetStudents({ userId: `user-${deniedRole}`, role: deniedRole }),
+    (err) => err instanceof ApiError && err.status === 403
+  );
+}
+console.log('  PASS A.5: MANAGER, EMPLOYEE, and legacy STUDENT role rejected with 403');
 
 // =================================================================
 // SECTION 2: CORRECTION B — Scope Revocation on Every Demotion
@@ -120,17 +108,12 @@ const demoteMgr = simulateRoleMutation('HR', 'MANAGER', ['company-alpha']);
 assert.deepStrictEqual(demoteMgr.scopes, []);
 console.log('  PASS B.2: HR -> MANAGER revokes all UserCompanyScope rows');
 
-// B.3: HR -> STUDENT revokes scopes
-const demoteStu = simulateRoleMutation('HR', 'STUDENT', ['company-alpha']);
-assert.deepStrictEqual(demoteStu.scopes, []);
-console.log('  PASS B.3: HR -> STUDENT revokes all UserCompanyScope rows');
-
-// B.4: COMPANY_ADMIN -> each valid non-administrative role revokes scopes
-for (const nonAdminRole of ['EMPLOYEE', 'MANAGER', 'STUDENT']) {
+// B.3: COMPANY_ADMIN -> each valid non-administrative staff role revokes scopes
+for (const nonAdminRole of ['EMPLOYEE', 'MANAGER']) {
   const caDemote = simulateRoleMutation('COMPANY_ADMIN', nonAdminRole, ['company-alpha', 'company-beta']);
   assert.deepStrictEqual(caDemote.scopes, []);
 }
-console.log('  PASS B.4: COMPANY_ADMIN -> non-admin roles revokes all scopes');
+console.log('  PASS B.3: COMPANY_ADMIN -> non-admin staff roles revokes all scopes');
 
 // B.5: Administrative scope revocation and role update are atomic
 // In route code, both occur inside await db.$transaction(async (tx) => { ... })

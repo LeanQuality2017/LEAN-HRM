@@ -88,3 +88,6 @@ scripts/postprocess_hrms_plan.py
 
 # preflight transcript (regenerate with `npm run preflight`)
 preflight.log
+
+# Local confidential business reference samples (never commit)
+hrms students sample/

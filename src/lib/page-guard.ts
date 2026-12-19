@@ -5,14 +5,14 @@ import { isPayrollEnabled, isInstituteEnabled, isCompanyMailEnabled } from '@/li
 export function checkPageAccess(role: string, pathname: string): string | null {
   const path = pathname.split('?')[0].replace(/\/+$/, '') || '/'
 
-  // Public/shared routes for all authenticated users
-  if (path === '/dashboard' || path === '/profile' || path === '/announcements' || path === '/' || path === '/offline') {
-    return null
+  // Deny unknown or legacy non-staff roles
+  if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'].includes(role)) {
+    return '/login'
   }
 
-  // Students are restricted to dashboard, profile, announcements
-  if (role === 'STUDENT') {
-    return '/dashboard'
+  // Public/shared routes for all authenticated staff users
+  if (path === '/dashboard' || path === '/profile' || path === '/announcements' || path === '/' || path === '/offline') {
+    return null
   }
 
   // /accounts -> SUPER_ADMIN only

@@ -22,10 +22,16 @@ export function NotificationsCard({ items }: { items: NotifItem[] }) {
       <CardHeader className="pb-2 flex-row items-center justify-between space-y-0">
         <CardTitle className="text-sm font-medium flex items-center gap-2">
           <Bell className="h-4 w-4 text-foreground" /> Notifications
-          {unread.length > 0 && <span className="text-[10px] bg-red-500 text-white rounded-full px-1.5 py-0.5">{unread.length}</span>}
+          {unread.length > 0 && (
+            <span className="text-[10px] bg-brand-gold text-brand-gold-foreground font-semibold rounded-full px-1.5 py-0.5 tabular-nums">
+              {unread.length}
+            </span>
+          )}
         </CardTitle>
         {unread.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={markAll}><CheckCheck className="h-4 w-4 mr-1" /> Mark all read</Button>
+          <Button variant="ghost" size="sm" className="min-h-11 md:min-h-0" onClick={markAll}>
+            <CheckCheck className="h-4 w-4 mr-1" /> Mark all read
+          </Button>
         )}
       </CardHeader>
       <CardContent className="space-y-2 max-h-72 overflow-y-auto">

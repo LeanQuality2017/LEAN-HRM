@@ -2,7 +2,7 @@ import type { NextAuthOptions } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import { db } from '@/lib/db'
 import { verifyPassword } from '@/lib/password'
-import { ROLE_LABELS, ROLES } from '@/lib/constants'
+import { ROLE_LABELS, STAFF_ROLES } from '@/lib/constants'
 import {
   buildRateLimitKey,
   isLoginRateLimited,
@@ -65,7 +65,7 @@ export const authOptions: NextAuthOptions = {
           return null
         }
 
-        if (user.role === ROLES.STUDENT) {
+        if (!STAFF_ROLES.includes(user.role as (typeof STAFF_ROLES)[number])) {
           return null
         }
 

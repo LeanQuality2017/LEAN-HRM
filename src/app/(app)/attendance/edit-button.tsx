@@ -52,7 +52,7 @@ export function AttendanceEditButton({ id, status, note }: { id: string; status:
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) { clearErrors(); reset({ status: initialStatus, note: note ?? '' }) } }}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Edit attendance"><Pencil className="h-3.5 w-3.5" /></Button>
+        <Button variant="ghost" size="icon" className="min-h-11 min-w-11 md:min-h-0 md:min-w-0" aria-label="Edit attendance"><Pencil className="h-3.5 w-3.5" /></Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-xs">
         <DialogHeader><DialogTitle>Edit Attendance</DialogTitle></DialogHeader>

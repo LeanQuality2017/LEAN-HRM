@@ -232,6 +232,7 @@
       "data[].entityId :: string",
       "data[].id :: string",
       "data[].meta :: null",
+      "data[].meta :: string",
       "data[].user :: object",
       "data[].user.email :: string",
       "data[].user.id :: string",
@@ -794,16 +795,49 @@
       "error :: string"
     ]
   },
+  "/api/student-drafts GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: <empty>",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/student-drafts/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
   "/api/students GET": {
     "status": 200,
     "lines": [
       "$ :: object",
       "data :: array",
       "data[] :: object",
+      "data[].addressLine1 :: null",
+      "data[].addressLine2 :: null",
+      "data[].alternatePhone :: null",
+      "data[].archivedAt :: null",
+      "data[].archivedBy :: null",
+      "data[].archivedById :: null",
+      "data[].city :: null",
       "data[].code :: string",
       "data[].companyId :: string",
+      "data[].country :: null",
       "data[].createdAt :: string",
+      "data[].createdById :: null",
+      "data[].dateOfBirth :: null",
+      "data[].district :: null",
       "data[].email :: null",
+      "data[].emergencyContactName :: null",
+      "data[].emergencyContactPhone :: null",
+      "data[].emergencyContactRelation :: null",
       "data[].enrollments :: array",
       "data[].enrollments[] :: object",
       "data[].enrollments[].batch :: object",
@@ -829,7 +863,17 @@
       "data[].enrollments[].id :: string",
       "data[].enrollments[].status :: string",
       "data[].enrollments[].studentId :: string",
+      "data[].enrollments[].trainingMode :: null",
+      "data[].gender :: null",
+      "data[].githubUrl :: null",
+      "data[].hasResume :: boolean",
       "data[].id :: string",
+      "data[].intendedCourseId :: null",
+      "data[].intendedTrainingMode :: null",
+      "data[].internalRemarks :: null",
+      "data[].languagesKnown :: array",
+      "data[].languagesKnown[] :: <empty>",
+      "data[].linkedinUrl :: null",
       "data[].name :: string",
       "data[].payments :: array",
       "data[].payments[] :: object",
@@ -861,11 +905,136 @@
       "data[].payments[].voidedAt :: null",
       "data[].payments[].voidedById :: null",
       "data[].phone :: null",
+      "data[].portfolioUrl :: null",
+      "data[].postalCode :: null",
       "data[].qualification :: null",
+      "data[].registrationDate :: string",
+      "data[].registrationSource :: null",
+      "data[].registrationSourceOther :: null",
+      "data[].state :: null",
       "data[].status :: string",
-      "data[].userId :: null",
+      "data[].updatedAt :: string",
+      "data[].updatedById :: null",
       "ok :: boolean"
     ]
+  },
+  "/api/students/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/students/[id]/assessments GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/students/[id]/fees GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/students/[id]/history GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/students/[id]/quick-preview GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/students/[id]/resume-readiness GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/students/directory GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: object",
+      "data.drafts :: array",
+      "data.drafts[] :: <empty>",
+      "data.filterOptions :: object",
+      "data.filterOptions.batches :: array",
+      "data.filterOptions.batches[] :: object",
+      "data.filterOptions.batches[].courseId :: string",
+      "data.filterOptions.batches[].id :: string",
+      "data.filterOptions.batches[].name :: string",
+      "data.filterOptions.batches[].status :: string",
+      "data.filterOptions.courses :: array",
+      "data.filterOptions.courses[] :: object",
+      "data.filterOptions.courses[].code :: string",
+      "data.filterOptions.courses[].id :: string",
+      "data.filterOptions.courses[].name :: string",
+      "data.filterOptions.qualifications :: array",
+      "data.filterOptions.qualifications[] :: string",
+      "data.page :: number",
+      "data.pageSize :: number",
+      "data.rows :: array",
+      "data.rows[] :: object",
+      "data.rows[].archivedAt :: null",
+      "data.rows[].batchCount :: number",
+      "data.rows[].batchName :: string",
+      "data.rows[].code :: string",
+      "data.rows[].companyId :: string",
+      "data.rows[].completedSections :: array",
+      "data.rows[].completedSections[] :: string",
+      "data.rows[].completionPercentage :: number",
+      "data.rows[].courseCount :: number",
+      "data.rows[].courseName :: string",
+      "data.rows[].educationSummary :: null",
+      "data.rows[].email :: null",
+      "data.rows[].experienceType :: null",
+      "data.rows[].gender :: null",
+      "data.rows[].hasResume :: boolean",
+      "data.rows[].id :: string",
+      "data.rows[].incompleteSections :: array",
+      "data.rows[].incompleteSections[] :: string",
+      "data.rows[].missingDescriptions :: array",
+      "data.rows[].missingDescriptions[] :: string",
+      "data.rows[].name :: string",
+      "data.rows[].phone :: null",
+      "data.rows[].placementCompanyName :: string",
+      "data.rows[].placementStatus :: string",
+      "data.rows[].preferredLocations :: array",
+      "data.rows[].preferredLocations[] :: <empty>",
+      "data.rows[].qualification :: null",
+      "data.rows[].registrationDate :: string",
+      "data.rows[].registrationSource :: null",
+      "data.rows[].status :: string",
+      "data.rows[].trainingStatus :: string",
+      "data.rows[].updatedAt :: string",
+      "data.stats :: object",
+      "data.stats.inTraining :: number",
+      "data.stats.placedJoined :: number",
+      "data.stats.resumePending :: number",
+      "data.stats.totalStudents :: number",
+      "data.tab :: string",
+      "data.tabCounts :: object",
+      "data.tabCounts.active :: number",
+      "data.tabCounts.archived :: number",
+      "data.tabCounts.drafts :: number",
+      "data.total :: number",
+      "data.totalPages :: number",
+      "ok :: boolean"
+    ]
+  },
+  "/api/students/export GET": {
+    "status": 200,
+    "lines": []
   },
   "/api/training GET": {
     "status": 200,

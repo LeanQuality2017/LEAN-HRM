@@ -246,7 +246,7 @@ describe('Full and Final Settlement production enablement gate', () => {
 
     expect(checkPageAccess('SUPER_ADMIN', '/payroll/settlement')).toBeNull()
     expect(checkPageAccess('HR', '/payroll/settlement')).toBeNull()
-    expect(checkPageAccess('STUDENT', '/payroll/settlement')).toBe('/dashboard')
+    expect(checkPageAccess('STUDENT', '/payroll/settlement')).toBe('/login')
 
     const listRes = await listGET(new Request('http://localhost:3001/api/payroll/settlement'))
     expect(listRes.status).toBe(200)

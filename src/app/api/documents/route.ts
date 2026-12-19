@@ -70,19 +70,22 @@ export async function GET(req: Request) {
         if (!isInstituteEnabled()) {
           throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
         }
-        if (auth.role === ROLES.STUDENT) {
-          const student = await db.student.findFirst({ where: { userId: auth.userId } })
-          if (!student || student.id !== ownerId) {
-            throw new ApiError(403, 'Forbidden: cannot view other student documents')
-          }
-        } else {
-          const scopeIds = await getInstituteScope(auth)
-          const student = await db.student.findUnique({
-            where: { id: ownerId },
-            select: { id: true, companyId: true },
-          })
-          assertRecordInInstituteScope(student, scopeIds, 'Student')
+        const scopeIds = await getInstituteScope(auth)
+        const student = await db.student.findUnique({
+          where: { id: ownerId },
+          select: { id: true, companyId: true },
+        })
+        assertRecordInInstituteScope(student, scopeIds, 'Student')
+      } else if (ownerType === 'STUDENT_DRAFT') {
+        if (!isInstituteEnabled()) {
+          throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
         }
+        const scopeIds = await getInstituteScope(auth)
+        const draft = await db.studentDraft.findUnique({
+          where: { id: ownerId },
+          select: { id: true, companyId: true },
+        })
+        assertRecordInInstituteScope(draft, scopeIds, 'Student draft')
       }
       where.ownerType = ownerType
       where.ownerId = ownerId
@@ -124,8 +127,6 @@ export async function GET(req: Request) {
         }
         where.ownerType = 'EMPLOYEE'
         where.ownerId = auth.employeeId
-      } else if (auth.role === ROLES.STUDENT) {
-        where.uploadedBy = auth.userId
       }
     }
 

@@ -46,6 +46,11 @@ model Company {
   latePunchQueues   LatePunchQueue[]
   payrollAdjustments PayrollAdjustment[]
   students          Student[]
+  studentDrafts     StudentDraft[]
+  studentEducations StudentEducation[]
+  studentCareerPreferences StudentCareerPreference[]
+  studentSkills     StudentSkill[]
+  studentCertifications StudentCertification[]
   courses           Course[]
   batches           Batch[]
   studentEnrollments StudentEnrollment[]
@@ -82,14 +87,13 @@ model User {
   passwordHash String
   name         String
   phone        String?
-  role         String   @default("EMPLOYEE") // SUPER_ADMIN | COMPANY_ADMIN | HR | MANAGER | EMPLOYEE | STUDENT
+  role         String   @default("EMPLOYEE") // SUPER_ADMIN | COMPANY_ADMIN | HR | MANAGER | EMPLOYEE
   isActive     Boolean  @default(true)
   tokenVersion Int      @default(1)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   employee         Employee?
-  student          Student?
   notifications    Notification[]
   announcements    Announcement[]
   reviewsGiven     PerformanceReview[] @relation("Reviewer")
@@ -125,6 +129,11 @@ model User {
   trainingsUpdated          EmployeeTraining[] @relation("TrainingUpdater")
   leaveAccrualRunsStarted   LeaveAccrualRun[]  @relation("LeaveAccrualRunStarter")
   leaveAccrualLedgers       LeaveAccrualLedger[] @relation("LeaveAccrualLedgerActor")
+  archivedStudents          Student[]            @relation("StudentArchiver")
+  createdStudents           Student[]            @relation("StudentCreator")
+  updatedStudents           Student[]            @relation("StudentUpdater")
+  createdStudentDrafts      StudentDraft[]       @relation("StudentDraftCreator")
+  updatedStudentDrafts      StudentDraft[]       @relation("StudentDraftUpdater")
 }
 
 model Employee {
@@ -652,25 +661,188 @@ model KPI {
 // ============ TRAINING & PLACEMENT INSTITUTE ============
 
 model Student {
-  id            String   @id @default(cuid())
-  companyId     String
-  userId        String?  @unique
-  code          String   @unique
-  name          String
-  email         String?
-  phone         String?
-  qualification String?
-  status        String   @default("ENQUIRY") // ENQUIRY | ENROLLED | IN_TRAINING | TRAINED | PLACED | DROPPED
-  createdAt     DateTime @default(now())
+  id                      String    @id @default(cuid())
+  companyId               String
+  code                    String    @unique
+  name                    String
+  dateOfBirth             DateTime? @db.Date
+  gender                  String?   // FEMALE | MALE | NON_BINARY | PREFER_NOT_TO_SAY
+  registrationDate        DateTime  @default(now()) @db.Date
+  registrationSource      String?   // WALK_IN | REFERRAL | COLLEGE | SOCIAL_MEDIA | WEBSITE | PLACEMENT_DRIVE | OTHER
+  registrationSourceOther String?
+  internalRemarks         String?
 
-  company     Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  user        User?               @relation(fields: [userId], references: [id])
-  enrollments StudentEnrollment[]
-  payments    FeePayment[]
-  results     AssessmentResult[]
-  placements  Placement[]
+  email                   String?
+  phone                   String?
+  alternatePhone          String?
+  addressLine1            String?
+  addressLine2            String?
+  city                    String?
+  district                String?
+  state                   String?
+  postalCode              String?
+  country                 String?
+  emergencyContactName    String?
+  emergencyContactRelation String?
+  emergencyContactPhone   String?
+
+  qualification           String?
+  intendedCourseId        String?
+  intendedTrainingMode    String?   // CLASSROOM | ONLINE | HYBRID
+  languagesKnown          String[]  @default([])
+  linkedinUrl             String?
+  githubUrl               String?
+  portfolioUrl            String?
+
+  status                  String    @default("ENQUIRY") // ENQUIRY | ENROLLED | IN_TRAINING | TRAINED | PLACED | DROPPED
+  archivedAt              DateTime?
+  archivedById            String?
+  createdById             String?
+  updatedById             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @default(now()) @updatedAt
+
+  company            Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  intendedCourse     Course?                  @relation("StudentIntendedCourse", fields: [intendedCourseId], references: [id], onDelete: SetNull)
+  archivedBy         User?                    @relation("StudentArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
+  createdBy          User?                    @relation("StudentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy          User?                    @relation("StudentUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  enrollments        StudentEnrollment[]
+  payments           FeePayment[]
+  results            AssessmentResult[]
+  placements         Placement[]
+  educations         StudentEducation[]
+  careerPreference   StudentCareerPreference?
+  skills             StudentSkill[]
+  certifications     StudentCertification[]
+  convertedFromDraft StudentDraft?            @relation("ConvertedStudentDraft")
 
   @@index([companyId])
+  @@index([companyId, archivedAt, createdAt])
+  @@index([companyId, status, archivedAt])
+  @@index([intendedCourseId])
+}
+
+model StudentEducation {
+  id                String   @id @default(cuid())
+  companyId         String
+  studentId         String
+  level             String   // SSLC | HSC | DIPLOMA | UG | PG | OTHER
+  degreeName        String?
+  specialization    String?
+  institution       String?
+  boardOrUniversity String?
+  startYear         Int?
+  passingYear       Int?
+  academicStatus    String?  // COMPLETED | PURSUING | DISCONTINUED
+  gradingSystem     String?  // PERCENTAGE | CGPA | GRADE | OTHER
+  scoreValue        Decimal? @db.Decimal(6, 2)
+  maxScale          Decimal? @db.Decimal(5, 2)
+  activeBacklogs    Int?
+  remarks           String?
+  sortOrder         Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([studentId, sortOrder])
+}
+
+model StudentCareerPreference {
+  id                   String   @id @default(cuid())
+  companyId            String
+  studentId            String   @unique
+  experienceType       String   @default("FRESHER") // FRESHER | EXPERIENCED
+  totalExperienceYears Decimal? @db.Decimal(4, 1)
+  previousCompany      String?
+  previousDesignation  String?
+  currentCtcAmount     Decimal? @db.Decimal(12, 2)
+  currentCtcFrequency  String?  // ANNUAL | MONTHLY
+  expectedCtcAmount    Decimal? @db.Decimal(12, 2)
+  expectedCtcFrequency String?  // ANNUAL | MONTHLY
+  preferredJobRoles    String[] @default([])
+  preferredLocations   String[] @default([])
+  willingToRelocate    Boolean?
+  availabilityStatus   String?  // IMMEDIATE | SERVING_NOTICE | AVAILABLE_FROM_DATE | NOT_LOOKING
+  noticePeriodDays     Int?
+  remarks              String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+}
+
+model StudentSkill {
+  id               String   @id @default(cuid())
+  companyId        String
+  studentId        String
+  name             String
+  normalizedName   String
+  category         String?
+  proficiencyLevel String?  // BEGINNER | INTERMEDIATE | ADVANCED | EXPERT
+  duration         String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, normalizedName])
+  @@index([companyId])
+  @@index([studentId])
+}
+
+model StudentCertification {
+  id             String    @id @default(cuid())
+  companyId      String
+  studentId      String
+  name           String
+  provider       String?
+  completionDate DateTime? @db.Date
+  credentialId   String?
+  remarks        String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([studentId])
+}
+
+model StudentDraft {
+  id                 String    @id @default(cuid())
+  companyId          String
+  status             String    @default("DRAFT") // DRAFT | CONVERTED
+  currentStep        String    @default("PERSONAL") // PERSONAL | CONTACT | EDUCATION | TRAINING | CAREER | SKILLS | DOCUMENTS
+  reservedCode       String?
+  fullName           String?
+  primaryMobile      String?
+  email              String?
+  payload            Json
+  version            Int       @default(1)
+  convertedStudentId String?   @unique
+  submittedAt        DateTime?
+  createdById        String
+  updatedById        String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  company          Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  convertedStudent Student? @relation("ConvertedStudentDraft", fields: [convertedStudentId], references: [id], onDelete: SetNull)
+  createdBy        User     @relation("StudentDraftCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy        User     @relation("StudentDraftUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@index([companyId, status, updatedAt])
+  @@index([reservedCode])
+  @@index([createdById])
 }
 
 model Course {
@@ -682,9 +854,10 @@ model Course {
   durationWeeks Int     @default(8)
   fee           Decimal @default(0) @db.Decimal(12, 2)
 
-  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  batches  Batch[]
-  payments FeePayment[]
+  company          Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  batches          Batch[]
+  payments         FeePayment[]
+  intendedStudents Student[]    @relation("StudentIntendedCourse")
 
   @@index([companyId])
 }
@@ -709,12 +882,13 @@ model Batch {
 }
 
 model StudentEnrollment {
-  id         String   @id @default(cuid())
-  companyId  String
-  studentId  String
-  batchId    String
-  status     String   @default("ACTIVE") // ACTIVE | COMPLETED | DROPPED
-  enrolledAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  companyId    String
+  studentId    String
+  batchId      String
+  trainingMode String?  // CLASSROOM | ONLINE | HYBRID
+  status       String   @default("ACTIVE") // ACTIVE | COMPLETED | DROPPED
+  enrolledAt   DateTime @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)

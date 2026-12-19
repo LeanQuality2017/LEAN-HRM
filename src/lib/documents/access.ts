@@ -90,6 +90,20 @@ export async function assertDocumentReadable(
     return
   }
 
+  if (document.ownerType === 'STUDENT_DRAFT') {
+    if (!isInstituteEnabled()) {
+      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+    }
+    if (!HR_ROLES.includes(auth.role)) return notFound()
+    const scopeIds = await getInstituteScope(auth)
+    const draft = await db.studentDraft.findUnique({
+      where: { id: document.ownerId },
+      select: { id: true, companyId: true },
+    })
+    assertRecordInInstituteScope(draft, scopeIds, 'Student draft')
+    return
+  }
+
   if (document.ownerType === 'AUDIT') {
     if (HR_ROLES.includes(auth.role)) return
     return notFound()

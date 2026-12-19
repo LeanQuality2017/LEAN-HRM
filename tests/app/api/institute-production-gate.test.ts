@@ -254,13 +254,13 @@ describe('Institute production enablement gate and scope', () => {
     expect((await coursesGET(new Request('http://localhost:3001/api/courses'))).status).toBe(403)
     expect((await feesGET(new Request('http://localhost:3001/api/fees'))).status).toBe(403)
 
-    // MANAGER, EMPLOYEE, STUDENT -> denied
-    for (const role of ['MANAGER', 'EMPLOYEE', 'STUDENT'] as const) {
+    // MANAGER, EMPLOYEE -> denied
+    for (const role of ['MANAGER', 'EMPLOYEE'] as const) {
       currentAuth = {
         userId: `u-${role.toLowerCase()}`,
         name: role,
         role,
-        employeeId: role === 'STUDENT' ? null : `e-${role.toLowerCase()}`,
+        employeeId: `e-${role.toLowerCase()}`,
         tokenVersion: 1,
         administeredCompanyIds: [],
         employedCompanyIds: [],
@@ -276,5 +276,18 @@ describe('Institute production enablement gate and scope', () => {
       expect((await assessmentsGET(new Request('http://localhost:3001/api/assessments'))).status).toBe(403)
       expect((await placementsGET(new Request('http://localhost:3001/api/placements'))).status).toBe(403)
     }
+
+    // Legacy STUDENT role string -> redirected to /login and 403 on all institute APIs
+    expect(checkPageAccess('STUDENT', '/institute/students')).toBe('/login')
+    currentAuth = {
+      userId: 'u-legacy-student',
+      name: 'Legacy Student',
+      role: 'STUDENT',
+      employeeId: null,
+      tokenVersion: 1,
+      administeredCompanyIds: [],
+      employedCompanyIds: [],
+    }
+    expect((await studentsGET(new Request('http://localhost:3001/api/students'))).status).toBe(403)
   })
 })

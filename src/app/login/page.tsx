@@ -80,6 +80,7 @@ function LoginForm() {
             alt="LEAN"
             width={32}
             height={32}
+            sizes="32px"
             loading="eager"
             className="h-8 w-8 rounded-lg object-contain shrink-0"
           />
@@ -88,7 +89,7 @@ function LoginForm() {
 
         {/* Display headline */}
         <h1
-          className="relative z-10 font-display font-normal leading-tight text-primary-foreground max-md:hidden"
+          className="relative z-10 font-sans font-semibold leading-tight text-primary-foreground max-md:hidden"
           style={{
             fontSize: 'clamp(2rem, 4.5vw, 3.25rem)',
             letterSpacing: '-0.02em',
@@ -99,7 +100,7 @@ function LoginForm() {
         </h1>
         {/* Mobile headline — shorter, inline with wordmark */}
         <span
-          className="relative z-10 font-display font-normal leading-tight text-primary-foreground/80 md:hidden"
+          className="relative z-10 font-sans font-semibold leading-tight text-primary-foreground/80 md:hidden"
           style={{ fontSize: 'clamp(1.1rem, 4vw, 1.4rem)', letterSpacing: '-0.01em' }}
         >
           Work, simplified.

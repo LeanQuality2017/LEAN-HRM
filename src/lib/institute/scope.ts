@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { db } from '@/lib/db'
 import { ApiError, type AuthContext } from '@/lib/api-auth'
 import { ROLES } from '@/lib/constants'
@@ -46,6 +47,27 @@ export async function getInstituteScope(
   return instituteIds
 }
 
+const getCachedOptionalInstituteScopeByUser = cache(
+  async (userId: string): Promise<string[]> => {
+    const scopes = await db.userCompanyScope.findMany({
+      where: { userId },
+      select: { companyId: true },
+    })
+    const administeredIds = scopes.map((s) => s.companyId)
+    if (administeredIds.length === 0) return []
+
+    const instituteCompanies = await db.company.findMany({
+      where: {
+        id: { in: administeredIds },
+        type: 'INSTITUTE',
+        isActive: true,
+      },
+      select: { id: true },
+    })
+    return instituteCompanies.map((c) => c.id)
+  }
+)
+
 /**
  * Non-throwing variant for Server Components (dashboard, institute layout, exports)
  * that returns [] instead of throwing when a non-institute admin has zero institute scope.
@@ -59,22 +81,7 @@ export async function getOptionalInstituteScope(
   if (auth.role === ROLES.SUPER_ADMIN) {
     return null
   }
-  const scopes = await db.userCompanyScope.findMany({
-    where: { userId: auth.userId },
-    select: { companyId: true },
-  })
-  const administeredIds = scopes.map((s) => s.companyId)
-  if (administeredIds.length === 0) return []
-
-  const instituteCompanies = await db.company.findMany({
-    where: {
-      id: { in: administeredIds },
-      type: 'INSTITUTE',
-      isActive: true,
-    },
-    select: { id: true },
-  })
-  return instituteCompanies.map((c) => c.id)
+  return getCachedOptionalInstituteScopeByUser(auth.userId)
 }
 
 /**

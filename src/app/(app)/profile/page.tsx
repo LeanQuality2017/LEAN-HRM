@@ -30,7 +30,6 @@ export default async function ProfilePage() {
           manager: { select: { user: { select: { name: true } } } },
         },
       },
-      student: { select: { code: true, status: true, enrollments: { select: { id: true, status: true, batch: { select: { name: true, course: { select: { name: true } } } } } } } },
     },
   })
 
@@ -69,12 +68,6 @@ export default async function ProfilePage() {
                 </span>
               </div>
             )}
-            {user.student && (
-              <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs text-muted-foreground">Student Code</span>
-                <span className="font-mono text-xs font-medium">{user.student.code}</span>
-              </div>
-            )}
             <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs text-muted-foreground">Member Since</span>
               <span className="text-xs text-muted-foreground tabular-nums">{fmtDate(user.createdAt)}</span>
@@ -90,18 +83,6 @@ export default async function ProfilePage() {
             <div><span className="text-muted-foreground text-xs block">Designation</span>{user.employee.designation}</div>
             <div><span className="text-muted-foreground text-xs block">Joined</span><span className="tabular-nums">{fmtDate(user.employee.joinedAt)}</span></div>
             <div><span className="text-muted-foreground text-xs block">Reporting Manager</span>{user.employee.manager?.user.name ?? '-'}</div>
-          </CardContent>
-        </Card>
-      )}
-
-      {user.student && (
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Training Details</CardTitle></CardHeader>
-          <CardContent className="text-sm space-y-1.5">
-            <div><span className="text-muted-foreground text-xs mr-2">Status</span><span className="font-medium">{user.student.status}</span></div>
-            {user.student.enrollments.map((en) => (
-              <div key={en.id}><span className="text-muted-foreground text-xs mr-2">Batch</span>{en.batch.name} ({en.batch.course.name}) · {en.status}</div>
-            ))}
           </CardContent>
         </Card>
       )}

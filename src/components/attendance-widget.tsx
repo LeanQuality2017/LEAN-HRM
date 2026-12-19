@@ -42,7 +42,7 @@ export function AttendanceWidget({ checkIn, checkOut, canPunch = true }: { check
           </div>
         </div>
         {canPunch && (
-          <Button onClick={toggle} disabled={loading || (checkIn !== null && checkOut !== null)}>
+          <Button className="min-h-11 md:min-h-0" onClick={toggle} disabled={loading || (checkIn !== null && checkOut !== null)}>
             {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : checkIn ? <LogOut className="h-4 w-4 mr-2" /> : <LogIn className="h-4 w-4 mr-2" />}
             {!checkIn ? 'Check In' : !checkOut ? 'Check Out' : 'Done for today'}
           </Button>

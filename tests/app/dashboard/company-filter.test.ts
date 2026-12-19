@@ -267,7 +267,7 @@ describe('DashboardPage — company filter scoping', () => {
       })
     )
     expect(mockDb.student.count).toHaveBeenCalledWith({
-      where: { companyId: { in: ['comp_ybw'] } },
+      where: { companyId: { in: ['comp_ybw'] }, archivedAt: null },
     })
   })
 
