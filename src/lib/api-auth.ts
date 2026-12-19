@@ -22,7 +22,9 @@ export interface AuthContext {
   name: string
 }
 
-// Request-scoped user lookup for React Server Components (falls back to direct invocation in Route Handlers)
+// Request-scoped session & user lookups for React Server Components (falls back to direct invocation in Route Handlers)
+export const getCachedSession = cache(async () => getServerSession(authOptions))
+
 export const getLiveUser = cache(async (userId: string) => {
   return db.user.findUnique({
     where: { id: userId },
@@ -42,7 +44,7 @@ export const getLiveUser = cache(async (userId: string) => {
 
 // Returns live session info or null if unauthenticated, missing, or deactivated
 export async function getAuth(): Promise<AuthContext | null> {
-  const session = await getServerSession(authOptions)
+  const session = await getCachedSession()
   if (!session?.user?.id) return null
 
   const liveUser = await getLiveUser(session.user.id)
@@ -118,6 +120,14 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
   }
 }
 
+const getCachedAdministeredCompanyIdsByUser = cache(async (userId: string): Promise<string[]> => {
+  const scopes = await db.userCompanyScope.findMany({
+    where: { userId },
+    select: { companyId: true },
+  })
+  return scopes.map((s) => s.companyId)
+})
+
 // Get all company IDs the authenticated caller is strictly authorized to administer
 // Derived EXCLUSIVELY from UserCompanyScope. Returns null for SUPER_ADMIN, [] for non-admin roles.
 export async function getAdministeredCompanyIds(
@@ -128,16 +138,20 @@ export async function getAdministeredCompanyIds(
   }
 
   if (auth.role === 'COMPANY_ADMIN' || auth.role === 'HR') {
-    const scopes = await db.userCompanyScope.findMany({
-      where: { userId: auth.userId },
-      select: { companyId: true },
-    })
-    return scopes.map((s) => s.companyId)
+    return getCachedAdministeredCompanyIdsByUser(auth.userId)
   }
 
   // Non-administrative roles (MANAGER, EMPLOYEE, STUDENT) fail closed to []
   return []
 }
+
+const getCachedEmployedCompanyIdsByEmployee = cache(async (employeeId: string): Promise<string[]> => {
+  const assignments = await db.employeeCompanyAssignment.findMany({
+    where: { employeeId },
+    select: { companyId: true },
+  })
+  return assignments.map((a) => a.companyId)
+})
 
 // Get all company IDs where the authenticated caller holds active employee assignments (for staff self-service)
 // Derived EXCLUSIVELY from EmployeeCompanyAssignment.
@@ -148,18 +162,13 @@ export async function getEmployedCompanyIds(
     return []
   }
 
-  const assignments = await db.employeeCompanyAssignment.findMany({
-    where: { employeeId: auth.employeeId },
-    select: { companyId: true },
-  })
-  return assignments.map((a) => a.companyId)
+  return getCachedEmployedCompanyIdsByEmployee(auth.employeeId)
 }
 
-// Get all scoped company IDs for an authenticated user (SUPER_ADMIN sees all -> returns null)
-// Insecure employment fallback eliminated:
-// - COMPANY_ADMIN / HR delegate strictly to getAdministeredCompanyIds (UserCompanyScope only)
-// - MANAGER / EMPLOYEE delegate strictly to getEmployedCompanyIds (EmployeeCompanyAssignment only)
-// - STUDENT returns institute companies
+// Resolve the caller's authorized company IDs for tenant-isolated queries:
+// - SUPER_ADMIN returns null (unrestricted group access)
+// - COMPANY_ADMIN / HR returns UserCompanyScope companyIds (or [] if none)
+// - MANAGER / EMPLOYEE returns active EmployeeCompanyAssignment companyIds (or [] if none)
 export async function getScopedCompanyIds(
   auth: AuthContext | { role: string; userId: string; employeeId?: string | null }
 ): Promise<string[] | null> {
@@ -173,14 +182,6 @@ export async function getScopedCompanyIds(
 
   if (auth.role === 'MANAGER' || auth.role === 'EMPLOYEE') {
     return getEmployedCompanyIds(auth)
-  }
-
-  if (auth.role === 'STUDENT') {
-    const inst = await db.company.findMany({
-      where: { type: 'INSTITUTE' },
-      select: { id: true },
-    })
-    return inst.map((c) => c.id)
   }
 
   return []

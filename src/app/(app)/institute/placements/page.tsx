@@ -33,7 +33,7 @@ export default async function PlacementsPage() {
       include: { student: { select: { name: true, code: true, qualification: true } } },
     }),
     db.student.findMany({
-      where: { ...scopeFilter, status: { in: ['TRAINED', 'IN_TRAINING', 'ENROLLED'] } },
+      where: { ...scopeFilter, archivedAt: null, status: { in: ['TRAINED', 'IN_TRAINING', 'ENROLLED'] } },
       orderBy: { name: 'asc' },
       select: { id: true, name: true, code: true },
     }),
@@ -41,8 +41,8 @@ export default async function PlacementsPage() {
 
   const total = placements.length
   const avgSalary = computeAveragePlacementSalary(placements)
-  const placedCount = await db.student.count({ where: { ...scopeFilter, status: 'PLACED' } })
-  const allStudents = await db.student.count({ where: scopeFilter })
+  const placedCount = await db.student.count({ where: { ...scopeFilter, archivedAt: null, status: 'PLACED' } })
+  const allStudents = await db.student.count({ where: { ...scopeFilter, archivedAt: null } })
 
   return (
     <div className="space-y-4">

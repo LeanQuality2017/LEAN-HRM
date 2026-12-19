@@ -9,7 +9,7 @@ import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/in
 import { serializeMoney } from '@/lib/shared/money'
 
 // NOTE: Auth: HR_ROLES only (SUPER_ADMIN, COMPANY_ADMIN, HR).
-// EMPLOYEE, MANAGER, and STUDENT roles are rejected with HTTP 403 Forbidden.
+// EMPLOYEE and MANAGER roles are rejected with HTTP 403 Forbidden.
 
 export async function GET(req: Request, { params }: { params: Promise<{ type: string }> }) {
   return handle(async () => {
@@ -151,6 +151,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
       }
       header = ['code', 'name', 'email', 'phone', 'qualification', 'status', 'course', 'batch', 'enrolledAt']
 
+      const viewParam = url.searchParams.get('view') ?? 'active'
+      if (viewParam !== 'active' && viewParam !== 'archived' && viewParam !== 'all') {
+        throw new ApiError(400, 'Invalid view parameter; expected active, archived, or all')
+      }
+
       const instituteScope = await getOptionalInstituteScope(auth)
       if (instituteScope !== null && instituteScope.length === 0) {
         rowCount = 0
@@ -158,6 +163,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
       } else {
         const where: Prisma.StudentWhereInput = {
           ...buildInstituteCompanyFilter(instituteScope),
+          ...(viewParam === 'active'
+            ? { archivedAt: null }
+            : viewParam === 'archived'
+              ? { archivedAt: { not: null } }
+              : {}),
         }
         if (fromDate && toDate) {
           where.createdAt = { gte: fromDate, lte: toDate }

@@ -40,14 +40,14 @@ export async function createAnnouncement(
     },
   })
 
-  // notify relevant users
+  // notify relevant staff users
   const users = body.companyId
     ? await db.user.findMany({
         where: { isActive: true, employee: { assignments: { some: { companyId: body.companyId } } } },
         select: { id: true },
       })
     : await db.user.findMany({
-        where: { isActive: true, role: { not: 'STUDENT' } },
+        where: { isActive: true },
         select: { id: true },
       })
   if (users.length) {

@@ -146,19 +146,11 @@ const placementSalarySchema = instituteMoneyInput
 // Enums
 
 export const roleEnum = z.enum([
-
   ROLES.SUPER_ADMIN,
-
   ROLES.COMPANY_ADMIN,
-
   ROLES.HR,
-
   ROLES.MANAGER,
-
   ROLES.EMPLOYEE,
-
-  ROLES.STUDENT,
-
 ])
 
 
@@ -898,38 +890,11 @@ export const reviewUpdateSchema = z.object({
 
 // 21. Students
 
-export const studentCreateSchema = z.object({
-
-  companyId: shortString.optional(),
-  name: nameSchema,
-
-  email: emailSchema.nullish(),
-
-  phone: shortString.nullish(),
-
-  qualification: shortString.nullish(),
-
-  batchId: shortString.nullish(),
-
-  status: studentStatusEnum.optional(),
-
-})
-
-
-
-export const studentUpdateSchema = z.object({
-
-  name: shortString.optional(),
-
-  email: emailSchema.nullish(),
-
-  phone: shortString.nullish(),
-
-  qualification: shortString.nullish(),
-
-  status: studentStatusEnum.optional(),
-
-})
+export {
+  studentCodeSchema,
+  studentCreateSchema,
+  studentUpdateSchema,
+} from '@/lib/institute/student-validation'
 
 
 

@@ -1,6 +1,6 @@
 import { db } from '@/lib/db'
 import { ApiError, getAdministeredCompanyIds, requireAuth, type AuthContext } from '@/lib/api-auth'
-import { ROLES } from '@/lib/constants'
+import { ROLES, STAFF_ROLES } from '@/lib/constants'
 import { isCompanyMailEnabled } from '@/lib/feature-gates'
 
 export const COMPANY_MAIL_DISCLOSURE_TEXT =
@@ -16,8 +16,8 @@ export async function requireCompanyMailActor(): Promise<AuthContext> {
   requireCompanyMailEnabled()
   const auth = await requireAuth()
 
-  if (auth.role === ROLES.STUDENT) {
-    throw new ApiError(403, 'Forbidden: students cannot access Company Mail')
+  if (!(STAFF_ROLES as readonly string[]).includes(auth.role)) {
+    throw new ApiError(403, 'Forbidden: invalid account role for Company Mail')
   }
 
   if (auth.role !== ROLES.SUPER_ADMIN) {
@@ -95,7 +95,7 @@ export async function canAccessMailMessage(
     }
   }
 ): Promise<boolean> {
-  if (auth.role === ROLES.STUDENT) {
+  if (!(STAFF_ROLES as readonly string[]).includes(auth.role)) {
     return false
   }
 

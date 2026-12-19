@@ -10,6 +10,7 @@ import {
   assertRecordInInstituteScope,
   resolveCreateCompanyId,
 } from '@/lib/institute/scope'
+import { assertStudentActive } from '@/lib/institute/student-policy'
 
 // GET /api/placements - list placements or fetch single placement (?id=)
 export async function GET(req: Request) {
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
     const body = validateBody(placementCreateSchema, await req.json())
     const student = await db.student.findUnique({ where: { id: body.studentId } })
     if (!student) throw new ApiError(404, 'Student not found')
+    assertStudentActive(student)
 
     const companyId = await resolveCreateCompanyId(scopeIds, {
       requestedCompanyId: body.companyId,
@@ -77,16 +79,6 @@ export async function POST(req: Request) {
         },
       })
       await tx.student.update({ where: { id: body.studentId }, data: { status: 'PLACED' } })
-      if (student.userId) {
-        await tx.notification.create({
-          data: {
-            userId: student.userId,
-            title: '🎉 You are placed!',
-            message: `${body.companyName}: ${body.role}`,
-            link: '/profile',
-          },
-        })
-      }
       return created
     })
 

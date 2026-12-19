@@ -1,7 +1,5 @@
 import { redirect } from 'next/navigation'
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth'
-import { getLiveUser, getAdministeredCompanyIds, getEmployedCompanyIds } from '@/lib/api-auth'
+import { getCachedSession, getLiveUser, getAdministeredCompanyIds, getEmployedCompanyIds } from '@/lib/api-auth'
 
 export interface PageAuthContext {
   userId: string
@@ -13,7 +11,7 @@ export interface PageAuthContext {
 }
 
 export async function requirePageAuth(allowedRoles?: string[]): Promise<PageAuthContext> {
-  const session = await getServerSession(authOptions)
+  const session = await getCachedSession()
   if (!session?.user?.id) {
     redirect('/api/auth/clear-session')
   }
@@ -35,8 +33,10 @@ export async function requirePageAuth(allowedRoles?: string[]): Promise<PageAuth
     name: live.name ?? '',
   }
 
-  const administeredCompanyIds = await getAdministeredCompanyIds(authCtx)
-  const employedCompanyIds = await getEmployedCompanyIds(authCtx)
+  const [administeredCompanyIds, employedCompanyIds] = await Promise.all([
+    getAdministeredCompanyIds(authCtx),
+    getEmployedCompanyIds(authCtx),
+  ])
 
   return {
     ...authCtx,

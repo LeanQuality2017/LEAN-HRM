@@ -49,7 +49,7 @@ export default async function FeesPage() {
       },
     }),
     db.student.findMany({
-      where: scopeFilter,
+      where: { ...scopeFilter, archivedAt: null },
       orderBy: { name: 'asc' },
       select: { id: true, name: true, code: true },
     }),

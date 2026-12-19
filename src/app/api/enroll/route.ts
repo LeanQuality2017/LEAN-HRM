@@ -4,6 +4,7 @@ import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES, STUDENT_STATUS } from '@/lib/constants'
 import { validateBody, enrollCreateSchema } from '@/lib/validation'
 import { getInstituteScope, assertSameInstituteCompany } from '@/lib/institute/scope'
+import { assertStudentActive } from '@/lib/institute/student-policy'
 
 // POST /api/enroll - enroll a student into a batch
 export async function POST(req: Request) {
@@ -20,6 +21,7 @@ export async function POST(req: Request) {
 
     const student = await db.student.findUnique({ where: { id: body.studentId } })
     if (!student) throw new ApiError(404, 'Student not found')
+    assertStudentActive(student)
 
     if (scopeIds !== null && (!scopeIds.includes(batch.companyId) || !scopeIds.includes(student.companyId))) {
       throw new ApiError(400, 'Student or batch does not belong to an authorized institute company')
