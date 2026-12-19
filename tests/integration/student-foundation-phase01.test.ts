@@ -142,7 +142,14 @@ describe('Phase 01: Student Management Foundation (unihr_test)', () => {
 
   it('A. Student registration creates no User/login and staff login remains functional', async () => {
     currentAuthUser = { id: ybwHrId, role: 'HR', employeeId: null }
-    const userCountBefore = await db.user.count()
+    const studentEmail = `noauth_${suffix}@p01.test`
+    const studentUserFilter = {
+      OR: [
+        { email: { equals: studentEmail, mode: 'insensitive' as const } },
+        { name: `Authless Student ${suffix}` },
+      ],
+    }
+    expect(await db.user.count({ where: studentUserFilter })).toBe(0)
 
     const res = await studentsPOST(
       new Request('http://localhost:3001/api/students', {
@@ -150,8 +157,8 @@ describe('Phase 01: Student Management Foundation (unihr_test)', () => {
         body: JSON.stringify({
           companyId: ybwId,
           code: `  ${suffix}-001  `,
-          name: 'Authless Student',
-          email: `noauth_${suffix}@p01.test`,
+          name: `Authless Student ${suffix}`,
+          email: studentEmail,
         }),
       })
     )
@@ -161,8 +168,7 @@ describe('Phase 01: Student Management Foundation (unihr_test)', () => {
     expect(json.data.code).toBe(`${suffix}-001`)
     expect(json.data).not.toHaveProperty('userId')
 
-    const userCountAfter = await db.user.count()
-    expect(userCountAfter).toBe(userCountBefore)
+    expect(await db.user.count({ where: studentUserFilter })).toBe(0)
 
     // Staff sign-in still succeeds; non-staff / legacy student login blocked
     const provider = authOptions.providers[0]

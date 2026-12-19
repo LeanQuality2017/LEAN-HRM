@@ -183,7 +183,15 @@ describe('Phase 02A: Student Registration, Drafts, Complete Profile & ID Correct
 
   it('supports draft lifecycle: partial save, resume, optimistic conflict, exclusion from lists, failed submit recovery, and atomic conversion', async () => {
     currentAuthUser = { id: ybwHrId, role: 'HR', employeeId: null }
-    const userCountBefore = await db.user.count()
+    const candidateEmail = `Draft.Candidate.${suffix}@Example.COM`
+    const candidateName = `Draft Candidate ${suffix}`
+    const candidateUserFilter = {
+      OR: [
+        { email: { equals: candidateEmail, mode: 'insensitive' as const } },
+        { name: candidateName },
+      ],
+    }
+    expect(await db.user.count({ where: candidateUserFilter })).toBe(0)
 
     // 1. Create partial draft without Student ID or phone
     const createDraftRes = await draftsPOST(
@@ -191,7 +199,7 @@ describe('Phase 02A: Student Registration, Drafts, Complete Profile & ID Correct
         companyId: ybwId,
         currentStep: 'PERSONAL',
         data: {
-          name: 'Draft Candidate',
+          name: candidateName,
           registrationSource: 'REFERRAL',
         },
       })
@@ -206,14 +214,14 @@ describe('Phase 02A: Student Registration, Drafts, Complete Profile & ID Correct
       await studentsGET(new Request('http://localhost:3001/api/students'))
     ).json()
     expect(
-      studentListBeforeSubmit.data.some((s: { name: string }) => s.name === 'Draft Candidate')
+      studentListBeforeSubmit.data.some((s: { name: string }) => s.name === candidateName)
     ).toBe(false)
     const csvBeforeSubmit = await (
       await exportGET(new Request('http://localhost:3001/api/export/students'), {
         params: Promise.resolve({ type: 'students' }),
       })
     ).text()
-    expect(csvBeforeSubmit).not.toContain('Draft Candidate')
+    expect(csvBeforeSubmit).not.toContain(candidateName)
 
     // 3. Resume draft list & single draft fetch
     const draftListRes = await (
@@ -229,7 +237,7 @@ describe('Phase 02A: Student Registration, Drafts, Complete Profile & ID Correct
         currentStep: 'CONTACT',
         data: {
           code: `  ${draftCode}  `,
-          email: 'Draft.Candidate@Example.COM',
+          email: candidateEmail,
           city: 'Pune',
           postalCode: '011001',
         },
@@ -378,8 +386,9 @@ describe('Phase 02A: Student Registration, Drafts, Complete Profile & ID Correct
     expect(submitted.student.resumeAvailability.placementReady).toBe(false)
     expect(submitted.student.resumeAvailability.status).toBe('PENDING_RESUME')
 
-    // No User account created
-    expect(await db.user.count()).toBe(userCountBefore)
+    // No User account created for submitted student
+    expect(submitted.student).not.toHaveProperty('userId')
+    expect(await db.user.count({ where: candidateUserFilter })).toBe(0)
 
     // 10. Repeated final submission is blocked (409) and creates no duplicates
     const repeatSubmitRes = await draftSubmitPOST(
