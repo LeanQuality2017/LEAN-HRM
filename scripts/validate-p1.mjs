@@ -218,11 +218,11 @@ async function main() {
   const failedNotAudited = hrRoleAttempt.status === 403 && preFailedCount === postFailedCount
   record('V2.3a', 'Forbidden role change attempt by HR rejected -> 403 and NOT audited', '403, count unchanged', `status: ${hrRoleAttempt.status}, count delta: ${postFailedCount - preFailedCount}`, failedNotAudited)
 
-  // superadmin1 changes employee2 role to MANAGER -> 200 and audited
+  // superadmin1 changes employee2 role to HR -> 200 and audited
   const superRoleChange = await request(`/api/employees?id=${emp2Employee.id}`, {
     method: 'PATCH',
     cookie: superCookie,
-    body: JSON.stringify({ role: 'MANAGER' }),
+    body: JSON.stringify({ role: 'HR', administeredCompanyIds: (await db.employeeCompanyAssignment.findMany({ where: { employeeId: emp2Employee.id } })).map(a => a.companyId) }),
   })
   const postSuccessCount = await db.auditLog.count({ where: { action: 'USER_ROLE_CHANGE' } })
   const successAudited = superRoleChange.status === 200 && postSuccessCount === preFailedCount + 1

@@ -94,7 +94,7 @@ export function redactSalaryAuditMeta(meta: unknown): unknown {
 /**
  * Single authorization gate controlling who may read compensation fields of employees.
  * Only SUPER_ADMIN (all companies) and COMPANY_ADMIN (within administeredCompanyIds)
- * may read salary/compensation fields. HR, MANAGER, EMPLOYEE, and STUDENT are denied.
+ * may read salary/compensation fields. HR, EMPLOYEE, and STUDENT are denied.
  */
 export function canReadEmployeeSalary(
   role: string,

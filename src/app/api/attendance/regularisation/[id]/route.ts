@@ -11,7 +11,7 @@ import {
 import { logAudit } from '@/lib/audit'
 import { validateBody, regularisationReviewSchema } from '@/lib/validation'
 import { resolveShiftForDate, classifyDay, type ResolvedShift } from '@/lib/attendance'
-import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
 import { getCompanyDayStatus } from '@/lib/calendar/resolver'
 
 // GET /api/attendance/regularisation/[id] - get request details
@@ -112,30 +112,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       (auth.userId && auth.userId === reg.employee.userId)
 
     if (isSelf) {
-      // MANAGER can never approve himself under any branch.
-      // HR's own request, and Manager/ADMIN's own request -> approvable by SUPER_ADMIN ONLY.
       if (auth.role !== ROLES.SUPER_ADMIN) {
         throw new ApiError(403, 'Forbidden: self-approval is not permitted (must be escalated)')
       }
     } else {
       const requesterRole = reg.employee.user?.role ?? ROLES.EMPLOYEE
 
-      // Owner ruling 5A: TEAM_LEAD = STAFF-level, treated identical to EMPLOYEE in escalation chain
-      if (requesterRole === ROLES.EMPLOYEE || (requesterRole as string) === 'TEAM_LEAD') {
-        // Employee / Team Lead request -> approved by Manager (direct report check) or HR of that employee's company
-        if (auth.role === ROLES.MANAGER) {
-          if (!reg.employee.managerId || reg.employee.managerId !== auth.employeeId) {
-            throw new ApiError(403, 'Forbidden: employee is not your direct report')
-          }
-        }
-      } else if (
-        requesterRole === ROLES.MANAGER ||
+      if (
         requesterRole === ROLES.HR ||
         requesterRole === ROLES.COMPANY_ADMIN
       ) {
-        // Manager, HR, and Company Admin requests -> approvable by SUPER_ADMIN ONLY
+        // HR, and Company Admin requests -> approvable by SUPER_ADMIN ONLY
         if (auth.role !== ROLES.SUPER_ADMIN) {
-          throw new ApiError(403, 'Forbidden: Manager/HR/Admin requests can only be approved by Super Admin')
+          throw new ApiError(403, 'Forbidden: HR/Admin requests can only be approved by Super Admin')
         }
       }
     }
@@ -146,8 +135,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const result = await db.$transaction(async (tx) => {
       if (isApprove) {
         // -------------------------------------------------------------
-        // GUARD 2 (Re-check): OD-A3 (Payroll-Lock Rejection) inside transaction
+        // GUARD 2 (Re-check): Lock PayrollRun row for period FIRST, then check OD-A3 inside tx
+        // Serializes regularisation approval against concurrent LOCKED/PROCESSED/PAID transitions.
         // -------------------------------------------------------------
+        await lockPayrollRunForDate(tx, reg.companyId, reg.date)
         await assertAttendanceNotLocked(reg.companyId, reg.date, tx)
 
         // Fetch existing attendance to record beforeStatus

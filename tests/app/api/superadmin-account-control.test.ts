@@ -85,7 +85,7 @@ describe('Super-Admin-Only Account & Password Control', () => {
       expect(superItems.some((i) => i.href === '/accounts')).toBe(true)
       expect(checkPageAccess(ROLES.SUPER_ADMIN, '/accounts')).toBeNull()
 
-      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE]) {
+      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.EMPLOYEE]) {
         const items = getVisibleNavItems(role, { payroll: true, institute: true })
         expect(items.some((i) => i.href === '/accounts')).toBe(false)
         expect(checkPageAccess(role, '/accounts')).toBe('/dashboard')
@@ -96,7 +96,7 @@ describe('Super-Admin-Only Account & Password Control', () => {
 
   describe('POST /api/users (Account Provisioning)', () => {
     it('rejects all non-SUPER_ADMIN roles with 403', async () => {
-      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE, 'STUDENT']) {
+      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.COMPANY_ADMIN, ROLES.EMPLOYEE, 'STUDENT']) {
         currentAuth = { userId: `u_${role}`, role, employeeId: 'e1', name: role }
         const req = new Request('http://localhost:3001/api/users', {
           method: 'POST',
@@ -198,7 +198,7 @@ describe('Super-Admin-Only Account & Password Control', () => {
 
   describe('POST /api/users/reset-password & POST /api/auth/change-password', () => {
     it('blocks all non-SUPER_ADMIN roles from /api/users/reset-password and /api/auth/change-password', async () => {
-      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE, 'STUDENT']) {
+      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.COMPANY_ADMIN, ROLES.EMPLOYEE, 'STUDENT']) {
         currentAuth = { userId: `u_${role}`, role, employeeId: 'e1', name: role }
 
         const resetReq = new Request('http://localhost:3001/api/users/reset-password', {
@@ -419,7 +419,7 @@ describe('Super-Admin-Only Account & Password Control', () => {
             employeeCode: 'LQS-998',
             companyId: 'comp_1',
             designation: 'Analyst',
-            role: ROLES.MANAGER,
+            role: ROLES.COMPANY_ADMIN,
           }),
         }),
       )

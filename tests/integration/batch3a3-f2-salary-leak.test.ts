@@ -262,11 +262,10 @@ describe('Batch 3A.3 F2: Salary Read Leak Prevention Integration Tests (unihr-te
     assertNoSalaryLeak(await mgrRes.json(), SALARY_CANARY_A)
   })
 
-  it('5. GET /api/audit, /api/leaves, /api/kpis, and /api/reviews never leak employee.baseSalary to HR or MANAGER', async () => {
+  it('5. GET /api/audit, /api/leaves, /api/kpis, and /api/reviews never leak employee.baseSalary to HR (and HR gets 403 on ?scope=all)', async () => {
     currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
     for (const fn of [
       () => auditGET(new Request('http://localhost:3001/api/audit')),
-      () => leavesGET(new Request('http://localhost:3001/api/leaves?scope=all')),
       () => kpisGET(new Request('http://localhost:3001/api/kpis')),
       () => reviewsGET(new Request('http://localhost:3001/api/reviews')),
     ]) {
@@ -274,6 +273,8 @@ describe('Batch 3A.3 F2: Salary Read Leak Prevention Integration Tests (unihr-te
       expect(res.status).toBe(200)
       assertNoSalaryLeak(await res.json(), SALARY_CANARY_A)
     }
+    const hrLeavesAll = await leavesGET(new Request('http://localhost:3001/api/leaves?scope=all'))
+    expect(hrLeavesAll.status).toBe(403)
   })
 
   it('6. HR PATCH /api/employees without baseSalary succeeds (200) and preserves DB baseSalary; sending baseSalary is rejected with 403', async () => {

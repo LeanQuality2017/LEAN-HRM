@@ -26,6 +26,54 @@ async function resolvePayrollPeriodForDate(
   return { month: m, year: y }
 }
 
+export interface LockedPayrollRunRow {
+  id: string
+  companyId: string
+  month: number
+  year: number
+  status: string
+}
+
+/**
+ * Acquires a PostgreSQL FOR UPDATE row lock on a PayrollRun inside an active transaction.
+ * Serializes concurrent status transitions, exception resolutions, draft recalculations,
+ * and attendance regularisations targeting the same payroll run.
+ */
+export async function lockPayrollRunRow(
+  tx: Prisma.TransactionClient,
+  runId: string
+): Promise<LockedPayrollRunRow | null> {
+  const rows = await tx.$queryRaw<LockedPayrollRunRow[]>`
+    SELECT id, "companyId", month, year, status
+    FROM "PayrollRun"
+    WHERE id = ${runId}
+    FOR UPDATE
+  `
+  return rows[0] ?? null
+}
+
+/**
+ * Acquires a PostgreSQL FOR UPDATE row lock on the PayrollRun covering (companyId, date),
+ * if one exists. Must be called inside an active transaction before mutating attendance.
+ */
+export async function lockPayrollRunForDate(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  date: Date | string,
+  companyTimezone?: string
+): Promise<LockedPayrollRunRow | null> {
+  const { month, year } = await resolvePayrollPeriodForDate(companyId, date, tx, companyTimezone)
+  const rows = await tx.$queryRaw<LockedPayrollRunRow[]>`
+    SELECT id, "companyId", month, year, status
+    FROM "PayrollRun"
+    WHERE "companyId" = ${companyId}
+      AND month = ${month}
+      AND year = ${year}
+    FOR UPDATE
+  `
+  return rows[0] ?? null
+}
+
 /**
  * Checks whether attendance is locked for the given company and date.
  * Attendance mutations are locked once a PayrollRun exists in LOCKED, PROCESSED, or PAID.

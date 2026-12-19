@@ -20,7 +20,7 @@ import { PaginationControls } from '@/components/pagination-controls'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 export default async function PayrollPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
-  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
   const { role, employeeId, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
   const isCompanyAdmin = role === 'COMPANY_ADMIN'
@@ -48,7 +48,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       }
     }
   } else if (employeeId) {
-    // Non-admin roles (HR, MANAGER, EMPLOYEE) see ONLY their own PAID payslips
+    // Non-admin roles (HR, EMPLOYEE) see ONLY their own PAID payslips
     whereLine.employeeId = employeeId
     whereLine.run = { status: PAYROLL_STATUS.PAID }
     whereLegacy.employeeId = employeeId

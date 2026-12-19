@@ -69,14 +69,14 @@ export async function POST(req: Request) {
 
     // Role assignment rules:
     // SUPER_ADMIN may assign any staff role.
-    // COMPANY_ADMIN may create only HR/MANAGER/EMPLOYEE within own scope.
+    // COMPANY_ADMIN may create only HR/EMPLOYEE within own scope.
     // Any attempt by HR or lower to specify role -> 403.
     const targetRole = body.role ?? 'EMPLOYEE'
     if (auth.role === 'SUPER_ADMIN') {
       // Allowed
     } else if (auth.role === 'COMPANY_ADMIN') {
-      if (!['HR', 'MANAGER', 'EMPLOYEE'].includes(targetRole)) {
-        throw new ApiError(403, 'Forbidden: Company Admin may create only HR, Manager, or Employee roles')
+      if (!['HR', 'EMPLOYEE'].includes(targetRole)) {
+        throw new ApiError(403, 'Forbidden: Company Admin may create only HR or Employee roles')
       }
     } else {
       if (body.role && body.role !== 'EMPLOYEE') {
@@ -313,8 +313,8 @@ export async function PATCH(req: Request) {
       if (auth.role === 'SUPER_ADMIN') {
         // Allowed
       } else if (auth.role === 'COMPANY_ADMIN') {
-        if (!['HR', 'MANAGER', 'EMPLOYEE'].includes(newRole)) {
-          throw new ApiError(403, 'Forbidden: Company Admin may patch only HR, Manager, or Employee roles')
+        if (!['HR', 'EMPLOYEE'].includes(newRole)) {
+          throw new ApiError(403, 'Forbidden: Company Admin may patch only HR or Employee roles')
         }
         if (currentRole === 'SUPER_ADMIN' || currentRole === 'COMPANY_ADMIN') {
           throw new ApiError(403, 'Forbidden: Cannot modify Admin accounts')
@@ -377,7 +377,7 @@ export async function PATCH(req: Request) {
             })
           }
         } else if (currentRole === 'COMPANY_ADMIN' || currentRole === 'HR') {
-          // Demoted to non-administrative role (EMPLOYEE, MANAGER, STUDENT, etc.)
+          // Demoted to non-administrative role (EMPLOYEE, STUDENT, etc.)
           await tx.userCompanyScope.deleteMany({ where: { userId: employee.userId } })
         }
       } else if (syncAdminScopes !== null) {

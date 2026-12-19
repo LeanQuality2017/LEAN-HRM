@@ -52,7 +52,7 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   },
   '/api/attendance': {
     GET: 'SESSION_ONLY',
-    POST: ['COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'],
+    POST: ['COMPANY_ADMIN', 'HR', 'EMPLOYEE'],
     PATCH: HR_ROLES,
   },
   '/api/attendance/late-punches': {
@@ -227,7 +227,7 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
     POST: STAFF_ROLES,
   },
   '/api/leaves/[id]': {
-    PATCH: HR_ROLES,
+    PATCH: ADMIN_ROLES,
   },
   '/api/leaves/balance': {
     GET: 'SESSION_ONLY',

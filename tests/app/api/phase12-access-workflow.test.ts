@@ -79,6 +79,10 @@ const mockDb = {
   payrollRun: {
     findUnique: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  },
+  payrollLine: {
+    findMany: vi.fn().mockResolvedValue([]),
   },
   payroll: {
     findFirst: vi.fn(),
@@ -168,7 +172,7 @@ describe('Phase 12 Access & Workflow Hardening', () => {
     const hrReq = new Request('http://localhost:3001/api/employees?id=emp_target', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: ROLES.MANAGER }),
+      body: JSON.stringify({ role: ROLES.COMPANY_ADMIN }),
     })
     const hrRes = await PATCH(hrReq)
     expect(hrRes.status).toBe(403)
@@ -205,7 +209,7 @@ describe('Phase 12 Access & Workflow Hardening', () => {
     })
   })
 
-  it('C: allows EMPLOYEE, MANAGER, HR, COMPANY_ADMIN to punch in/out and rejects SUPER_ADMIN (403)', async () => {
+  it('C: allows EMPLOYEE, HR, COMPANY_ADMIN to punch in/out and rejects SUPER_ADMIN (403)', async () => {
     const { POST } = await import('@/app/api/attendance/route')
     mockDb.payrollRun.findUnique.mockResolvedValue(null)
     mockDb.attendance.findUnique.mockResolvedValue(null)
@@ -259,8 +263,8 @@ describe('Phase 12 Access & Workflow Hardening', () => {
         { params: Promise.resolve({ id }) }
       )
 
-    // 1. EMPLOYEE & MANAGER requests -> ONLY HR or COMPANY_ADMIN (never MANAGER, SUPER_ADMIN, or self)
-    for (const reqRole of [ROLES.EMPLOYEE, ROLES.MANAGER]) {
+    // 1. EMPLOYEE & HR requests -> assigned company COMPANY_ADMIN or SUPER_ADMIN (never HR, MANAGER, or self)
+    for (const reqRole of [ROLES.EMPLOYEE, ROLES.HR]) {
       const targetUserId = `usr_${reqRole}`
       mockDb.leaveRequest.findUnique.mockResolvedValue(makeLeave(`leave_${reqRole}`, targetUserId, reqRole))
 
@@ -269,27 +273,28 @@ describe('Phase 12 Access & Workflow Hardening', () => {
       currentScopedIds = ['comp_1']
       expect((await callPatch(`leave_${reqRole}`)).status).toBe(403)
 
-      // MANAGER blocked (even for direct report EMPLOYEE)
-      currentAuth = { userId: 'usr_mgr_other', role: ROLES.MANAGER, employeeId: 'emp_mgr', name: 'Mgr' }
+      // Another employee cannot approve
+      currentAuth = { userId: 'usr_mgr_other', role: ROLES.EMPLOYEE, employeeId: 'emp_mgr', name: 'Mgr' }
       expect((await callPatch(`leave_${reqRole}`)).status).toBe(403)
 
-      // SUPER_ADMIN blocked
-      currentAuth = { userId: 'usr_sa', role: ROLES.SUPER_ADMIN, employeeId: 'emp_sa', name: 'SA' }
-      currentScopedIds = null
-      expect((await callPatch(`leave_${reqRole}`)).status).toBe(403)
-
-      // HR allowed
-      currentAuth = { userId: 'usr_hr', role: ROLES.HR, employeeId: 'emp_hr', name: 'HR' }
+      // HR blocked (owner-confirmed policy: HR cannot approve or reject leave)
+      currentAuth = { userId: 'usr_hr_other', role: ROLES.HR, employeeId: 'emp_hr_other', name: 'HR' }
       currentScopedIds = ['comp_1']
-      expect((await callPatch(`leave_${reqRole}`)).status).toBe(200)
+      expect((await callPatch(`leave_${reqRole}`)).status).toBe(403)
 
       // COMPANY_ADMIN allowed
       currentAuth = { userId: 'usr_ca', role: ROLES.COMPANY_ADMIN, employeeId: 'emp_ca', name: 'CA' }
+      currentScopedIds = ['comp_1']
+      expect((await callPatch(`leave_${reqRole}`)).status).toBe(200)
+
+      // SUPER_ADMIN allowed
+      currentAuth = { userId: 'usr_sa', role: ROLES.SUPER_ADMIN, employeeId: 'emp_sa', name: 'SA' }
+      currentScopedIds = null
       expect((await callPatch(`leave_${reqRole}`)).status).toBe(200)
     }
 
-    // 2. HR & COMPANY_ADMIN requests -> ONLY SUPER_ADMIN (never HR, COMPANY_ADMIN, MANAGER, or self)
-    for (const reqRole of [ROLES.HR, ROLES.COMPANY_ADMIN]) {
+    // 2. COMPANY_ADMIN requests -> ONLY SUPER_ADMIN (never HR, COMPANY_ADMIN, MANAGER, or self)
+    for (const reqRole of [ROLES.COMPANY_ADMIN]) {
       const targetUserId = `usr_${reqRole}`
       mockDb.leaveRequest.findUnique.mockResolvedValue(makeLeave(`leave_${reqRole}`, targetUserId, reqRole))
 
@@ -299,7 +304,7 @@ describe('Phase 12 Access & Workflow Hardening', () => {
       expect((await callPatch(`leave_${reqRole}`)).status).toBe(403)
 
       // HR / COMPANY_ADMIN / MANAGER blocked
-      for (const reviewerRole of [ROLES.HR, ROLES.COMPANY_ADMIN, ROLES.MANAGER]) {
+      for (const reviewerRole of [ROLES.HR, ROLES.COMPANY_ADMIN, ROLES.EMPLOYEE]) {
         currentAuth = { userId: `usr_rev_${reviewerRole}`, role: reviewerRole, employeeId: `emp_rev_${reviewerRole}`, name: reviewerRole }
         expect((await callPatch(`leave_${reqRole}`)).status).toBe(403)
       }
@@ -311,8 +316,8 @@ describe('Phase 12 Access & Workflow Hardening', () => {
     }
   })
 
-  it('E & F: allows HR and MANAGER to submit work reports and includes MANAGER in /payroll nav', async () => {
-    const navItems = getVisibleNavItems(ROLES.MANAGER, { payroll: true, institute: false })
+  it('E & F: allows HR to submit work reports and includes COMPANY_ADMIN in /payroll nav', async () => {
+    const navItems = getVisibleNavItems(ROLES.COMPANY_ADMIN, { payroll: true, institute: false })
     expect(navItems.some((item) => item.href === '/payroll')).toBe(true)
 
     const { POST } = await import('@/app/api/work-reports/route')
@@ -337,22 +342,25 @@ describe('Phase 12 Access & Workflow Hardening', () => {
     mockDb.payrollAdjustment.findMany.mockResolvedValue([])
 
     // LOCKED -> DRAFT succeeds (200)
-    mockDb.payrollRun.findUnique.mockResolvedValue({
-      id: 'run_locked',
-      companyId: 'comp_1',
-      month: 11,
-      year: 2026,
-      status: PAYROLL_STATUS.LOCKED,
-    })
-    mockDb.payrollRun.update.mockResolvedValue({
-      id: 'run_locked',
-      companyId: 'comp_1',
-      month: 11,
-      year: 2026,
-      status: PAYROLL_STATUS.DRAFT,
-      lockedAt: null,
-      processedAt: null,
-    })
+    mockDb.payrollRun.findUnique
+      .mockResolvedValueOnce({
+        id: 'run_locked',
+        companyId: 'comp_1',
+        month: 11,
+        year: 2026,
+        status: PAYROLL_STATUS.LOCKED,
+      })
+      .mockResolvedValueOnce({
+        id: 'run_locked',
+        companyId: 'comp_1',
+        month: 11,
+        year: 2026,
+        status: PAYROLL_STATUS.DRAFT,
+        lockedAt: null,
+        processedAt: null,
+      })
+    mockDb.payrollRun.updateMany.mockResolvedValueOnce({ count: 1 })
+    mockDb.payrollLine.findMany.mockResolvedValueOnce([])
     const lockedRes = await POST(
       new Request('http://localhost:3001/api/payroll/run_locked/revert', {
         method: 'POST',

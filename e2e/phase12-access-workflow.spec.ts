@@ -78,7 +78,8 @@ test.describe('Phase 12 Access & Workflow Hardening', () => {
       await page.goto('/leaves', { waitUntil: 'networkidle' })
       await expect(page.getByRole('heading', { name: 'Leave balance' })).toBeVisible()
       await expect(page.getByRole('button', { name: /Apply Leave/i })).toBeVisible()
-      await expect(page.getByRole('link', { name: /Review Requests/i })).toBeVisible()
+      // Owner-confirmed policy: HR cannot review/approve leave requests (COMPANY_ADMIN & SUPER_ADMIN only)
+      await expect(page.getByRole('link', { name: /Review Requests/i })).toHaveCount(0)
 
       await page.goto('/work-reports?scope=mine', { waitUntil: 'networkidle' })
       await expect(page.getByRole('button', { name: /Submit EOD Report/i })).toBeVisible()
@@ -91,7 +92,7 @@ test.describe('Phase 12 Access & Workflow Hardening', () => {
     })
   })
 
-  test.describe('MANAGER', () => {
+  test.describe('Converted company admin', () => {
     test.use({ storageState: '.playwright/auth/manager.json' })
 
     test('can punch, apply leave, submit work report, request regularisation, and access /payroll', async ({ page }) => {
@@ -105,10 +106,10 @@ test.describe('Phase 12 Access & Workflow Hardening', () => {
       await page.goto('/leaves', { waitUntil: 'networkidle' })
       await expect(page.getByRole('heading', { name: 'Leave balance' })).toBeVisible()
       await expect(page.getByRole('button', { name: /Apply Leave/i })).toBeVisible()
-      await expect(page.getByRole('link', { name: /Review Requests/i })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: /Review Requests/i })).toBeVisible()
 
       await page.goto('/leaves/approvals')
-      await expect(page).toHaveURL(/\/dashboard/)
+      await expect(page).toHaveURL(/\/leaves\/approvals/)
 
       await page.goto('/work-reports?scope=mine', { waitUntil: 'networkidle' })
       await expect(page.getByRole('button', { name: /Submit EOD Report/i })).toBeVisible()

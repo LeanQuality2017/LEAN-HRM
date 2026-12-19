@@ -38,7 +38,6 @@ const ALL_ROLES = [
   ROLES.SUPER_ADMIN,
   ROLES.COMPANY_ADMIN,
   ROLES.HR,
-  ROLES.MANAGER,
   ROLES.EMPLOYEE,
 ] as const
 
@@ -89,7 +88,6 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
     SUPER_ADMIN: `matrix_sa_${suffix}`,
     COMPANY_ADMIN: `matrix_ca_${suffix}`,
     HR: `matrix_hr_${suffix}`,
-    MANAGER: `matrix_mgr_${suffix}`,
     EMPLOYEE: `matrix_emp_${suffix}`,
     DEACTIVATED: `matrix_deact_${suffix}`,
   }
@@ -98,7 +96,6 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
     SUPER_ADMIN: `matrix_e_sa_${suffix}`,
     COMPANY_ADMIN: `matrix_e_ca_${suffix}`,
     HR: `matrix_e_hr_${suffix}`,
-    MANAGER: `matrix_e_mgr_${suffix}`,
     EMPLOYEE: `matrix_e_emp_${suffix}`,
   }
 
@@ -149,14 +146,6 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
           isActive: true,
         },
         {
-          id: userIds.MANAGER,
-          email: `matrix_mgr_${suffix}@unihr.test`,
-          name: 'Matrix Manager',
-          role: ROLES.MANAGER,
-          passwordHash: 'x',
-          isActive: true,
-        },
-        {
           id: userIds.EMPLOYEE,
           email: `matrix_emp_${suffix}@unihr.test`,
           name: 'Matrix Employee',
@@ -186,7 +175,6 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
       { id: empIds.SUPER_ADMIN, userId: userIds.SUPER_ADMIN, code: `MTX_SA_${suffix}` },
       { id: empIds.COMPANY_ADMIN, userId: userIds.COMPANY_ADMIN, code: `MTX_CA_${suffix}` },
       { id: empIds.HR, userId: userIds.HR, code: `MTX_HR_${suffix}` },
-      { id: empIds.MANAGER, userId: userIds.MANAGER, code: `MTX_MGR_${suffix}` },
       { id: empIds.EMPLOYEE, userId: userIds.EMPLOYEE, code: `MTX_EMP_${suffix}` },
     ]
 
@@ -214,7 +202,6 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
       employeeId: empIds.COMPANY_ADMIN,
     }
     usersByRole[ROLES.HR] = { id: userIds.HR, role: ROLES.HR, employeeId: empIds.HR }
-    usersByRole[ROLES.MANAGER] = { id: userIds.MANAGER, role: ROLES.MANAGER, employeeId: empIds.MANAGER }
     usersByRole[ROLES.EMPLOYEE] = { id: userIds.EMPLOYEE, role: ROLES.EMPLOYEE, employeeId: empIds.EMPLOYEE }
     usersByRole.DEACTIVATED = { id: userIds.DEACTIVATED, role: ROLES.EMPLOYEE, employeeId: null }
   }, 30_000)
@@ -230,7 +217,7 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
     await db.company.deleteMany({ where: { id: compId } })
   }, 30_000)
 
-  it('verifies every route in EXPECTED for anonymous, nonexistent, deactivated, and all 6 roles', async () => {
+  it('verifies every route in EXPECTED for anonymous, nonexistent, deactivated, and all supported staff roles', async () => {
     const entries = Object.entries(EXPECTED)
     const unreviewed: string[] = []
 

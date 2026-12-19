@@ -9,7 +9,7 @@ const INSTITUTE_ADMIN_ROLES: string[] = [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN,
  * Resolves the caller's authorized INSTITUTE company IDs for institute API routes.
  * - SUPER_ADMIN: returns null (all institute companies in group).
  * - COMPANY_ADMIN / HR: returns assigned INSTITUTE company IDs (throws 403 if none).
- * - MANAGER / EMPLOYEE / others: throws 403 Forbidden.
+ * - EMPLOYEE / others: throws 403 Forbidden.
  */
 export async function getInstituteScope(
   auth: Pick<AuthContext, 'userId' | 'role'>

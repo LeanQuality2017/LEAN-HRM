@@ -11,10 +11,10 @@ import { fmtDate } from '@/lib/constants'
 import { PaginationControls } from '@/components/pagination-controls'
 
 export default async function LeaveApprovalsPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
-  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN'])
   const { role, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
-  const isCompanyAdminOrHr = role === 'COMPANY_ADMIN' || role === 'HR'
+  const isCompanyAdmin = role === 'COMPANY_ADMIN'
   const sp = searchParams ? await searchParams : {}
   const page = Math.max(1, parseInt(sp.page || '1', 10) || 1)
   const pageSize = 25
@@ -26,17 +26,19 @@ export default async function LeaveApprovalsPage({ searchParams }: { searchParam
     where = {
       status: 'PENDING',
       employee: {
-        user: { role: { in: ['HR', 'COMPANY_ADMIN'] } },
+        userId: { not: auth.userId },
+        user: { role: { in: ['EMPLOYEE', 'HR', 'COMPANY_ADMIN'] } },
       },
     }
-  } else if (isCompanyAdminOrHr) {
+  } else if (isCompanyAdmin) {
     if (!administeredCompanyIds || administeredCompanyIds.length === 0) {
       where = { id: '__none__' }
     } else {
       where = {
         status: 'PENDING',
         employee: {
-          user: { role: { in: ['EMPLOYEE', 'MANAGER'] } },
+          userId: { not: auth.userId },
+          user: { role: { in: ['EMPLOYEE', 'HR'] } },
           assignments: {
             some: {
               companyId: { in: administeredCompanyIds },
@@ -78,7 +80,7 @@ export default async function LeaveApprovalsPage({ searchParams }: { searchParam
     <div className="space-y-4">
       <PageHeader
         title="Leave Approvals"
-        description={role === 'MANAGER' ? 'Pending requests from your direct reports' : 'All pending leave requests'}
+        description={'All pending leave requests'}
         breadcrumbs={[{ label: 'Leaves', href: '/leaves' }, { label: 'Approvals' }]}
       />
 

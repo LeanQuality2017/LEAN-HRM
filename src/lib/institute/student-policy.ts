@@ -6,7 +6,7 @@ import { getInstituteScope, getOptionalInstituteScope } from '@/lib/institute/sc
 /**
  * Centralized roles authorized to manage YBW (institute) student records.
  * Note: COMPANY_ADMIN and HR require an explicit UserCompanyScope on an active INSTITUTE company.
- * MANAGER, EMPLOYEE, and non-institute COMPANY_ADMIN/HR are always denied.
+ * EMPLOYEE, and non-institute COMPANY_ADMIN/HR are always denied.
  */
 export const STUDENT_MANAGEMENT_ROLES = [
   ROLES.SUPER_ADMIN,

@@ -285,15 +285,21 @@ describe('Employee Document Download Scope Integration Tests (unihr_test)', () =
     expect(otherRes.status).toBe(404)
   })
 
-  it('allows a MANAGER to download own and direct-report documents only', async () => {
-    currentAuthUser = { id: mgrUserId, role: 'MANAGER', employeeId: mgrId, tokenVersion: 0 }
-
+  it('rejects retired MANAGER role and reporting-manager EMPLOYEE on direct-report documents while allowing scoped COMPANY_ADMIN', async () => {
     const reportee = await seedDocument({
       ownerType: 'EMPLOYEE',
       ownerId: repId,
       type: 'ID_PROOF',
       mime: 'application/pdf',
       fileName: 'reportee_id.pdf',
+      uploadedBy: hrAUserId,
+    })
+    const mgrOwn = await seedDocument({
+      ownerType: 'EMPLOYEE',
+      ownerId: mgrId,
+      type: 'ID_PROOF',
+      mime: 'application/pdf',
+      fileName: 'mgr_own_id.pdf',
       uploadedBy: hrAUserId,
     })
     const unrelated = await seedDocument({
@@ -305,11 +311,25 @@ describe('Employee Document Download Scope Integration Tests (unihr_test)', () =
       uploadedBy: hrAUserId,
     })
 
-    const reporteeRes = await downloadRequest(reportee.document.id)
-    expect(reporteeRes.status).toBe(200)
+    // Retired MANAGER role fails closed on both direct-report and unrelated documents (404)
+    currentAuthUser = { id: mgrUserId, role: 'MANAGER', employeeId: mgrId, tokenVersion: 0 }
+    expect((await downloadRequest(reportee.document.id)).status).toBe(404)
+    expect((await downloadRequest(unrelated.document.id)).status).toBe(404)
 
-    const unrelatedRes = await downloadRequest(unrelated.document.id)
-    expect(unrelatedRes.status).toBe(404)
+    // Preserved reporting-manager relationship does NOT grant EMPLOYEE access to direct-report docs
+    await db.user.update({ where: { id: mgrUserId }, data: { role: 'EMPLOYEE' } })
+    try {
+      currentAuthUser = { id: mgrUserId, role: 'EMPLOYEE', employeeId: mgrId, tokenVersion: 0 }
+      expect((await downloadRequest(mgrOwn.document.id)).status).toBe(200)
+      expect((await downloadRequest(reportee.document.id)).status).toBe(404)
+      expect((await downloadRequest(unrelated.document.id)).status).toBe(404)
+    } finally {
+      await db.user.update({ where: { id: mgrUserId }, data: { role: 'MANAGER' } })
+    }
+
+    // Scoped COMPANY_ADMIN of Company A can download Company A direct-report documents
+    currentAuthUser = { id: cadminAUserId, role: 'COMPANY_ADMIN', employeeId: null, tokenVersion: 0 }
+    expect((await downloadRequest(reportee.document.id)).status).toBe(200)
   })
 
   it('allows SUPER_ADMIN to download any document', async () => {

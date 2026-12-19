@@ -244,7 +244,7 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
     await expectNotFound(PayslipPage({ params: Promise.resolve({ id: emp1SeptLineId }) }))
   })
 
-  it('2. PROCESSED run creates NO notification and hides payslips from API, /payroll, /dashboard, /slip, and PDF for EMPLOYEE, HR, and MANAGER', async () => {
+  it('2. PROCESSED run creates NO notification and hides payslips from API, /payroll, /dashboard, /slip, and PDF for approved non-admins (EMPLOYEE, HR) and retired MANAGER', async () => {
     currentAuthUser = { id: caUserId, role: 'COMPANY_ADMIN', employeeId: null, name: 'F3 CA' }
     const lockRes = await payrollPATCH(
       new Request(`http://localhost:3001/api/payroll?runId=${septRunId}`, {
@@ -270,7 +270,6 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
     const nonAdmins = [
       { id: emp1UserId, role: 'EMPLOYEE', employeeId: emp1Id, name: 'F3 Emp1', slipId: emp1SeptLineId, netText: '36,333' },
       { id: hrUserId, role: 'HR', employeeId: hrEmpId, name: 'F3 HR', slipId: hrSeptLineId, netText: '42,111' },
-      { id: mgrUserId, role: 'MANAGER', employeeId: mgrEmpId, name: 'F3 Mgr', slipId: mgrSeptLineId, netText: '51,222' },
     ]
     for (const actor of nonAdmins) {
       currentAuthUser = { id: actor.id, role: actor.role, employeeId: actor.employeeId, name: actor.name }
@@ -290,6 +289,22 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
 
       await expectNotFound(PayslipPage({ params: Promise.resolve({ id: actor.slipId }) }))
     }
+
+    // Retired MANAGER role: never sees PROCESSED slips on API/PDF and is redirected away from payroll pages
+    currentAuthUser = { id: mgrUserId, role: 'MANAGER', employeeId: mgrEmpId, name: 'F3 Mgr' }
+    const mgrApiRes = await payrollGET(new Request('http://localhost:3001/api/payroll'))
+    expect((await mgrApiRes.json()).data).toEqual([])
+    const mgrPdfRes = await payslipPdfGET(
+      new Request(`http://localhost:3001/api/payroll/${mgrSeptLineId}/pdf`),
+      { params: Promise.resolve({ id: mgrSeptLineId }) }
+    )
+    expect(mgrPdfRes.status).toBe(404)
+    await expect(PayrollPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({
+      digest: expect.stringContaining('/dashboard'),
+    })
+    await expect(PayslipPage({ params: Promise.resolve({ id: mgrSeptLineId }) })).rejects.toMatchObject({
+      digest: expect.stringContaining('/dashboard'),
+    })
 
     currentAuthUser = { id: emp1UserId, role: 'EMPLOYEE', employeeId: emp1Id, name: 'F3 Emp1' }
     const dashTree = await DashboardPage()
@@ -385,14 +400,13 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
     expect(hrPdf.status).toBe(200)
   })
 
-  it('4. HR, MANAGER, and EMPLOYEE see ONLY their own PAID payslips; another employee PAID slip page, PDF, and list entry => 404 / absent', async () => {
+  it('4. HR and EMPLOYEE see ONLY their own PAID payslips; retired MANAGER is redirected on payroll pages and cannot view foreign slips', async () => {
     const emp2Line = await db.payrollLine.findFirstOrThrow({
       where: { runId: septRunId, employeeId: emp2Id },
     })
 
     const actors = [
       { id: hrUserId, role: 'HR', employeeId: hrEmpId, name: 'F3 HR', ownLineId: hrSeptLineId, foreignLineId: emp1SeptLineId },
-      { id: mgrUserId, role: 'MANAGER', employeeId: mgrEmpId, name: 'F3 Mgr', ownLineId: mgrSeptLineId, foreignLineId: emp1SeptLineId },
       { id: emp2UserId, role: 'EMPLOYEE', employeeId: emp2Id, name: 'F3 Emp2', ownLineId: emp2Line.id, foreignLineId: emp1SeptLineId },
     ]
 
@@ -425,6 +439,21 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
       // Another employee's PAID slip page -> 404 (notFound)
       await expectNotFound(PayslipPage({ params: Promise.resolve({ id: actor.foreignLineId }) }))
     }
+
+    // Retired MANAGER role: foreign slip PDF -> 404, foreign slip absent from list, payroll pages redirect to /dashboard
+    currentAuthUser = { id: mgrUserId, role: 'MANAGER', employeeId: mgrEmpId, name: 'F3 Mgr' }
+    const mgrListRes = await payrollGET(new Request('http://localhost:3001/api/payroll'))
+    expect(mgrListRes.status).toBe(200)
+    const mgrListIds = ((await mgrListRes.json()).data as Array<{ id: string }>).map((row) => row.id)
+    expect(mgrListIds).not.toContain(emp1SeptLineId)
+    const mgrForeignPdf = await payslipPdfGET(
+      new Request(`http://localhost:3001/api/payroll/${emp1SeptLineId}/pdf`),
+      { params: Promise.resolve({ id: emp1SeptLineId }) }
+    )
+    expect(mgrForeignPdf.status).toBe(404)
+    await expect(PayslipPage({ params: Promise.resolve({ id: emp1SeptLineId }) })).rejects.toMatchObject({
+      digest: expect.stringContaining('/dashboard'),
+    })
   })
 
   it('5. ->PAID email dispatch runs outside DB transaction and send failure logs FAILED to EmailLog without failing payroll PAID transition', async () => {

@@ -78,7 +78,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams?: P
   ])
 
   const managers = employees
-    .filter((e) => ['MANAGER', 'COMPANY_ADMIN', 'SUPER_ADMIN'].includes(e.user.role))
+    .filter((e) => ['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(e.user.role))
     .map((e) => ({ id: e.id, name: e.user.name, code: e.employeeCode }))
 
   const rows: EmployeeRowViewModel[] = employees.map((e) => {

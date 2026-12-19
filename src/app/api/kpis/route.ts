@@ -41,7 +41,7 @@ export async function GET(req: Request) {
   })
 }
 
-// POST /api/kpis - set KPI (MANAGER+)
+// POST /api/kpis - set KPI (management)
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(MANAGEMENT_ROLES)
@@ -59,9 +59,7 @@ export async function POST(req: Request) {
       if (!inScope) throw new ApiError(403, 'Forbidden: employee out of scope')
     }
 
-    if (auth.role === 'MANAGER' && auth.employeeId && emp.managerId !== auth.employeeId) {
-      throw new ApiError(403, 'Forbidden: managers can only set KPIs for direct reports')
-    }
+
 
     const kpi = await db.kPI.create({
       data: {
@@ -98,9 +96,7 @@ export async function PATCH(req: Request) {
       if (!inScope) throw new ApiError(403, 'Forbidden: KPI out of scope')
     }
 
-    if (auth.role === 'MANAGER' && auth.employeeId && kpi.employee.managerId !== auth.employeeId) {
-      throw new ApiError(403, 'Forbidden: managers can only update KPIs for direct reports')
-    }
+
 
     const updated = await db.kPI.update({
       where: { id },

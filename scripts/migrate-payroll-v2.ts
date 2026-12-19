@@ -50,7 +50,7 @@ async function main() {
 
     companyPayRulesNeeded++
     console.log(`  [${isDryRun ? 'DRY-RUN' : 'APPLY'}] Create default CompanyPayRule for company "${company.name}" (${company.code}):`)
-    console.log(`         workingDaysBasis: CALENDAR, otMultiplier: 1.50, cutoffDay: 25, currency: INR, timezone: ${company.timezone || 'Asia/Kolkata'}`)
+    console.log(`         workingDaysBasis: CALENDAR, otMultiplier: 0.00, cutoffDay: 25, currency: INR, timezone: ${company.timezone || 'Asia/Kolkata'}`)
 
     if (!isDryRun) {
       await prisma.companyPayRule.create({
@@ -58,7 +58,7 @@ async function main() {
           companyId: company.id,
           workingDaysBasis: 'CALENDAR',
           lopDivisor: null,
-          otMultiplier: new Prisma.Decimal('1.50'),
+          otMultiplier: new Prisma.Decimal('0.00'),
           payrollCutoffDay: 25,
           currency: 'INR',
           timezone: company.timezone || 'Asia/Kolkata',

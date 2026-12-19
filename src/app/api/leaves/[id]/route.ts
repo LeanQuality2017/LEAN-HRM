@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
-import { HR_ROLES, LEAVE_STATUS, ATTENDANCE_STATUS, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
+import { ADMIN_ROLES, LEAVE_STATUS, ATTENDANCE_STATUS, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, leavePatchSchema } from '@/lib/validation'
 import { sendLeaveStatusEmail } from '@/lib/mail'
@@ -16,10 +16,10 @@ import { resolveAttendanceCompanyId } from '@/lib/attendance'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 
-// PATCH /api/leaves/:id - approve/reject/cancel (HR/COMPANY_ADMIN for EMPLOYEE/MANAGER, SUPER_ADMIN for HR/COMPANY_ADMIN)
+// PATCH /api/leaves/:id - approve/reject/cancel (COMPANY_ADMIN or SUPER_ADMIN only; HR cannot approve/reject)
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const auth = await requireAuth(HR_ROLES)
+    const auth = await requireAuth(ADMIN_ROLES)
     const { id } = await params
     if (!id) throw new ApiError(400, 'id required')
     const body = validateBody(leavePatchSchema, await req.json())
@@ -63,18 +63,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
     }
 
-    // Role-based leave approval routing:
-    // - HR and COMPANY_ADMIN requests -> SUPER_ADMIN only
-    // - EMPLOYEE and MANAGER requests -> HR or COMPANY_ADMIN only (never MANAGER or SUPER_ADMIN)
+    // Role-based leave approval routing (owner-confirmed policy):
+    // - COMPANY_ADMIN and SUPER_ADMIN requests -> SUPER_ADMIN only
+    // - EMPLOYEE, and HR requests -> assigned company COMPANY_ADMIN or SUPER_ADMIN
+    // - HR may never independently approve or reject leave requests
     const requesterRole = leave.employee.user?.role ?? ROLES.EMPLOYEE
-    if (requesterRole === ROLES.HR || requesterRole === ROLES.COMPANY_ADMIN || requesterRole === ROLES.SUPER_ADMIN) {
+    if (requesterRole === ROLES.COMPANY_ADMIN || requesterRole === ROLES.SUPER_ADMIN) {
       if (auth.role !== ROLES.SUPER_ADMIN) {
-        throw new ApiError(403, 'Forbidden: HR and Company Admin leave requests can only be reviewed by Super Admin')
+        throw new ApiError(403, 'Forbidden: Company Admin and Super Admin leave requests can only be reviewed by Super Admin')
       }
-    } else {
-      if (auth.role !== ROLES.HR && auth.role !== ROLES.COMPANY_ADMIN) {
-        throw new ApiError(403, 'Forbidden: Employee and Manager leave requests can only be reviewed by HR or Company Admin')
-      }
+    } else if (auth.role !== ROLES.COMPANY_ADMIN && auth.role !== ROLES.SUPER_ADMIN) {
+      throw new ApiError(403, 'Forbidden: only Company Admin or Super Admin can review leave requests')
     }
 
     const updated = await db.$transaction(async (tx) => {

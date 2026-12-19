@@ -46,6 +46,10 @@ export interface ResolvedSalaryStructure {
   hra: Prisma.Decimal
   specialAllowance: Prisma.Decimal
   fixedDeductions: Prisma.Decimal
+  /** True when components were synthesized from baseSalary/revision instead of an authoritative SalaryStructure. */
+  isSynthesized: boolean
+  /** True when a SalaryRevision is strictly newer than the active SalaryStructure. */
+  revisionSupersedesStructure: boolean
 }
 
 /**
@@ -86,6 +90,13 @@ export function resolveStructure(
   const revisionEffectiveFrom = latestRevision ? new Date(latestRevision.effectiveFrom) : null
 
   let components: ResolvedComponent[] = []
+  let isSynthesized = false
+  const revisionSupersedesStructure = Boolean(
+    activeStructure &&
+      revisionEffectiveFrom &&
+      structureEffectiveFrom &&
+      revisionEffectiveFrom > structureEffectiveFrom
+  )
 
   if (activeStructure && (!revisionEffectiveFrom || (structureEffectiveFrom && structureEffectiveFrom >= revisionEffectiveFrom))) {
     // Structure is up-to-date with revisions
@@ -98,6 +109,7 @@ export function resolveStructure(
     }))
   } else {
     // Synthesize component breakdown from latest revision or baseSalary
+    isSynthesized = true
     const effectiveBase = latestRevision
       ? toDecimal(latestRevision.newBase)
       : toDecimal(employee.baseSalary ?? ZERO)
@@ -147,6 +159,8 @@ export function resolveStructure(
     hra,
     specialAllowance,
     fixedDeductions,
+    isSynthesized,
+    revisionSupersedesStructure,
   }
 }
 

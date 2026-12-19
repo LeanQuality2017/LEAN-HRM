@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
-import { HR_ROLES, LEAVE_STATUS, ROLES } from '@/lib/constants'
+import { ADMIN_ROLES, HR_ROLES, LEAVE_STATUS, ROLES } from '@/lib/constants'
 import { validateBody, leaveCreateSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
 import {
@@ -15,7 +15,7 @@ import {
 // POST /api/leaves - apply for leave (employee or HR on behalf)
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+    const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
     const body = validateBody(leaveCreateSchema, await req.json())
 
     let targetEmployeeId = auth.employeeId
@@ -178,12 +178,12 @@ export async function GET(req: Request) {
     if (scope === 'mine') {
       if (!auth.employeeId) return Response.json({ ok: true, data: [], page: 1, pageSize: 25, total: 0 })
       where.employeeId = auth.employeeId
-    } else if (HR_ROLES.includes(auth.role)) {
+    } else if (ADMIN_ROLES.includes(auth.role)) {
       const empFilter: Prisma.EmployeeWhereInput = {}
       if (auth.role === ROLES.SUPER_ADMIN) {
-        empFilter.user = { role: { in: [ROLES.HR, ROLES.COMPANY_ADMIN] } }
+        empFilter.user = { role: { in: [ROLES.EMPLOYEE, ROLES.HR, ROLES.COMPANY_ADMIN] } }
       } else {
-        empFilter.user = { role: { in: [ROLES.EMPLOYEE, ROLES.MANAGER] } }
+        empFilter.user = { role: { in: [ROLES.EMPLOYEE, ROLES.HR] } }
       }
       if (companyId) {
         empFilter.assignments = { some: { companyId } }

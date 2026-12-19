@@ -155,6 +155,7 @@ type Spec = {
   baseSalary: number
   isEmployee: boolean
   managerRole?: string
+  managerEmail?: string
   // 'all' = UserCompanyScope on every existing company; a CompanySlot = that one company only
   scope: 'all' | 'none' | CompanySlot
   // Which company the Employee row is assigned to (defaults to 'primary')
@@ -168,9 +169,9 @@ const SPECS: Spec[] = [
   { role: 'HR',            name: 'Priya HR',            email: 'hr.alpha@unihr.test',   designation: 'HR Manager',         baseSalary: 90000,  isEmployee: true,  managerRole: 'COMPANY_ADMIN',  scope: 'primary',  company: 'primary',   payslip: true },
   { role: 'HR',            name: 'Deepa HR',            email: 'hr.beta@unihr.test',    designation: 'HR Manager',         baseSalary: 90000,  isEmployee: true,  managerRole: 'COMPANY_ADMIN',  scope: 'secondary', company: 'secondary', payslip: true },
   { role: 'HR',            name: 'Yamuna HR',           email: 'hr.ybw@unihr.test',     designation: 'HR Manager',         baseSalary: 90000,  isEmployee: true,  managerRole: 'COMPANY_ADMIN',  scope: 'institute', company: 'institute', payslip: true },
-  { role: 'MANAGER',       name: 'Ravi Manager',         email: 'manager@unihr.test',   designation: 'Operations Manager', baseSalary: 75000,  isEmployee: true,  managerRole: 'COMPANY_ADMIN',  scope: 'none',     payslip: true },
-  { role: 'EMPLOYEE',      name: 'Karthik Employee',     email: 'employee@unihr.test',  designation: 'Field Executive',    baseSalary: 35000,  isEmployee: true,  managerRole: 'MANAGER',        scope: 'none',     payslip: true },
-  { role: 'EMPLOYEE',      name: 'Lakshmi Employee 2',   email: 'employee2@unihr.test', designation: 'Accounts Assistant', baseSalary: 28000,  isEmployee: true,  managerRole: 'MANAGER',        scope: 'none',     payslip: false },
+  { role: 'COMPANY_ADMIN', name: 'Ravi Manager',         email: 'manager@unihr.test',   designation: 'Operations Manager', baseSalary: 75000,  isEmployee: true,  managerRole: 'COMPANY_ADMIN',  scope: 'primary',     payslip: true },
+  { role: 'EMPLOYEE',      name: 'Karthik Employee',     email: 'employee@unihr.test',  designation: 'Field Executive',    baseSalary: 35000,  isEmployee: true,  managerEmail: 'manager@unihr.test',        scope: 'none',     payslip: true },
+  { role: 'EMPLOYEE',      name: 'Lakshmi Employee 2',   email: 'employee2@unihr.test', designation: 'Accounts Assistant', baseSalary: 28000,  isEmployee: true,  managerEmail: 'manager@unihr.test',        scope: 'none',     payslip: false },
 ]
 
 const d = (y: number, m: number, day: number) => new Date(Date.UTC(y, m - 1, day))
@@ -433,7 +434,7 @@ async function main() {
     create: {
       companyId: primary.id,
       workingDaysBasis: 'CALENDAR',
-      otMultiplier: new Prisma.Decimal('1.50'),
+      otMultiplier: new Prisma.Decimal('0.00'),
       payrollCutoffDay: 25,
       currency: 'INR',
       timezone: 'Asia/Kolkata',
@@ -567,9 +568,9 @@ async function main() {
 
   // ---------- 5. Reporting lines ----------
   for (const spec of SPECS) {
-    if (!spec.managerRole) continue
+    if (!spec.managerRole && !spec.managerEmail) continue
     const me = empId[spec.email]
-    const mgrEmail = SPECS.find((s) => s.role === spec.managerRole)?.email
+    const mgrEmail = spec.managerEmail ?? SPECS.find((s) => s.role === spec.managerRole)?.email
     const mgr = mgrEmail ? empId[mgrEmail] : undefined
     if (me && mgr) await prisma.employee.update({ where: { id: me }, data: { managerId: mgr } })
   }

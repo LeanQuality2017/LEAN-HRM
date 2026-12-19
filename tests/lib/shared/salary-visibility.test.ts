@@ -26,7 +26,7 @@ describe('Shared Salary Visibility & Redaction (Phase 2C)', () => {
     expect(canReadEmployeeSalary(ROLES.COMPANY_ADMIN, ['comp_a'], ['comp_a', 'comp_b'])).toBe(true)
     expect(canReadEmployeeSalary(ROLES.COMPANY_ADMIN, ['comp_a'], ['comp_b'])).toBe(false)
 
-    for (const role of [ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE, 'STUDENT']) {
+    for (const role of [ROLES.HR, ROLES.EMPLOYEE, 'STUDENT']) {
       expect(canReadEmployeeSalary(role, null)).toBe(false)
       expect(canReadEmployeeSalary(role, ['comp_a'], ['comp_a'])).toBe(false)
     }

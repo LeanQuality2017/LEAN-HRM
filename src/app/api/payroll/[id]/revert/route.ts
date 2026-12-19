@@ -43,26 +43,59 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const body = validateBody(revertSchema, await req.json())
 
     const updated = await db.$transaction(async (tx) => {
-      const updatedRun = await tx.payrollRun.update({
-        where: { id: run.id },
+      // Atomic state transition guard prevents concurrent PAID/revert race conditions
+      const guard = await tx.payrollRun.updateMany({
+        where: { id: run.id, status: run.status },
         data: {
           status: PAYROLL_STATUS.DRAFT,
           lockedAt: null,
           processedAt: null,
         },
       })
+      if (guard.count === 0) {
+        throw new ApiError(409, `Payroll run is no longer in ${run.status} status`)
+      }
 
-      // Update legacy payroll records for synchronization
-      await tx.payroll.updateMany({
-        where: {
-          employee: { assignments: { some: { companyId: run.companyId } } },
-          month: run.month,
-          year: run.year,
-        },
-        data: {
-          status: PAYROLL_STATUS.DRAFT,
-        },
+      const updatedRun = await tx.payrollRun.findUnique({ where: { id: run.id } })
+      if (!updatedRun) {
+        throw new ApiError(404, 'Payroll run not found')
+      }
+
+      // Update legacy payroll records ONLY for unambiguous single-company employees in this run and never PAID rows
+      const runLines = await tx.payrollLine.findMany({
+        where: { runId: run.id },
+        select: { employeeId: true },
       })
+      const runEmployeeIds = runLines.map((l) => l.employeeId)
+      if (runEmployeeIds.length > 0) {
+        const otherCompanyLines = await tx.payrollLine.findMany({
+          where: {
+            employeeId: { in: runEmployeeIds },
+            run: {
+              companyId: { not: run.companyId },
+              month: run.month,
+              year: run.year,
+            },
+          },
+          select: { employeeId: true },
+        })
+        const sharedEmployeeIds = new Set(otherCompanyLines.map((l) => l.employeeId))
+        const safeEmployeeIds = runEmployeeIds.filter((empId) => !sharedEmployeeIds.has(empId))
+
+        if (safeEmployeeIds.length > 0) {
+          await tx.payroll.updateMany({
+            where: {
+              employeeId: { in: safeEmployeeIds },
+              month: run.month,
+              year: run.year,
+              status: { not: PAYROLL_STATUS.PAID },
+            },
+            data: {
+              status: PAYROLL_STATUS.DRAFT,
+            },
+          })
+        }
+      }
 
       // Restore linked late punches back to APPROVED
       const adjustments = (await tx.payrollAdjustment.findMany({

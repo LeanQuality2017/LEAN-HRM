@@ -458,7 +458,7 @@ describe('/api/leave/accrual', () => {
   })
 
   it('returns 403 for EMPLOYEE and MANAGER roles', async () => {
-    for (const role of [ROLES.EMPLOYEE, ROLES.MANAGER]) {
+    for (const role of [ROLES.EMPLOYEE]) {
       setAuth({ userId: `user_${role}`, role }, ['comp_lqs'])
 
       const postRes = await postAccrual({ companyId: 'comp_lqs', year: 2026, month: 3 })

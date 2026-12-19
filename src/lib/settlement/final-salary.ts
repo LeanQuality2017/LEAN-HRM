@@ -88,6 +88,9 @@ export async function computeFinalPeriodSalary(
     companyId: company.id,
     monthStart,
     monthEnd,
+    timeZone: company.timezone || 'Asia/Kolkata',
+    joinedAt: employee.joinedAt,
+    exitDate,
   })
 
   const { previousTdsDeducted, declaredDeductions } = await loadTdsContext(tx, {

@@ -113,7 +113,7 @@ describe('Security & Edge-Case Verification Suite', () => {
         isAuthorized = true
       } else if (isHrOrAdmin) {
         isAuthorized = true
-      } else if (isOwner && authManager.role !== ROLES.MANAGER) {
+      } else if (isOwner && authManager.role !== 'MANAGER') {
         isAuthorized = true
       }
 

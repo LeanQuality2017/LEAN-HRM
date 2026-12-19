@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { add, div, mul, round, sub, toDecimal, ZERO } from './money'
+import { add, div, max, mul, round, sub, toDecimal, ZERO } from './money'
 import { resolveStructure, EmployeeSalaryInput } from './salary'
 import { computeLop, CompanyPayRuleInput, EmployeeDatesInput, AttendanceSummaryInput } from './attendance'
 import { epf, eps, esi, pfWages, professionalTax } from './statutory'
@@ -73,31 +73,98 @@ export function computePayslip(context: RunContext): PayrollLineDraft {
   // 2. Resolve Structure
   const structure = resolveStructure(context.employee, context.month, context.year)
 
-  // 3. Prorate Earnings
+  // 3. Prorate Earnings (GROSS mode: combined proration; BASIC mode: employment proration + BASIC-only LOP)
+  const lopMode = (context.payRule.lopDeductionMode ?? 'GROSS').trim().toUpperCase()
+  const isBasicLopMode = lopMode === 'BASIC'
+
+  const earningComponents = structure.components.filter((c) => c.type === 'EARNING')
   const proratedEarnings: Array<{ name: string; amount: Prisma.Decimal }> = []
   let proratedGross = ZERO
   let proratedBasic = ZERO
+  let basicBeforeLop = ZERO
+  let lopDeduction = ZERO
 
-  if (attendance.paidDays.isZero() || structure.gross.isZero()) {
-    // Full LOP or Zero salary
-    for (const comp of structure.components.filter((c) => c.type === 'EARNING')) {
-      proratedEarnings.push({ name: comp.name, amount: ZERO })
+  if (isBasicLopMode) {
+    if (structure.revisionSupersedesStructure) {
+      throw new PayrollCalculationError(
+        `BASIC LOP mode requires an updated salary structure after salary revision for employee ${context.employee.id}; refusing to synthesize BASIC as 50% of gross.`
+      )
+    }
+    if (structure.isSynthesized) {
+      throw new PayrollCalculationError(
+        `BASIC LOP mode requires an authoritative salary structure with a BASIC component for employee ${context.employee.id}; refusing to fabricate BASIC or fall back to GROSS.`
+      )
+    }
+
+    const basicComponents = earningComponents.filter((c) => c.name === 'BASIC')
+    if (basicComponents.length === 0) {
+      throw new PayrollCalculationError(
+        `BASIC LOP mode requires an authoritative BASIC salary component for employee ${context.employee.id}, but none is configured.`
+      )
+    }
+    if (basicComponents.length > 1) {
+      throw new PayrollCalculationError(
+        `BASIC LOP mode found multiple ambiguous BASIC salary components (${basicComponents.length}) for employee ${context.employee.id}.`
+      )
+    }
+
+    const contractualBasic = basicComponents[0].amount
+    if (contractualBasic.lessThanOrEqualTo(ZERO)) {
+      throw new PayrollCalculationError(
+        `BASIC LOP mode requires a positive BASIC salary component for employee ${context.employee.id}, but configured amount is ${contractualBasic.toString()}.`
+      )
+    }
+
+    if (attendance.employmentProrationFactor.isZero() || structure.gross.isZero()) {
+      for (const comp of earningComponents) {
+        proratedEarnings.push({ name: comp.name, amount: ZERO })
+      }
+    } else {
+      for (const comp of earningComponents) {
+        const employmentProrated = round(mul(comp.amount, attendance.employmentProrationFactor))
+        if (comp.name === 'BASIC') {
+          basicBeforeLop = employmentProrated
+          if (attendance.attendanceLopDays.greaterThan(ZERO) && attendance.lopDivisor.greaterThan(ZERO)) {
+            const rawLopDeduction = round(
+              div(mul(contractualBasic, attendance.attendanceLopDays), attendance.lopDivisor)
+            )
+            // Never allow BASIC to become negative solely due to LOP deduction
+            lopDeduction = rawLopDeduction.greaterThan(employmentProrated)
+              ? employmentProrated
+              : rawLopDeduction
+          }
+          const adjustedBasic = max(ZERO, sub(employmentProrated, lopDeduction))
+          proratedEarnings.push({ name: comp.name, amount: adjustedBasic })
+          proratedGross = add(proratedGross, adjustedBasic)
+          proratedBasic = adjustedBasic
+        } else {
+          proratedEarnings.push({ name: comp.name, amount: employmentProrated })
+          proratedGross = add(proratedGross, employmentProrated)
+        }
+      }
     }
   } else {
-    for (const comp of structure.components.filter((c) => c.type === 'EARNING')) {
-      const prorated = round(mul(comp.amount, attendance.prorationFactor))
-      proratedEarnings.push({ name: comp.name, amount: prorated })
-      proratedGross = add(proratedGross, prorated)
-      if (comp.name === 'BASIC') {
-        proratedBasic = prorated
+    if (attendance.paidDays.isZero() || structure.gross.isZero()) {
+      // Full LOP or Zero salary
+      for (const comp of earningComponents) {
+        proratedEarnings.push({ name: comp.name, amount: ZERO })
+      }
+    } else {
+      for (const comp of earningComponents) {
+        const prorated = round(mul(comp.amount, attendance.prorationFactor))
+        proratedEarnings.push({ name: comp.name, amount: prorated })
+        proratedGross = add(proratedGross, prorated)
+        if (comp.name === 'BASIC') {
+          proratedBasic = prorated
+        }
       }
     }
   }
 
-  // 4. Overtime Calculation
+  // 4. Overtime Calculation (disabled unless payRule.otMultiplier > 0 is explicitly configured)
   let otAmount = ZERO
-  if (attendance.otHours.greaterThan(ZERO)) {
-    const otMultiplier = toDecimal(context.payRule.otMultiplier ?? new Prisma.Decimal('1.50'))
+  const otMultiplier = toDecimal(context.payRule.otMultiplier ?? ZERO)
+  if (attendance.otHours.greaterThan(ZERO) && otMultiplier.greaterThan(ZERO)) {
     let hourlyRate: Prisma.Decimal
 
     if (context.employee.hourlyRate && !toDecimal(context.employee.hourlyRate).isZero()) {
@@ -180,8 +247,9 @@ export function computePayslip(context: RunContext): PayrollLineDraft {
   let otherDeductions = ZERO
   const proratedDeductionsList: Array<{ name: string; amount: Prisma.Decimal }> = []
   for (const comp of structure.components.filter((c) => c.type === 'DEDUCTION')) {
-    // If not full LOP, apply fixed deduction
-    const amount = attendance.paidDays.isZero() ? ZERO : comp.amount
+    // If not full LOP (or zero employment window in BASIC mode), apply fixed deduction
+    const isZeroWindow = isBasicLopMode ? attendance.employmentProrationFactor.isZero() : attendance.paidDays.isZero()
+    const amount = isZeroWindow ? ZERO : comp.amount
     otherDeductions = add(otherDeductions, amount)
     proratedDeductionsList.push({ name: comp.name, amount })
   }
@@ -220,6 +288,12 @@ export function computePayslip(context: RunContext): PayrollLineDraft {
       totalMonthDays: attendance.totalMonthDays,
       paidDays: attendance.paidDays,
       lopDays: attendance.lopDays,
+      lopDivisor: attendance.lopDivisor,
+      lopDeductionMode: isBasicLopMode ? 'BASIC' : 'GROSS',
+      employmentProrationFactor: attendance.employmentProrationFactor,
+      unworkedEmploymentDays: attendance.unworkedEmploymentDays,
+      attendanceLopDays: attendance.attendanceLopDays,
+      ...(isBasicLopMode ? { basicBeforeLop, lopDeduction } : {}),
       otHours: attendance.otHours,
       otAmount,
     },

@@ -51,23 +51,6 @@ export async function GET(req: Request) {
         { ownerType: 'COMPANY', ownerId: { in: administeredIds } },
         { ownerType: 'EMPLOYEE', ownerId: { in: employeeIds } },
       ]
-    } else if (auth.role === ROLES.MANAGER) {
-      const reporteeIds = auth.employeeId
-        ? (
-            await db.employee.findMany({
-              where: { managerId: auth.employeeId },
-              select: { id: true },
-            })
-          ).map((e) => e.id)
-        : []
-
-      const visibleEmployeeIds = auth.employeeId ? [auth.employeeId, ...reporteeIds] : []
-      if (visibleEmployeeIds.length === 0) {
-        return Response.json({ ok: true, data: [], count: 0 })
-      }
-
-      where.ownerType = 'EMPLOYEE'
-      where.ownerId = { in: visibleEmployeeIds }
     } else if (auth.role === ROLES.EMPLOYEE) {
       if (!auth.employeeId) {
         return Response.json({ ok: true, data: [], count: 0 })

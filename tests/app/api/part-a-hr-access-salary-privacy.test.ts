@@ -165,7 +165,7 @@ describe('PART A - HR Access & Salary Privacy', () => {
       status: 'DRAFT',
     })
 
-    for (const forbiddenRole of [ROLES.HR, ROLES.MANAGER, ROLES.EMPLOYEE]) {
+    for (const forbiddenRole of [ROLES.HR, ROLES.EMPLOYEE]) {
       setAuthContext({ role: forbiddenRole, userId: `u_${forbiddenRole}` })
       const req = new Request('http://localhost:3000/api/payroll/run_1/exceptions')
       const res = await getExceptions(req, { params: Promise.resolve({ id: 'run_1' }) })
@@ -269,6 +269,7 @@ describe('PART A - HR Access & Salary Privacy', () => {
       totalNet: new Prisma.Decimal('90000.00'),
       lines: [],
     })
+    mockDb.payrollLine.findMany.mockResolvedValue([])
 
     mockDb.payrollRun.update.mockResolvedValue({
       id: 'run_123',

@@ -80,16 +80,16 @@ test.describe('Phase 12 Payroll Adjustments (#42)', () => {
     })
   })
 
-  test.describe('MANAGER', () => {
+  test.describe('Converted company admin', () => {
     test.use({ storageState: '.playwright/auth/manager.json' })
 
-    test('cannot see adjustment ledger on /payroll and is rejected (403) by adjustments API', async ({ page }) => {
+    test('can see the adjustment ledger and access the scoped API', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
       await page.goto('/payroll', { waitUntil: 'networkidle' })
-      await expect(page.getByRole('region', { name: 'Payroll Adjustments' })).toHaveCount(0)
+      await expect(page.getByRole('region', { name: 'Payroll Adjustments' })).toBeVisible()
 
       const res = await page.request.get('/api/payroll/adjustments')
-      expect(res.status()).toBe(403)
+      expect(res.status()).toBe(200)
     })
   })
 

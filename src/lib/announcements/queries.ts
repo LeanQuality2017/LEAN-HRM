@@ -109,7 +109,7 @@ export async function getDashboardAnnouncements(
       announcementWhere = { companyId: null }
     }
   } else {
-    // MANAGER, EMPLOYEE
+    // EMPLOYEE
     const employedCids = await getEmployedCompanyIds(auth)
     if (employedCids.length > 0) {
       announcementWhere = { OR: [{ companyId: null }, { companyId: { in: employedCids } }] }
@@ -135,7 +135,7 @@ export async function getAnnouncementsPageData({
   employeeId,
 }: AnnouncementsPageQueryInput): Promise<AnnouncementsPageData> {
   const isSuperAdmin = role === 'SUPER_ADMIN'
-  const canPost = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'].includes(role)
+  const canPost = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)
 
   const companyScope = isSuperAdmin
     ? null

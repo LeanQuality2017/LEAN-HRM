@@ -21,7 +21,8 @@ test.describe('Phase 2 Operations Ledger /dashboard', () => {
       await expect(page.getByRole('heading', { level: 2, name: 'Notifications' })).toBeVisible()
 
       const main = page.locator('main')
-      await expect(main.locator('a[href="/leaves/approvals"]')).toBeVisible()
+      // Owner-confirmed policy: HR does not get leave approval queue access (COMPANY_ADMIN & SUPER_ADMIN only)
+      await expect(main.locator('a[href="/leaves/approvals"]')).toHaveCount(0)
       await expect(main.locator('a[href="/work-reports"]')).toBeVisible()
       await expect(main.locator('a[href="/recruitment"]').first()).toBeVisible()
       await expect(main.getByText('Present today')).toBeVisible()

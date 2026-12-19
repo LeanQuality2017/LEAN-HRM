@@ -23,10 +23,10 @@ import {
 } from '@/lib/leave'
 
 export default async function LeavesPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
-  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'])
+  const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
   const { role, employeeId, administeredCompanyIds, employedCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
-  const isAdmin = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)
+  const isAdmin = ['SUPER_ADMIN', 'COMPANY_ADMIN'].includes(role)
   const sp = searchParams ? await searchParams : {}
   const page = Math.max(1, parseInt(sp.page || '1', 10) || 1)
   const pageSize = 25

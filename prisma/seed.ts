@@ -77,18 +77,20 @@ async function main() {
   const superAdmin = await mkUser('superadmin1@unihr.com', 'Super Admin 1', 'SUPER_ADMIN', '+91 90000 00000')
   const adminA = await mkUser('admin1@unihr.com', 'Admin 1', 'COMPANY_ADMIN')
   const hrA = await mkUser('hr1@unihr.com', 'HR 1', 'HR')
-  const mgrA = await mkUser('manager1@unihr.com', 'Manager 1', 'MANAGER')
+  const mgrA = await mkUser('manager1@unihr.com', 'Manager 1', 'COMPANY_ADMIN')
   const empA1 = await mkUser('employee1@unihr.com', 'Employee 1', 'EMPLOYEE')
   const empA2 = await mkUser('employee2@unihr.com', 'Employee 2', 'EMPLOYEE')
   const adminB = await mkUser('admin2@unihr.com', 'Admin 2', 'COMPANY_ADMIN')
   const hrB = await mkUser('hr2@unihr.com', 'HR 2', 'HR')
-  const mgrB = await mkUser('manager2@unihr.com', 'Manager 2', 'MANAGER')
+  const mgrB = await mkUser('manager2@unihr.com', 'Manager 2', 'COMPANY_ADMIN')
   const empB1 = await mkUser('employee3@unihr.com', 'Employee 3', 'EMPLOYEE')
   // Shared employee: works for BOTH LQS & LKE, single login
   const sharedU = await mkUser('employee4@unihr.com', 'Employee 4', 'EMPLOYEE')
 
   await db.userCompanyScope.createMany({
     data: [
+      { userId: mgrA.id, companyId: lqs.id },
+      { userId: mgrB.id, companyId: lke.id },
       { userId: adminA.id, companyId: lqs.id },
       { userId: hrA.id, companyId: lqs.id },
       { userId: adminB.id, companyId: lke.id },

@@ -127,7 +127,7 @@ async function main() {
           { id: 'tst_usr_adminA', email: 'adminA@test.local', name: 'Admin Alpha', role: 'COMPANY_ADMIN', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
           { id: 'tst_usr_adminB', email: 'adminB@test.local', name: 'Admin Beta', role: 'COMPANY_ADMIN', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
           { id: 'tst_usr_hrA', email: 'hrA@test.local', name: 'HR Alpha', role: 'HR', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
-          { id: 'tst_usr_mgrA', email: 'mgrA@test.local', name: 'Manager Alpha', role: 'MANAGER', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
+          { id: 'tst_usr_mgrA', email: 'mgrA@test.local', name: 'Manager Alpha', role: 'COMPANY_ADMIN', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
           { id: 'tst_usr_empA1', email: 'empA1@test.local', name: 'Employee A1', role: 'EMPLOYEE', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
           { id: 'tst_usr_empA2', email: 'empA2@test.local', name: 'Employee A2', role: 'EMPLOYEE', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
           { id: 'tst_usr_empShared', email: 'empShared@test.local', name: 'Shared Employee', role: 'EMPLOYEE', passwordHash: DETERMINISTIC_PASSWORD_HASH, isActive: true },
@@ -164,6 +164,7 @@ async function main() {
       // 6.5 UserCompanyScope (3)
       await tx.userCompanyScope.createMany({
         data: [
+          { id: 'tst_scope_mgrA_a', userId: 'tst_usr_mgrA', companyId: 'tst_cmp_a' },
           { id: 'tst_scope_adminA_a', userId: 'tst_usr_adminA', companyId: 'tst_cmp_a' },
           { id: 'tst_scope_hrA_a', userId: 'tst_usr_hrA', companyId: 'tst_cmp_a' },
           { id: 'tst_scope_adminB_b', userId: 'tst_usr_adminB', companyId: 'tst_cmp_b' },
@@ -303,7 +304,7 @@ async function main() {
       )
 
       const totalScopes = await tx.userCompanyScope.count()
-      assertCondition('R-10', totalScopes === 3, 'No unintended UserCompanyScope records exist')
+      assertCondition('R-10', totalScopes === 4, 'No unintended UserCompanyScope records exist')
 
       // 11. LeaveType company mapping
       const ltBAnnual = await tx.leaveType.findUnique({ where: { id: 'tst_lt_b_annual' } })

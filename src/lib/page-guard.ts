@@ -6,7 +6,7 @@ export function checkPageAccess(role: string, pathname: string): string | null {
   const path = pathname.split('?')[0].replace(/\/+$/, '') || '/'
 
   // Deny unknown or legacy non-staff roles
-  if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'].includes(role)) {
+  if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'].includes(role)) {
     return '/login'
   }
 
@@ -55,20 +55,20 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     return null
   }
 
-  // /leaves/approvals -> HR_ROLES (SUPER_ADMIN, COMPANY_ADMIN, HR)
+  // /leaves/approvals -> ADMIN_ROLES (SUPER_ADMIN, COMPANY_ADMIN only; HR cannot approve/reject leave)
   if (path === '/leaves/approvals' || path.startsWith('/leaves/approvals/')) {
-    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN'].includes(role)) {
       return '/dashboard'
     }
     return null
   }
 
-  // /employees, /recruitment -> HR_ROLES + MANAGER
+  // /employees, /recruitment -> HR_ROLES
   if (
     path === '/employees' || path.startsWith('/employees/') ||
     path === '/recruitment' || path.startsWith('/recruitment/')
   ) {
-    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER'].includes(role)) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)) {
       return '/dashboard'
     }
     return null
@@ -79,7 +79,7 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     if (!isPayrollEnabled()) {
       return '/dashboard'
     }
-    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'].includes(role)) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'].includes(role)) {
       return '/dashboard'
     }
     return null
@@ -101,7 +101,7 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     if (!isCompanyMailEnabled()) {
       return '/dashboard'
     }
-    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'].includes(role)) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'].includes(role)) {
       return '/dashboard'
     }
     return null
@@ -114,7 +114,7 @@ export function checkPageAccess(role: string, pathname: string): string | null {
   }
 
   // General staff modules (/attendance, /work-reports, /performance, /leaves) -> staff roles
-  if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'].includes(role)) {
+  if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'].includes(role)) {
     return '/dashboard'
   }
 

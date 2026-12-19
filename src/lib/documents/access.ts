@@ -11,7 +11,6 @@ import { ROLES, HR_ROLES } from '@/lib/constants'
  * `POST /api/documents/presign`:
  * - SUPER_ADMIN            : group-wide
  * - COMPANY_ADMIN / HR     : assigned companies only (UserCompanyScope)
- * - MANAGER                : own documents and direct reports only
  * - EMPLOYEE               : own documents only
  *
  * Every denial is reported as `404 Document not found` so a caller can never
@@ -42,16 +41,7 @@ export async function assertDocumentReadable(
       return notFound()
     }
 
-    if (auth.role === ROLES.MANAGER) {
-      const isSelf = Boolean(auth.employeeId) && auth.employeeId === document.ownerId
-      const isReportee =
-        Boolean(auth.employeeId) &&
-        (await db.employee.count({
-          where: { id: document.ownerId, managerId: auth.employeeId },
-        })) > 0
-      if (isSelf || isReportee) return
-      return notFound()
-    }
+
 
     if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
       const administeredIds = await getAdministeredCompanyIds(auth)

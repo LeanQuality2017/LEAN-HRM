@@ -20,6 +20,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       findMany: vi.fn(),
       update: vi.fn(),
     },
+    payrollLine: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
     payroll: {
       updateMany: vi.fn(),
     },
@@ -67,6 +70,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'audit_1' }),
     },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 
@@ -99,6 +103,11 @@ vi.mock('@/lib/api-auth', async (importOriginal) => {
 
 vi.mock('@/lib/attendance/lock', () => ({
   assertAttendanceNotLocked: vi.fn().mockResolvedValue(undefined),
+  lockPayrollRunRow: vi.fn(async () => {
+    const rows = await mockDb.$queryRaw()
+    return Array.isArray(rows) ? rows[0] ?? null : null
+  }),
+  lockPayrollRunForDate: vi.fn().mockResolvedValue(null),
 }))
 
 vi.mock('@/lib/payroll/exceptions', () => ({
@@ -137,6 +146,15 @@ describe('PART F - Minimal UI Endpoints & Backend Support', () => {
       year: 2026,
       status: 'DRAFT',
     })
+    mockDb.$queryRaw.mockResolvedValue([
+      {
+        id: 'run_1',
+        companyId: 'comp_alpha',
+        month: 10,
+        year: 2026,
+        status: 'DRAFT',
+      },
+    ])
 
     mockDb.attendance.upsert.mockResolvedValue({
       id: 'att_1',
@@ -182,6 +200,15 @@ describe('PART F - Minimal UI Endpoints & Backend Support', () => {
       year: 2026,
       status: 'DRAFT',
     })
+    mockDb.$queryRaw.mockResolvedValue([
+      {
+        id: 'run_1',
+        companyId: 'comp_alpha',
+        month: 10,
+        year: 2026,
+        status: 'DRAFT',
+      },
+    ])
 
     const req = new Request('http://localhost:3000/api/payroll/run_1/exceptions')
     const res = await getExceptions(req, { params: Promise.resolve({ id: 'run_1' }) })

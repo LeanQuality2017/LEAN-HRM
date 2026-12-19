@@ -44,17 +44,6 @@ export async function GET(req: Request) {
           if (auth.employeeId !== ownerId) {
             throw new ApiError(403, 'Forbidden: cannot view documents of another employee')
           }
-        } else if (auth.role === ROLES.MANAGER) {
-          const isSelf = auth.employeeId === ownerId
-          const isReportee = Boolean(
-            auth.employeeId &&
-              (await db.employee.count({
-                where: { id: ownerId, managerId: auth.employeeId },
-              })) > 0
-          )
-          if (!isSelf && !isReportee) {
-            throw new ApiError(403, 'Forbidden: cannot view documents outside direct reports')
-          }
         } else if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
           const administeredIds = await getAdministeredCompanyIds(auth)
           const inScope = (
@@ -109,18 +98,6 @@ export async function GET(req: Request) {
           { ownerType: 'COMPANY', ownerId: { in: administeredIds } },
           { ownerType: 'EMPLOYEE', ownerId: { in: employeeIds } },
         ]
-      } else if (auth.role === ROLES.MANAGER) {
-        const reporteeIds = auth.employeeId
-          ? (
-              await db.employee.findMany({
-                where: { managerId: auth.employeeId },
-                select: { id: true },
-              })
-            ).map((e) => e.id)
-          : []
-        const visibleEmployeeIds = auth.employeeId ? [auth.employeeId, ...reporteeIds] : []
-        where.ownerType = 'EMPLOYEE'
-        where.ownerId = { in: visibleEmployeeIds }
       } else if (auth.role === ROLES.EMPLOYEE) {
         if (!auth.employeeId) {
           return Response.json({ ok: true, data: [], total: 0, page, pageSize })

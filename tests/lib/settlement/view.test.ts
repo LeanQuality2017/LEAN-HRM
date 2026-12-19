@@ -81,7 +81,7 @@ function makeRow(): FullAndFinalCaseViewInput {
 describe('Full and Final case views', () => {
   it('grants amounts only to SUPER_ADMIN', () => {
     expect(canViewFullAndFinalAmounts(ROLES.SUPER_ADMIN)).toBe(true)
-    for (const role of [ROLES.HR, ROLES.COMPANY_ADMIN, ROLES.MANAGER, ROLES.EMPLOYEE, 'STUDENT']) {
+    for (const role of [ROLES.HR, ROLES.COMPANY_ADMIN, ROLES.EMPLOYEE, 'STUDENT']) {
       expect(canViewFullAndFinalAmounts(role)).toBe(false)
     }
   })

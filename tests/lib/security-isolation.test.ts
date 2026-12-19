@@ -706,7 +706,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         name: 'Company Admin Alpha',
       })
 
-      mockDb.payrollRun.findUnique.mockResolvedValueOnce({
+      mockDb.payrollRun.findUnique.mockResolvedValue({
         id: 'run_001',
         companyId: 'comp_alpha',
         month: 11,
@@ -718,6 +718,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         totalDeductions: 5000,
         totalStatutory: 3000,
       })
+      mockDb.payrollLine.findMany.mockResolvedValue([])
       mockDb.userCompanyScope.findMany.mockResolvedValueOnce([{ companyId: 'comp_alpha' }])
       mockDb.payrollRun.update.mockResolvedValueOnce({
         id: 'run_001',
@@ -972,7 +973,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         isActive: true,
       })
 
-      mockDb.payrollRun.findUnique.mockResolvedValueOnce({
+      mockDb.payrollRun.findUnique.mockResolvedValue({
         id: 'run_001',
         companyId: 'comp_alpha',
         month: 11,
@@ -984,6 +985,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         totalDeductions: 5000,
         totalStatutory: 3000,
       })
+      mockDb.payrollLine.findMany.mockResolvedValue([])
       mockDb.employee.findMany.mockResolvedValueOnce([])
 
       mockDb.payrollRun.update.mockResolvedValueOnce({

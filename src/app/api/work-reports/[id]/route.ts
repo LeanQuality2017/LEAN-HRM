@@ -18,9 +18,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(report.companyId, scopedIds)
 
-    if (auth.role === 'MANAGER' && auth.employeeId && report.employee.managerId !== auth.employeeId) {
-      throw new ApiError(403, 'You can only review reports of your direct reports')
-    }
+
 
     const { updated, comment } = await db.$transaction(async (tx) => {
       const comm = await tx.workReportComment.create({
