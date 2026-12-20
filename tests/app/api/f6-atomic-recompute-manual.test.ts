@@ -11,6 +11,12 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     company: {
       findUnique: vi.fn(),
     },
+    companyPayRule: {
+      findUnique: vi.fn(),
+    },
+    companyPayRuleVersion: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     payrollRun: {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
@@ -109,6 +115,17 @@ describe('F6: Atomic Recompute Lock & Manual Line Preservation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setAuthContext({ role: ROLES.SUPER_ADMIN, userId: 'u_admin' })
+    mockDb.companyPayRule.findUnique.mockResolvedValue({
+      workingDaysBasis: 'CALENDAR',
+      lopDivisor: null,
+      otMultiplier: new Prisma.Decimal('0.00'),
+      payrollCutoffDay: 31,
+      regularisationWindowDays: 7,
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+      lopDeductionMode: 'BASIC',
+    })
+    mockDb.companyPayRuleVersion.findMany.mockResolvedValue([])
     mockDb.payrollLine.aggregate.mockResolvedValue({
       _sum: {
         gross: new Prisma.Decimal('50000.00'),
