@@ -120,8 +120,19 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
     return new Request('http://localhost:3001/api/fees', { method: 'DELETE' })
   }
 
-  it('records cash payment with allocated receipt, string amount, and ignores client companyId', async () => {
+  it('records cash payment with allocated receipt, string amount, ignores client companyId, and denies HR collection', async () => {
     currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const hrAttempt = await feesPOST(jsonReq('http://localhost:3001/api/fees', 'POST', {
+      companyId: instBId,
+      studentId: studentAId,
+      courseId: courseAId,
+      amount: '4000.00',
+      method: 'CASH',
+      idempotencyKey: randomUUID(),
+    }))
+    expect(hrAttempt.status).toBe(403)
+
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     const key = randomUUID()
     const res = await feesPOST(jsonReq('http://localhost:3001/api/fees', 'POST', {
       companyId: instBId,
@@ -152,7 +163,7 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
   })
 
   it('rejects over-cap payments and skips cap when course fee is 0', async () => {
-    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     const over = await feesPOST(jsonReq('http://localhost:3001/api/fees', 'POST', {
       studentId: studentAId,
       courseId: courseAId,
@@ -176,7 +187,7 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
   })
 
   it('enforces unique UPI references and duplicate cheque numbers', async () => {
-    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     const first = await feesPOST(jsonReq('http://localhost:3001/api/fees', 'POST', {
       studentId: studentAId,
       courseId: courseAId,
@@ -197,8 +208,8 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
     expect(dup.status).toBe(409)
   })
 
-  it('keeps cheques pending until cleared and excludes bounced from net', async () => {
-    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+  it('keeps cheques pending until cleared by admin, excludes bounced from net, and denies HR cheque actions', async () => {
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     const cheque = await feesPOST(jsonReq('http://localhost:3001/api/fees', 'POST', {
       studentId: studentAId,
       courseId: courseAId,
@@ -225,6 +236,14 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
       idempotencyKey: randomUUID(),
     }))
     const bounceId = (await bounceOther.json()).data.id
+
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const hrClear = await feesChequePOST(jsonReq(`http://localhost:3001/api/fees/${chequeId}/cheque`, 'POST', { action: 'CLEAR' }), { params: Promise.resolve({ id: chequeId }) })
+    expect(hrClear.status).toBe(403)
+    const hrBounce = await feesChequePOST(jsonReq(`http://localhost:3001/api/fees/${bounceId}/cheque`, 'POST', { action: 'BOUNCE' }), { params: Promise.resolve({ id: bounceId }) })
+    expect(hrBounce.status).toBe(403)
+
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     const bounced = await feesChequePOST(jsonReq(`http://localhost:3001/api/fees/${bounceId}/cheque`, 'POST', { action: 'BOUNCE' }), { params: Promise.resolve({ id: bounceId }) })
     expect(bounced.status).toBe(200)
     expect((await bounced.json()).data.status).toBe('BOUNCED')
@@ -234,30 +253,43 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
     expect((await cleared.json()).data.status).toBe('CONFIRMED')
   })
 
-  it('refunds, restores refundable on void, and forbids HR void', async () => {
+  it('disables new refunds for all roles while preserving historical refund void rules', async () => {
+    for (const user of [
+      { id: hrAUserId, role: 'HR', employeeId: null },
+      { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null },
+      { id: saUserId, role: 'SUPER_ADMIN', employeeId: null },
+    ]) {
+      currentAuthUser = user
+      const blocked = await feesRefundPOST(jsonReq('http://localhost:3001/api/fees/refund', 'POST', {
+        paymentId,
+        amount: '500.00',
+        method: 'CASH',
+        reason: 'New refund must be blocked',
+        idempotencyKey: randomUUID(),
+      }))
+      expect(blocked.status).toBe(403)
+    }
+
+    // Seed a historical refund directly to verify legacy records stay voidable by admins only
+    const historicalRefund = await db.feePayment.create({
+      data: {
+        companyId: instAId,
+        studentId: studentAId,
+        courseId: courseAId,
+        kind: 'REFUND',
+        status: 'CONFIRMED',
+        amount: '500.00',
+        method: 'CASH',
+        invoiceNo: `B3A/R/HIST/${suffix}`,
+        refundOfId: paymentId,
+        reason: 'Historical refund fixture',
+        paidAt: new Date('2026-04-15T10:00:00.000Z'),
+        receivedById: adminAUserId,
+      },
+    })
+    refundId = historicalRefund.id
+
     currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
-    const refund = await feesRefundPOST(jsonReq('http://localhost:3001/api/fees/refund', 'POST', {
-      paymentId,
-      amount: '500.00',
-      method: 'CASH',
-      reason: 'Student dropped module',
-      idempotencyKey: randomUUID(),
-    }))
-    expect(refund.status).toBe(201)
-    const refundJson = await refund.json()
-    expect(refundJson.data.kind).toBe('REFUND')
-    expect(refundJson.data.amount).toBe('500.00')
-    refundId = refundJson.data.id
-
-    const overRefund = await feesRefundPOST(jsonReq('http://localhost:3001/api/fees/refund', 'POST', {
-      paymentId,
-      amount: '4000.00',
-      method: 'CASH',
-      reason: 'Too much refund attempted',
-      idempotencyKey: randomUUID(),
-    }))
-    expect(overRefund.status).toBe(409)
-
     const hrVoid = await feesVoidPOST(jsonReq(`http://localhost:3001/api/fees/${refundId}/void`, 'POST', { reason: 'HR should not void' }), { params: Promise.resolve({ id: refundId }) })
     expect(hrVoid.status).toBe(403)
 
@@ -265,16 +297,6 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
     const voided = await feesVoidPOST(jsonReq(`http://localhost:3001/api/fees/${refundId}/void`, 'POST', { reason: 'Refund entered in error' }), { params: Promise.resolve({ id: refundId }) })
     expect(voided.status).toBe(200)
     expect((await voided.json()).data.status).toBe('VOID')
-
-    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
-    const refundAgain = await feesRefundPOST(jsonReq('http://localhost:3001/api/fees/refund', 'POST', {
-      paymentId,
-      amount: '500.00',
-      method: 'CASH',
-      reason: 'Valid refund after void',
-      idempotencyKey: randomUUID(),
-    }))
-    expect(refundAgain.status).toBe(201)
   })
 
   it('DELETE authenticates first then returns 405 for every role', async () => {
@@ -299,7 +321,7 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
   })
 
   it('blocks CARD method, future paidAt, and cross-institute student/course pairs', async () => {
-    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     expect((await feesPOST(jsonReq('http://localhost:3001/api/fees', 'POST', {
       studentId: studentAId,
       courseId: courseAId,

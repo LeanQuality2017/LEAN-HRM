@@ -184,18 +184,19 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   },
   '/api/fees': {
     GET: HR_ROLES,
-    POST: HR_ROLES,
+    POST: ADMIN_ROLES,
     PATCH: HR_ROLES,
     DELETE: 'SESSION_ONLY',
   },
   '/api/fees/[id]/cheque': {
-    POST: HR_ROLES,
+    POST: ADMIN_ROLES,
   },
   '/api/fees/[id]/void': {
     POST: ADMIN_ROLES,
   },
   '/api/fees/refund': {
-    POST: HR_ROLES,
+    // New refunds are disabled for all roles by policy; historical records remain readable.
+    POST: [],
   },
   '/api/health': {
     // Public liveness probe for Docker/load-balancer healthchecks

@@ -15,6 +15,8 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       update: vi.fn(),
     },
     placement: {
+      count: vi.fn(),
+      aggregate: vi.fn(),
       findUnique: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
@@ -307,6 +309,10 @@ describe('Institute money API boundaries', () => {
   })
 
   it('PlacementsPage averages recorded salaries and renders null salaries as unavailable', async () => {
+    mockDb.placement.count.mockResolvedValue(3)
+    mockDb.placement.aggregate.mockResolvedValue({
+      _sum: { salary: new Prisma.Decimal('70000') }, _count: { salary: 2 },
+    })
     mockDb.placement.findMany.mockResolvedValue([
       {
         id: 'placement_1', companyId: 'inst_1', companyName: 'A', role: 'Developer',
@@ -329,12 +335,21 @@ describe('Institute money API boundaries', () => {
 
     const markup = renderToStaticMarkup(await PlacementsPage())
 
+    expect(mockDb.placement.aggregate).toHaveBeenCalledWith({
+      where: { ...mockDb.placement.findMany.mock.calls[0][0].where, salary: { not: null } },
+      _sum: { salary: true },
+      _count: { salary: true },
+    })
     expect(markup).toContain('₹35,000.00')
     expect(markup).toContain('No Salary Ltd')
     expect(markup).toContain('—')
   })
 
   it('PlacementsPage renders unavailable Avg CTC when all salaries are null', async () => {
+    mockDb.placement.count.mockResolvedValue(1)
+    mockDb.placement.aggregate.mockResolvedValue({
+      _sum: { salary: null }, _count: { salary: 0 },
+    })
     mockDb.placement.findMany.mockResolvedValue([{
       id: 'placement_1', companyId: 'inst_1', companyName: 'No Salary Ltd', role: 'Developer',
       salary: null, placedAt: new Date('2026-11-03'), status: 'PLACED',

@@ -33,22 +33,11 @@ const recordFeeSchema = z.object({
   chequeDate: z.string().trim(),
 })
 
-const refundFeeSchema = z.object({
-  amount: z.string().trim().min(1, 'Amount is required'),
-  method: z.string().trim().min(1),
-  reason: z.string().trim().min(FEE_REASON_MIN, `Reason must be at least ${FEE_REASON_MIN} characters`),
-  reference: z.string().trim(),
-  chequeNo: z.string().trim(),
-  chequeBank: z.string().trim(),
-  chequeDate: z.string().trim(),
-})
-
 const voidFeeSchema = z.object({
   reason: z.string().trim().min(FEE_REASON_MIN, `Reason must be at least ${FEE_REASON_MIN} characters`),
 })
 
 type RecordFeeValues = z.infer<typeof recordFeeSchema>
-type RefundFeeValues = z.infer<typeof refundFeeSchema>
 type VoidFeeValues = z.infer<typeof voidFeeSchema>
 
 export function RecordFeeButton({ students, courses }: { students: StudentOption[]; courses: CourseOption[] }) {
@@ -179,124 +168,6 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)} disabled={isSubmitting}>Cancel</Button>
             <Button type="submit" disabled={isSubmitting} className="min-h-11">
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Record
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-export function RefundButton({ paymentId, maxAmount }: { paymentId: string; maxAmount: string }) {
-  const router = useRouter()
-  const [open, setOpen] = useState(false)
-  const [serverError, setServerError] = useState<string | null>(null)
-  const initialValues: RefundFeeValues = { amount: maxAmount, method: 'CASH', reason: '', reference: '', chequeNo: '', chequeBank: '', chequeDate: '' }
-  const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<RefundFeeValues>({
-    resolver: zodResolver(refundFeeSchema),
-    defaultValues: initialValues,
-  })
-  const [method, reason] = useWatch({ control, name: ['method', 'reason'] })
-  const alertMessage = Object.values(errors)[0]?.message || serverError
-
-  async function onSubmit(values: RefundFeeValues) {
-    setServerError(null)
-    try {
-      const payload: Record<string, string> = {
-        paymentId,
-        amount: values.amount,
-        method: values.method,
-        reason: values.reason,
-        idempotencyKey: newIdempotencyKey(),
-      }
-      if (values.method === 'UPI' || values.method === 'BANK_TRANSFER') payload.reference = values.reference
-      if (values.method === 'CHEQUE') {
-        payload.chequeNo = values.chequeNo
-        payload.chequeBank = values.chequeBank
-        payload.chequeDate = values.chequeDate
-      }
-      const res = await fetch('/api/fees/refund', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        const msg = json.error || 'Failed to record refund'
-        const matched = /^(amount|method|reason|reference|chequeNo|chequeBank|chequeDate):\s*(.+)$/i.exec(msg)
-        if (matched) setError(matched[1] as keyof RefundFeeValues, { message: matched[2] })
-        setServerError(msg)
-        return toast({ title: 'Error', description: msg, variant: 'destructive' })
-      }
-      toast({ title: 'Refund recorded', description: `Receipt ${json.data.receiptNo || json.data.invoiceNo}` })
-      setOpen(false)
-      router.refresh()
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to record refund'
-      setServerError(msg)
-      toast({ title: 'Error', description: msg, variant: 'destructive' })
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { setOpen(next); setServerError(null); clearErrors(); if (next) reset(initialValues) }}>
-      <DialogTrigger asChild>
-        <Button type="button" size="sm" variant="outline" className="min-h-11">Refund</Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Record refund</DialogTitle>
-          <DialogDescription>Refundable balance {maxAmount}. Voiding a refund later restores this balance.</DialogDescription>
-        </DialogHeader>
-        <form className="space-y-3" onSubmit={handleSubmit(onSubmit, (errs) => { toast({ title: Object.values(errs)[0]?.message || 'Check refund details', variant: 'destructive' }) })}>
-          {alertMessage && (
-            <p role="alert" aria-live="polite" className="text-xs text-destructive border border-destructive/30 bg-destructive/5 rounded-md px-3 py-2">
-              {alertMessage}
-            </p>
-          )}
-          <div className="space-y-1.5">
-            <Label htmlFor={`refund-amount-${paymentId}`}>Amount (₹)</Label>
-            <Input id={`refund-amount-${paymentId}`} inputMode="decimal" className="min-h-11" autoFocus aria-invalid={Boolean(errors.amount)} {...register('amount')} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={`refund-method-${paymentId}`}>Method</Label>
-            <Controller name="method" control={control} render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger id={`refund-method-${paymentId}`} name="method" className="min-h-11"><SelectValue /></SelectTrigger>
-                <SelectContent>{FEE_PAYMENT_METHODS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
-              </Select>
-            )} />
-          </div>
-          {(method === 'UPI' || method === 'BANK_TRANSFER') && (
-            <div className="space-y-1.5">
-              <Label htmlFor={`refund-ref-${paymentId}`}>Reference</Label>
-              <Input id={`refund-ref-${paymentId}`} className="min-h-11" {...register('reference')} />
-            </div>
-          )}
-          {method === 'CHEQUE' && (
-            <>
-              <div className="space-y-1.5">
-                <Label htmlFor={`refund-cheque-no-${paymentId}`}>Cheque number</Label>
-                <Input id={`refund-cheque-no-${paymentId}`} className="min-h-11" {...register('chequeNo')} />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor={`refund-cheque-bank-${paymentId}`}>Bank</Label>
-                <Input id={`refund-cheque-bank-${paymentId}`} className="min-h-11" {...register('chequeBank')} />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor={`refund-cheque-date-${paymentId}`}>Cheque date</Label>
-                <Input id={`refund-cheque-date-${paymentId}`} type="date" className="min-h-11" {...register('chequeDate')} />
-              </div>
-            </>
-          )}
-          <div className="space-y-1.5">
-            <Label htmlFor={`refund-reason-${paymentId}`}>Reason</Label>
-            <Input id={`refund-reason-${paymentId}`} className="min-h-11" aria-invalid={Boolean(errors.reason)} {...register('reason')} />
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {reason.trim().length}/{FEE_REASON_MIN} characters
-              {reason.trim().length < FEE_REASON_MIN ? ` · Reason must be at least ${FEE_REASON_MIN} characters` : ''}
-            </p>
-          </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="outline" className="min-h-11" onClick={() => setOpen(false)} disabled={isSubmitting}>Cancel</Button>
-            <Button type="submit" disabled={isSubmitting || reason.trim().length < FEE_REASON_MIN} className="min-h-11">
-              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Record refund
             </Button>
           </div>
         </form>
