@@ -14,6 +14,57 @@ describe.skipIf(!TEST_DB_URL)('getCompanyPayrollReadiness integration (unihr_tes
   let compReadyId = ''
   let compReviewId = ''
   let compEmptyId = ''
+  let compSentinelId = ''
+  let empIds: string[] = []
+
+  async function snapshotScopedState(companyIds: string[], employeeIds: string[]) {
+    const [payRules, structures, statutory] = await Promise.all([
+      prisma.companyPayRule.findMany({
+        where: { companyId: { in: companyIds } },
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          companyId: true,
+          workingDaysBasis: true,
+          lopDeductionMode: true,
+          otMultiplier: true,
+          payrollCutoffDay: true,
+          regularisationWindowDays: true,
+          currency: true,
+          timezone: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.salaryStructure.findMany({
+        where: { OR: [{ companyId: { in: companyIds } }, { employeeId: { in: employeeIds } }] },
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          companyId: true,
+          employeeId: true,
+          effectiveFrom: true,
+          effectiveTo: true,
+          versionNumber: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.statutoryProfile.findMany({
+        where: { employeeId: { in: employeeIds } },
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          employeeId: true,
+          pfApplicable: true,
+          pfCeiling: true,
+          esiApplicable: true,
+          ptState: true,
+          tdsRegime: true,
+          updatedAt: true,
+        },
+      }),
+    ])
+    return { payRules, structures, statutory }
+  }
 
   async function createSyntheticEmployee(code: string, userEmail: string) {
     const user = await prisma.user.create({
@@ -37,7 +88,7 @@ describe.skipIf(!TEST_DB_URL)('getCompanyPayrollReadiness integration (unihr_tes
   }
 
   beforeAll(async () => {
-    const [cUnconf, cReady, cReview, cEmpty] = await Promise.all([
+    const [cUnconf, cReady, cReview, cEmpty, cSentinel] = await Promise.all([
       prisma.company.create({
         data: { code: `U_${suffix}`.slice(0, 20), name: 'Test Unconfigured Co', type: 'NORMAL', timezone: 'Asia/Kolkata' },
       }),
@@ -50,12 +101,16 @@ describe.skipIf(!TEST_DB_URL)('getCompanyPayrollReadiness integration (unihr_tes
       prisma.company.create({
         data: { code: `E_${suffix}`.slice(0, 20), name: 'Test Empty Co', type: 'NORMAL', timezone: 'Asia/Kolkata' },
       }),
+      prisma.company.create({
+        data: { code: `S_${suffix}`.slice(0, 20), name: 'Test Sentinel Co', type: 'NORMAL', timezone: 'Asia/Kolkata' },
+      }),
     ])
 
     compUnconfiguredId = cUnconf.id
     compReadyId = cReady.id
     compReviewId = cReview.id
     compEmptyId = cEmpty.id
+    compSentinelId = cSentinel.id
 
     await prisma.companyPayRule.createMany({
       data: [
@@ -74,6 +129,16 @@ describe.skipIf(!TEST_DB_URL)('getCompanyPayrollReadiness integration (unihr_tes
           workingDaysBasis: 'FIXED_30',
           lopDeductionMode: 'BASIC',
           otMultiplier: new Prisma.Decimal('1.50'),
+          payrollCutoffDay: 31,
+          regularisationWindowDays: 7,
+          currency: 'INR',
+          timezone: 'Asia/Kolkata',
+        },
+        {
+          companyId: compSentinelId,
+          workingDaysBasis: 'FIXED_30',
+          lopDeductionMode: 'BASIC',
+          otMultiplier: new Prisma.Decimal('0.00'),
           payrollCutoffDay: 31,
           regularisationWindowDays: 7,
           currency: 'INR',
@@ -124,38 +189,58 @@ describe.skipIf(!TEST_DB_URL)('getCompanyPayrollReadiness integration (unihr_tes
       data: { employeeId: empDup.id, tdsRegime: '', ptState: 'TN' },
     })
 
+    // Controlled sentinel employee in an unrelated company to catch cross-company writes
+    const empSentinel = await createSyntheticEmployee(`EMP_S_${suffix}`, `s_${suffix}@example.invalid`)
+    await prisma.salaryStructure.create({
+      data: {
+        companyId: compSentinelId,
+        employeeId: empSentinel.id,
+        effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
+        components: {
+          create: [{ name: 'BASIC', type: 'EARNING', amount: new Prisma.Decimal('25000.00') }],
+        },
+      },
+    })
+    await prisma.statutoryProfile.create({
+      data: { employeeId: empSentinel.id, tdsRegime: 'NEW', ptState: 'TN' },
+    })
+
+    empIds = [empValid.id, empMissing.id, empDup.id, empSentinel.id]
+
     await prisma.employeeCompanyAssignment.createMany({
       data: [
         { employeeId: empValid.id, companyId: compReadyId, isPrimary: true },
         { employeeId: empValid.id, companyId: compReviewId, isPrimary: false },
         { employeeId: empMissing.id, companyId: compUnconfiguredId, isPrimary: true },
         { employeeId: empDup.id, companyId: compReviewId, isPrimary: true },
+        { employeeId: empSentinel.id, companyId: compSentinelId, isPrimary: true },
       ],
     })
   })
 
   afterAll(async () => {
-    const compIds = [compUnconfiguredId, compReadyId, compReviewId, compEmptyId].filter(Boolean)
+    const compIds = [compUnconfiguredId, compReadyId, compReviewId, compEmptyId, compSentinelId].filter(Boolean)
     const users = await prisma.user.findMany({
       where: { email: { endsWith: `${suffix}@example.invalid` } },
       select: { id: true },
     })
     const userIds = users.map((u) => u.id)
+    if (compIds.length > 0) {
+      await prisma.salaryStructure.deleteMany({ where: { companyId: { in: compIds } } })
+    }
     if (userIds.length > 0) {
       await prisma.employee.deleteMany({ where: { userId: { in: userIds } } })
       await prisma.user.deleteMany({ where: { id: { in: userIds } } })
     }
     if (compIds.length > 0) {
-      await prisma.salaryStructure.deleteMany({ where: { companyId: { in: compIds } } })
       await prisma.company.deleteMany({ where: { id: { in: compIds } } })
     }
     await prisma.$disconnect()
   })
 
   it('evaluates company-scoped readiness without mutating DB state', async () => {
-    const beforePayRules = await prisma.companyPayRule.count()
-    const beforeStructures = await prisma.salaryStructure.count()
-    const beforeStatutory = await prisma.statutoryProfile.count()
+    const scopedCompanyIds = [compUnconfiguredId, compReadyId, compReviewId, compEmptyId, compSentinelId]
+    const beforeSnapshot = await snapshotScopedState(scopedCompanyIds, empIds)
 
     const [rUnconf, rReady, rReview, rEmpty] = await Promise.all([
       getCompanyPayrollReadiness(compUnconfiguredId, { client: prisma }),
@@ -185,9 +270,8 @@ describe.skipIf(!TEST_DB_URL)('getCompanyPayrollReadiness integration (unihr_tes
     expect(rEmpty?.salary.activeEmployees).toBe(0)
     expect(rEmpty?.overallStatus).toBe('NOT_CONFIGURED')
 
-    // Zero database mutation check
-    expect(await prisma.companyPayRule.count()).toBe(beforePayRules)
-    expect(await prisma.salaryStructure.count()).toBe(beforeStructures)
-    expect(await prisma.statutoryProfile.count()).toBe(beforeStatutory)
+    // Zero database mutation check (fixture-scoped + sentinel company, detects inserts/updates/deletes)
+    const afterSnapshot = await snapshotScopedState(scopedCompanyIds, empIds)
+    expect(afterSnapshot).toEqual(beforeSnapshot)
   })
 })
