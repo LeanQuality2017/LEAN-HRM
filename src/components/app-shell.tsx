@@ -8,7 +8,7 @@ import { signOut } from 'next-auth/react'
 import { cn } from '@/lib/utils'
 import { ROLE_LABELS } from '@/lib/constants'
 import {
-  LayoutDashboard, Building2, Users, Package, BookMarked, CalendarCheck, CalendarX, FileText, Wallet,
+  LayoutDashboard, Building2, Users, Package, BookMarked, CalendarCheck, CalendarX, FileText, Wallet, IndianRupee,
   Briefcase, Target, GraduationCap, BookOpen, ReceiptIndianRupee, ClipboardCheck,
   Handshake, Megaphone, Mail, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, Circle, Settings, Search, ChevronRight, type LucideIcon,
 } from 'lucide-react'
@@ -46,11 +46,13 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/settings/shifts': Clock,
   '/settings/week-off': CalendarOff,
   '/settings/leave-accrual': CalendarCheck,
+  '/settings/payroll': Wallet,
   '/attendance': CalendarCheck,
   '/leaves': CalendarX,
   '/leaves/approvals': ClipboardCheck,
   '/settings/holidays': CalendarOff,
   '/work-reports': FileText,
+  '/salary-zone': IndianRupee,
   '/payroll': Wallet,
   '/payroll/settlement': FileCheck2,
   '/recruitment': Briefcase,
@@ -136,6 +138,7 @@ const sections = [
   { label: 'Employees', Icon: Users, paths: ['/employees'] },
   { label: 'Attendance', Icon: CalendarCheck, paths: ['/attendance'] },
   { label: 'Leaves', Icon: CalendarX, paths: ['/leaves', '/leaves/approvals'] },
+  { label: 'SalaryZone', Icon: IndianRupee, paths: ['/salary-zone'] },
   { label: 'Payroll', Icon: Wallet, paths: ['/payroll', '/payroll/settlement'] },
   { label: 'Recruitment', Icon: Briefcase, paths: ['/recruitment'] },
   { label: 'Performance', Icon: Target, paths: ['/performance'] },
@@ -143,7 +146,7 @@ const sections = [
   { label: 'Resources', Icon: Package, paths: ['/assets', '/training'] },
   { label: 'Institute', Icon: GraduationCap, paths: ['/institute/students', '/institute/courses', '/institute/fees', '/institute/assessments', '/institute/placements'] },
   { label: 'Communication', Icon: Mail, paths: ['/announcements', '/company-mail'] },
-  { label: 'Settings', Icon: Settings, paths: ['/accounts', '/settings/shifts', '/settings/holidays', '/settings/week-off', '/settings/leave-accrual', '/audit'] },
+  { label: 'Settings', Icon: Settings, paths: ['/accounts', '/settings/shifts', '/settings/holidays', '/settings/week-off', '/settings/leave-accrual', '/settings/payroll', '/audit'] },
 ]
 
 function visiblePages(role: string, modules?: EnabledModules) {

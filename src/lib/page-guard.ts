@@ -74,6 +74,14 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     return null
   }
 
+  // /salary-zone -> personal self-service salary view for all staff roles (independent of operational payroll gate)
+  if (path === '/salary-zone' || path.startsWith('/salary-zone/')) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'].includes(role)) {
+      return '/dashboard'
+    }
+    return null
+  }
+
   // /payroll -> gated unless enabled; staff roles (employees can view their own payslips, HR can manage)
   if (path === '/payroll' || path.startsWith('/payroll/')) {
     if (!isPayrollEnabled()) {
@@ -104,6 +112,12 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'].includes(role)) {
       return '/dashboard'
     }
+    return null
+  }
+
+  // /settings/payroll -> SUPER_ADMIN, COMPANY_ADMIN only (read-only readiness workspace; HR and EMPLOYEE denied)
+  if (path === '/settings/payroll' || path.startsWith('/settings/payroll/')) {
+    if (!['SUPER_ADMIN', 'COMPANY_ADMIN'].includes(role)) return '/dashboard'
     return null
   }
 
