@@ -1,0 +1,4 @@
+CREATE TABLE "SalaryNotificationDelivery" (
+  "structureId" TEXT PRIMARY KEY REFERENCES "SalaryStructure"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "deliveredAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

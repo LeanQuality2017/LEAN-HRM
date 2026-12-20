@@ -116,6 +116,45 @@ test.describe('Phase 08B.4D.4C SalaryZone Employee Self-Service', () => {
     await prisma.$disconnect()
   })
 
+  test('salary inbox opens the masked structure and marks only its item read', async ({ browser }) => {
+    const { userId } = await prisma.employee.findUniqueOrThrow({ where: { id: employeeId } })
+    const ctx = await browser.newContext({ storageState: '.playwright/auth/employee.json' })
+    const page = await ctx.newPage()
+    try {
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 850 })
+        const item = await prisma.notification.create({ data: {
+          userId, title: 'Salary revision effective', link: '/salary-zone',
+        } })
+        try {
+          const other = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+          try {
+            const response = await other.request.get('/api/notifications')
+            expect(response.ok()).toBe(true)
+            expect((await response.json()).data).not.toContainEqual(expect.objectContaining({ id: item.id }))
+            const attempt = await other.request.patch('/api/notifications', { data: { id: item.id } })
+            expect(attempt.ok()).toBe(true)
+            expect((await prisma.notification.findUniqueOrThrow({ where: { id: item.id } })).isRead).toBe(false)
+          } finally {
+            await other.close()
+          }
+          await page.goto('/dashboard#notifications')
+          const inbox = page.locator('#notifications')
+          await expect(inbox.getByText('Mark all read')).toBeVisible()
+          await expect(inbox.getByText(/^[1-9]\d*$/)).toBeVisible()
+          await inbox.getByRole('button', { name: 'View SalaryZone' }).first().click()
+          await expect(page).toHaveURL(/salary-zone$/)
+          await expect(page.getByText('₹ ••••••').first()).toBeVisible()
+          expect((await prisma.notification.findUniqueOrThrow({ where: { id: item.id } })).isRead).toBe(true)
+        } finally {
+          await prisma.notification.deleteMany({ where: { id: item.id } })
+        }
+      }
+    } finally {
+      await ctx.close()
+    }
+  })
+
   test('captures SalaryZone masked, revealed, earnings/deductions, payslips, history, mobile, dark & printable payslip', async ({ browser }) => {
     test.setTimeout(180_000)
     const context = await browser.newContext({

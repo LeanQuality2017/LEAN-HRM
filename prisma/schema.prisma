@@ -455,7 +455,15 @@ model CompanyPayRuleVersion {
   @@index([createdById])
 }
 
+// Separate from the inbox so deleting a message never requeues its revision.
+model SalaryNotificationDelivery {
+  structureId String @id
+  deliveredAt DateTime @default(now())
+  structure SalaryStructure @relation(fields: [structureId], references: [id], onDelete: Cascade)
+}
+
 model SalaryStructure {
+  notificationDelivery SalaryNotificationDelivery?
   id               String    @id @default(cuid())
   companyId        String?   // Authoritative company ownership; NULL only for legacy records created before Phase 08B.4D.1
   employeeId       String

@@ -74,6 +74,8 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
     // Machine-to-machine biometric device endpoint authenticated via x-api-key (BIOMETRIC_API_KEY)
     POST: 'HMAC',
   },
+  // Machine credential (Bearer secret), covered by salary job route tests.
+  '/api/internal/jobs/salary-effective-notifications': { POST: 'HMAC' },
   '/api/audit': {
     GET: HR_ROLES,
   },
