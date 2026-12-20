@@ -37,6 +37,7 @@ model Company {
   announcements Announcement[]
   userScopes    UserCompanyScope[]
   payRule       CompanyPayRule?
+  payRuleVersions CompanyPayRuleVersion[]
   payrollRuns   PayrollRun[]
   attendanceSummaries AttendanceSummary[]
   shifts        Shift[]
@@ -67,6 +68,9 @@ model Company {
   employeeTrainings      EmployeeTraining[]
   leaveAccrualRuns       LeaveAccrualRun[]
   leaveAccrualLedgers    LeaveAccrualLedger[]
+  salaryStructures       SalaryStructure[]
+  salaryStructureProposals SalaryStructureProposal[]
+  salaryTemplates        SalaryTemplate[]
 }
 
 model Department {
@@ -112,6 +116,7 @@ model User {
   payrollRunsRun     PayrollRun[]              @relation("PayrollRunner")
   payrollRunsPrepared PayrollRun[]             @relation("PayrollPreparer")
   payrollRunsPaid    PayrollRun[]              @relation("PayrollRunPayer")
+  payRuleVersionsCreated CompanyPayRuleVersion[] @relation("PayRuleVersionCreator")
   documentsUploaded  Document[]                @relation("DocumentUploader")
   regularisationsReviewed AttendanceRegularisation[] @relation("RegReviewer")
   latePunchesResolved LatePunchQueue[]         @relation("LatePunchResolver")
@@ -134,6 +139,12 @@ model User {
   updatedStudents           Student[]            @relation("StudentUpdater")
   createdStudentDrafts      StudentDraft[]       @relation("StudentDraftCreator")
   updatedStudentDrafts      StudentDraft[]       @relation("StudentDraftUpdater")
+  salaryStructuresApproved  SalaryStructure[]    @relation("SalaryStructureApprover")
+  salaryProposalsCreated    SalaryStructureProposal[] @relation("SalaryProposalCreator")
+  salaryProposalsSubmitted  SalaryStructureProposal[] @relation("SalaryProposalSubmitter")
+  salaryProposalsReviewed   SalaryStructureProposal[] @relation("SalaryProposalReviewer")
+  salaryTemplatesCreated    SalaryTemplate[]     @relation("SalaryTemplateCreator")
+  salaryTemplatesArchived   SalaryTemplate[]     @relation("SalaryTemplateArchiver")
 }
 
 model Employee {
@@ -162,6 +173,7 @@ model Employee {
   reviews         PerformanceReview[] @relation("Reviewee")
   kpis            KPI[]
   salaryStructures    SalaryStructure[]
+  salaryStructureProposals SalaryStructureProposal[]
   salaryRevisions     EmployeeSalaryRevision[]
   statutoryProfile    StatutoryProfile?
   payrollLines        PayrollLine[]
@@ -407,11 +419,11 @@ model CompanyPayRule {
   companyId        String   @unique
   workingDaysBasis String   @default("CALENDAR") // CALENDAR | FIXED_26 | FIXED_30
   lopDivisor       Decimal? @db.Decimal(5, 2)    // null = use workingDaysBasis
-  otMultiplier     Decimal  @default(1.50) @db.Decimal(4, 2)
-  payrollCutoffDay Int      @default(25)
+  otMultiplier     Decimal  @default(0.00) @db.Decimal(4, 2)
+  payrollCutoffDay Int      @default(31)
   currency         String   @default("INR")
   timezone         String   @default("Asia/Kolkata")
-  regularisationWindowDays Int @default(30)
+  regularisationWindowDays Int @default(7)
   lopDeductionMode String   @default("GROSS") // GROSS | BASIC
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -419,33 +431,168 @@ model CompanyPayRule {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 }
 
-model SalaryStructure {
-  id            String    @id @default(cuid())
-  employeeId    String
-  effectiveFrom DateTime  @default(now())
-  effectiveTo   DateTime? // null = currently active structure
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+model CompanyPayRuleVersion {
+  id                       String   @id @default(cuid())
+  companyId                String
+  workingDaysBasis         String   // CALENDAR | FIXED_26 | FIXED_30
+  lopDeductionMode         String   // GROSS | BASIC
+  lopDivisor               Decimal? @db.Decimal(5, 2) // null = derive from workingDaysBasis
+  otMultiplier             Decimal  @default(0.00) @db.Decimal(4, 2)
+  payrollCutoffDay         Int
+  regularisationWindowDays Int
+  currency                 String   @default("INR")
+  timezone                 String   @default("Asia/Kolkata")
+  effectiveFrom            DateTime // Always UTC start of 1st of month (YYYY-MM-01T00:00:00.000Z)
+  changeReason             String
+  createdById              String?
+  createdAt                DateTime @default(now())
 
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("PayRuleVersionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, effectiveFrom])
+  @@index([companyId, effectiveFrom])
+  @@index([createdById])
+}
+
+model SalaryStructure {
+  id               String    @id @default(cuid())
+  companyId        String?   // Authoritative company ownership; NULL only for legacy records created before Phase 08B.4D.1
+  employeeId       String
+  effectiveFrom    DateTime  @default(now())
+  effectiveTo      DateTime? // null = currently active/open-ended structure
+  sourceProposalId String?   @unique
+  approvedById     String?
+  approvedAt       DateTime?
+  changeReason     String?
+  versionNumber    Int       @default(1)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  company    Company?          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   employee   Employee          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  approvedBy User?             @relation("SalaryStructureApprover", fields: [approvedById], references: [id], onDelete: SetNull)
   components SalaryComponent[]
+  approvedFromProposal SalaryStructureProposal? @relation("ApprovedSalaryStructure")
+  supersededByProposals SalaryStructureProposal[] @relation("PreviousSalaryStructure")
 
   @@index([employeeId, effectiveFrom])
+  @@index([companyId, employeeId, effectiveFrom])
+  @@index([approvedById])
 }
 
 model SalaryComponent {
-  id          String   @id @default(cuid())
-  structureId String
-  name        String   // BASIC | HRA | SPECIAL_ALLOWANCE | CONVEYANCE | etc.
-  type        String   // EARNING | DEDUCTION
-  amount      Decimal  @db.Decimal(12, 2)
-  isTaxable   Boolean  @default(true)
-  isStatutory Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  id              String   @id @default(cuid())
+  structureId     String
+  name            String   // Legacy/normalized identifier: BASIC | HRA | SPECIAL_ALLOWANCE | CONVEYANCE | etc.
+  code            String?  // Normalized stable component identifier
+  displayName     String?  // Preserved human-readable display name
+  type            String   // EARNING | DEDUCTION
+  calculationType String   @default("FIXED_AMOUNT") // FIXED_AMOUNT | PERCENTAGE
+  percentageValue Decimal? @db.Decimal(7, 4)
+  percentageBasis String?  // Explicit calculation basis (e.g. BASIC)
+  amount          Decimal  @db.Decimal(12, 2)
+  isTaxable       Boolean  @default(true)
+  isStatutory     Boolean  @default(false)
+  createdAt       DateTime @default(now())
 
   structure SalaryStructure @relation(fields: [structureId], references: [id], onDelete: Cascade)
 
   @@index([structureId])
+  @@index([structureId, code])
+}
+
+// Isolated draft/approval workflow table for employee salary structures.
+// Unapproved proposals NEVER enter payroll calculation inputs.
+model SalaryStructureProposal {
+  id                      String    @id @default(cuid())
+  companyId               String
+  employeeId              String
+  status                  String    @default("DRAFT") // DRAFT | PENDING_APPROVAL | APPROVED | REJECTED
+  effectiveFrom           DateTime? // Month-start UTC for revisions; joining date allowed for initial setup; null only for incomplete drafts
+  isInitialSetup          Boolean   @default(false)
+  isDraftComplete         Boolean   @default(true) // false when saved as an incomplete draft awaiting mandatory fields
+  draftPayloadJson        String?   // Validated draft-only components JSON preserving blank/null vs explicit zero on incomplete drafts
+  changeReason            String?   // Optional owner-approved reason
+  previousStructureId     String?
+  approvedStructureId     String?   @unique
+  createdById             String?
+  submittedById           String?
+  submittedAt             DateTime?
+  reviewedById            String?
+  reviewedAt              DateTime?
+  reviewComment           String?
+  version                 Int       @default(1) // Optimistic concurrency token
+  monthlyBasic            Decimal?  @db.Decimal(12, 2)
+  monthlyGross            Decimal?  @db.Decimal(12, 2)
+  monthlyFixedDeductions  Decimal?  @db.Decimal(12, 2)
+  annualizedGross         Decimal?  @db.Decimal(14, 2)
+  preStatutoryBalance     Decimal?  @db.Decimal(12, 2)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  company           Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  employee          Employee                  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  previousStructure SalaryStructure?          @relation("PreviousSalaryStructure", fields: [previousStructureId], references: [id], onDelete: SetNull)
+  approvedStructure SalaryStructure?          @relation("ApprovedSalaryStructure", fields: [approvedStructureId], references: [id], onDelete: SetNull)
+  createdBy         User?                     @relation("SalaryProposalCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  submittedBy       User?                     @relation("SalaryProposalSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedBy        User?                     @relation("SalaryProposalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  components        SalaryProposalComponent[]
+
+  @@index([companyId, status])
+  @@index([companyId, employeeId, status])
+  @@index([employeeId, effectiveFrom])
+  @@index([previousStructureId])
+  @@index([createdById])
+  @@index([reviewedById])
+}
+
+model SalaryProposalComponent {
+  id              String   @id @default(cuid())
+  proposalId      String
+  code            String   // Normalized stable identifier
+  displayName     String   // Preserved human-readable name
+  type            String   // EARNING | DEDUCTION
+  calculationType String   // FIXED_AMOUNT | PERCENTAGE
+  fixedAmount     Decimal? @db.Decimal(12, 2)
+  percentageValue Decimal? @db.Decimal(7, 4)
+  percentageBasis String?  // Explicit calculation basis (e.g. BASIC)
+  resolvedAmount  Decimal  @db.Decimal(12, 2)
+  isTaxable       Boolean  @default(true)
+  isStatutory     Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  proposal SalaryStructureProposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+
+  @@unique([proposalId, code])
+  @@index([proposalId])
+}
+
+// Reusable company-specific salary template storing component metadata ONLY.
+// Never stores salary amounts, percentage rates, personal data, or history.
+model SalaryTemplate {
+  id             String    @id @default(cuid())
+  companyId      String
+  name           String
+  description    String?
+  componentsJson String    // JSON array of { code, displayName, type, calculationType, isTaxable }
+  createdById    String?
+  archivedAt     DateTime?
+  archivedById   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company    Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy  User?   @relation("SalaryTemplateCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  archivedBy User?   @relation("SalaryTemplateArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@index([companyId, archivedAt])
+  @@index([createdById])
+  @@index([archivedById])
 }
 
 model EmployeeSalaryRevision {

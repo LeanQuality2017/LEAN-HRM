@@ -26,6 +26,7 @@ import {
   PayrollCalculationError,
   PayrollLineDraft,
   parseEarningsBreakdown,
+  resolveCompanyPayRuleForPeriod,
   serializeMoney,
   toDecimal,
 } from '@/lib/payroll'
@@ -327,6 +328,7 @@ export async function POST(req: Request) {
       },
       include: {
         user: { select: { id: true, name: true, email: true } },
+        assignments: { select: { companyId: true } },
         salaryStructures: {
           include: { components: true },
           orderBy: { effectiveFrom: 'desc' },
@@ -346,13 +348,17 @@ export async function POST(req: Request) {
 
     // Execute Payroll Run Orchestration in ONE atomic transaction
     const { run, linesCreated, skipped } = await db.$transaction(async (tx) => {
-      // 1. Verify CompanyPayRule
-      const payRule = await tx.companyPayRule.findUnique({
-        where: { companyId: targetCompanyId },
-      })
-      if (!payRule) {
+      // 1. Verify effective CompanyPayRule for this payroll period
+      const resolvedPayRule = await resolveCompanyPayRuleForPeriod(
+        tx,
+        targetCompanyId,
+        year,
+        month
+      )
+      if (!resolvedPayRule) {
         throw new ApiError(400, 'Company pay rule is not configured')
       }
+      const payRule = resolvedPayRule.raw
 
       // 2. Exclude employees whose exit-month salary is already settled via Full & Final
       const settledCases = tx.fullAndFinalCase
@@ -920,10 +926,16 @@ export async function PATCH(req: Request) {
           if (!comp) {
             throw new ApiError(404, 'Company not found')
           }
-          if (!comp.payRule) {
+          const resolvedLockRule = await resolveCompanyPayRuleForPeriod(
+            tx,
+            freshRun.companyId,
+            freshRun.year,
+            freshRun.month
+          )
+          if (!resolvedLockRule && !comp.payRule) {
             throw new ApiError(400, 'Company pay rule is not configured')
           }
-          const payRule: CompanyPayRuleInput = comp.payRule
+          const payRule: CompanyPayRuleInput = resolvedLockRule ? resolvedLockRule.raw : comp.payRule!
 
           const lineEmployeeIds = freshLines.map((l) => l.employeeId)
           const employees = await tx.employee.findMany({
@@ -965,7 +977,7 @@ export async function PATCH(req: Request) {
                 companyId: freshRun.companyId,
                 monthStart,
                 monthEnd,
-                timeZone: comp.payRule.timezone || comp.timezone || 'Asia/Kolkata',
+                timeZone: resolvedLockRule?.timezone || comp.payRule?.timezone || comp.timezone || 'Asia/Kolkata',
                 joinedAt: emp.joinedAt,
                 exitDate: emp.exitDate,
               })
@@ -1098,10 +1110,16 @@ export async function PATCH(req: Request) {
           if (!comp) {
             throw new ApiError(404, 'Company not found')
           }
-          if (!comp.payRule) {
+          const resolvedRecalcRule = await resolveCompanyPayRuleForPeriod(
+            tx,
+            existingRun.companyId,
+            existingRun.year,
+            existingRun.month
+          )
+          if (!resolvedRecalcRule && !comp.payRule) {
             throw new ApiError(400, 'Company pay rule is not configured')
           }
-          const payRule: CompanyPayRuleInput = comp.payRule
+          const payRule: CompanyPayRuleInput = resolvedRecalcRule ? resolvedRecalcRule.raw : comp.payRule!
 
           const lineEmployeeIds = freshLines.map((l) => l.employeeId)
           const employees = lineEmployeeIds.length > 0
@@ -1181,7 +1199,7 @@ export async function PATCH(req: Request) {
                 companyId: existingRun.companyId,
                 monthStart,
                 monthEnd,
-                timeZone: comp.payRule.timezone || comp.timezone || 'Asia/Kolkata',
+                timeZone: resolvedRecalcRule?.timezone || comp.payRule?.timezone || comp.timezone || 'Asia/Kolkata',
                 joinedAt: emp.joinedAt,
                 exitDate: emp.exitDate,
               })

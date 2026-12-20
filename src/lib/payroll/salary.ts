@@ -11,6 +11,8 @@ export interface SalaryComponentInput {
 
 export interface SalaryStructureInput {
   id?: string
+  companyId?: string | null
+  sourceProposalId?: string | null
   effectiveFrom: Date | string
   effectiveTo?: Date | string | null
   components: SalaryComponentInput[]
@@ -29,6 +31,8 @@ export interface EmployeeSalaryInput {
   baseSalary?: Prisma.Decimal | string | number
   salaryStructures?: SalaryStructureInput[]
   salaryRevisions?: SalaryRevisionInput[]
+  /** Optional assignment list to detect ambiguous legacy (companyId = null) salary ownership on shared employees. */
+  assignments?: Array<{ companyId: string }>
 }
 
 export interface ResolvedComponent {
@@ -50,23 +54,40 @@ export interface ResolvedSalaryStructure {
   isSynthesized: boolean
   /** True when a SalaryRevision is strictly newer than the active SalaryStructure. */
   revisionSupersedesStructure: boolean
+  /** True when multiple structures overlap ambiguously for the same company and period. */
+  hasAmbiguousOverlap?: boolean
+  /** True when an unscoped legacy structure (companyId = null) belongs to a shared multi-company employee. */
+  hasAmbiguousLegacyOwnership?: boolean
+  /** True when structure belongs to the requested company (false for legacy companyId=null). */
+  isCompanyScoped?: boolean
+}
+
+export interface ResolveStructureOptions {
+  /** Authoritative payroll companyId; excludes structures belonging to other companies. */
+  companyId?: string
+  /** Optional total distinct company assignments for this employee to detect ambiguous legacy ownership. */
+  companyAssignmentCount?: number
 }
 
 /**
  * Resolves the effective salary component breakdown for an employee in a given month/year.
  * Handles:
- * - Active structure matching the month range
- * - Revisions effective in or before the month
+ * - Strict company isolation when options.companyId is provided (excludes other-company structures)
+ * - Priority for company-scoped approved structures over legacy companyId=null structures
+ * - Preventing legacy EmployeeSalaryRevision from silently overriding approved modern structures
+ * - Ambiguous overlap detection for the same company and payroll period
  * - Synthesizing standard structure (50% Basic, 30% HRA, 20% Special Allowance) if un-decomposed
  * - Zero salary handling
  */
 export function resolveStructure(
   employee: EmployeeSalaryInput,
   month: number,
-  year: number
+  year: number,
+  options?: ResolveStructureOptions
 ): ResolvedSalaryStructure {
   const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
   const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
+  const targetCompanyId = options?.companyId
 
   // Find latest salary revision effective on or before the month end
   const revisions = (employee.salaryRevisions ?? [])
@@ -74,18 +95,45 @@ export function resolveStructure(
     .sort((a, b) => new Date(b.effectiveFrom).getTime() - new Date(a.effectiveFrom).getTime())
   const latestRevision = revisions[0]
 
-  // Find structures active during the payroll month
-  const structures = (employee.salaryStructures ?? [])
+  // Filter structures active during the payroll month and isolate by company when provided
+  const activeMatching = (employee.salaryStructures ?? [])
     .filter((s) => {
+      if (targetCompanyId && s.companyId != null && s.companyId !== targetCompanyId) {
+        return false
+      }
       const from = new Date(s.effectiveFrom)
       const to = s.effectiveTo ? new Date(s.effectiveTo) : null
       return from <= monthEnd && (!to || to >= monthStart)
     })
-    .sort((a, b) => new Date(b.effectiveFrom).getTime() - new Date(a.effectiveFrom).getTime())
+
+  // Prefer company-owned structures over legacy (companyId == null) structures
+  const companyOwnedActive = targetCompanyId
+    ? activeMatching.filter((s) => s.companyId === targetCompanyId)
+    : []
+  const candidatePool = companyOwnedActive.length > 0 ? companyOwnedActive : activeMatching
+
+  const structures = [...candidatePool].sort(
+    (a, b) => new Date(b.effectiveFrom).getTime() - new Date(a.effectiveFrom).getTime()
+  )
 
   const activeStructure = structures[0]
+  const hasAmbiguousOverlap = structures.length > 1
+  const distinctCompanyCount =
+    options?.companyAssignmentCount ??
+    (employee.assignments ? new Set(employee.assignments.map((a) => a.companyId)).size : 0)
+  const hasAmbiguousLegacyOwnership = Boolean(
+    targetCompanyId &&
+      activeStructure &&
+      activeStructure.companyId == null &&
+      distinctCompanyCount > 1
+  )
+  const isModernApprovedStructure = Boolean(
+    activeStructure && (activeStructure.companyId != null || activeStructure.sourceProposalId != null)
+  )
 
-  // Check if a newer revision supersedes the active structure
+  // Check if a newer revision supersedes the active LEGACY structure.
+  // Approved modern structures (companyId or sourceProposalId set) MUST NEVER be silently
+  // overridden by legacy EmployeeSalaryRevision rows.
   const structureEffectiveFrom = activeStructure ? new Date(activeStructure.effectiveFrom) : null
   const revisionEffectiveFrom = latestRevision ? new Date(latestRevision.effectiveFrom) : null
 
@@ -93,13 +141,19 @@ export function resolveStructure(
   let isSynthesized = false
   const revisionSupersedesStructure = Boolean(
     activeStructure &&
+      !isModernApprovedStructure &&
       revisionEffectiveFrom &&
       structureEffectiveFrom &&
       revisionEffectiveFrom > structureEffectiveFrom
   )
 
-  if (activeStructure && (!revisionEffectiveFrom || (structureEffectiveFrom && structureEffectiveFrom >= revisionEffectiveFrom))) {
-    // Structure is up-to-date with revisions
+  if (
+    activeStructure &&
+    (isModernApprovedStructure ||
+      !revisionEffectiveFrom ||
+      (structureEffectiveFrom && structureEffectiveFrom >= revisionEffectiveFrom))
+  ) {
+    // Structure is authoritative and up-to-date
     components = activeStructure.components.map((c) => ({
       name: c.name.trim().toUpperCase(),
       type: c.type.toUpperCase() === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING',
@@ -161,6 +215,9 @@ export function resolveStructure(
     fixedDeductions,
     isSynthesized,
     revisionSupersedesStructure,
+    hasAmbiguousOverlap,
+    hasAmbiguousLegacyOwnership,
+    isCompanyScoped: Boolean(activeStructure && activeStructure.companyId != null),
   }
 }
 

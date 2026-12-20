@@ -297,6 +297,72 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
     POST: MANAGEMENT_ROLES,
     PATCH: MANAGEMENT_ROLES,
   },
+  '/api/salary-structures': {
+    GET: [ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.EMPLOYEE],
+    POST: ADMIN_ROLES,
+  },
+  '/api/salary-structures/[id]': {
+    GET: ADMIN_ROLES,
+    PATCH: ADMIN_ROLES,
+  },
+  '/api/salary-structures/[id]/approve': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/salary-structures/[id]/compare': {
+    GET: ADMIN_ROLES,
+  },
+  '/api/salary-structures/[id]/reject': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/salary-structures/[id]/submit': {
+    POST: ADMIN_ROLES,
+  },
+  '/api/salary-structures/copy-structure': {
+    GET: ADMIN_ROLES,
+    POST: ADMIN_ROLES,
+  },
+  '/api/salary-structures/export': {
+    POST: ADMIN_ROLES,
+  },
+  '/api/salary-structures/history': {
+    GET: ADMIN_ROLES,
+  },
+  '/api/salary-structures/preview': {
+    POST: ADMIN_ROLES,
+  },
+  '/api/salary-structures/templates': {
+    GET: ADMIN_ROLES,
+    POST: ADMIN_ROLES,
+  },
+  '/api/salary-structures/templates/[id]': {
+    GET: ADMIN_ROLES,
+    PATCH: ADMIN_ROLES,
+  },
+  '/api/salary-structures/templates/[id]/archive': {
+    POST: ADMIN_ROLES,
+  },
+  '/api/salary-structures/templates/[id]/restore': {
+    POST: ADMIN_ROLES,
+  },
+  '/api/salary-zone': {
+    GET: STAFF_ROLES,
+  },
+  '/api/salary-zone/history': {
+    GET: STAFF_ROLES,
+  },
+  '/api/salary-zone/payslips': {
+    GET: STAFF_ROLES,
+  },
+  '/api/salary-zone/payslips/[id]/pdf': {
+    GET: STAFF_ROLES,
+  },
+  '/api/salary-zone/structure/pdf': {
+    GET: STAFF_ROLES,
+  },
+  '/api/settings/payroll': {
+    GET: ADMIN_ROLES,
+    POST: ADMIN_ROLES,
+  },
   '/api/shift-assignments': {
     GET: HR_ROLES,
     POST: HR_ROLES,

@@ -4,6 +4,7 @@ import { ApiError } from '@/lib/api-auth'
 import { getWorkingDaysInRange } from '@/lib/calendar'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 import { isEmployedDuring } from '@/lib/payroll/eligibility'
+import { resolveCompanyPayRuleForPeriod } from '@/lib/payroll/policy'
 
 export interface AttendanceExceptionItem {
   employeeId: string
@@ -35,9 +36,7 @@ export async function getUnresolvedAttendanceExceptions(
 ): Promise<AttendanceExceptionItem[]> {
   const client = tx || db
 
-  const payRule = await client.companyPayRule.findUnique({
-    where: { companyId },
-  })
+  const payRule = await resolveCompanyPayRuleForPeriod(client, companyId, year, month)
   if (!payRule) {
     throw new ApiError(400, 'Company pay rule is not configured')
   }

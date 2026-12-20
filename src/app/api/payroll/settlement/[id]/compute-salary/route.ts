@@ -32,6 +32,7 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
       const employee = await tx.employee.findUnique({
         where: { id: row.employeeId },
         include: {
+          assignments: { select: { companyId: true } },
           salaryStructures: { include: { components: true } },
           salaryRevisions: true,
           statutoryProfile: true,

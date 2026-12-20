@@ -146,10 +146,21 @@ describe('Phase 08B.3 + Policies — Legacy persistence, revert safety, locked d
       })),
     })
 
-    // Custom 60/40 structure (NOT 50/50!) for all LQS employees
-    for (const empId of [eHrLqs, eCaLqs, eNitrogen, eOxygen]) {
+    // Custom 60/40 structure (NOT 50/50!) for all LQS employees (explicit companyId per assigned company for shared Oxygen)
+    const structureTargets: Array<{ empId: string; companyId: string }> = [
+      { empId: eHrLqs, companyId: compLqs },
+      { empId: eCaLqs, companyId: compLqs },
+      { empId: eNitrogen, companyId: compLqs },
+      { empId: eOxygen, companyId: compLqs },
+      { empId: eOxygen, companyId: compLke },
+    ]
+    for (const target of structureTargets) {
       const struct = await db.salaryStructure.create({
-        data: { employeeId: empId, effectiveFrom: new Date('2024-01-01T00:00:00.000Z') },
+        data: {
+          companyId: target.companyId,
+          employeeId: target.empId,
+          effectiveFrom: new Date('2024-01-01T00:00:00.000Z'),
+        },
       })
       await db.salaryComponent.createMany({
         data: [

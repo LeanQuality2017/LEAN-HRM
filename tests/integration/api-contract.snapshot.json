@@ -762,6 +762,131 @@
       "ok :: boolean"
     ]
   },
+  "/api/salary-structures GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: <empty>",
+      "ok :: boolean",
+      "page :: number",
+      "pageSize :: number",
+      "total :: number"
+    ]
+  },
+  "/api/salary-structures/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/salary-structures/[id]/compare GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/salary-structures/copy-structure GET": {
+    "status": 400,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/salary-structures/history GET": {
+    "status": 400,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/salary-structures/templates GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: array",
+      "data[] :: <empty>",
+      "ok :: boolean"
+    ]
+  },
+  "/api/salary-structures/templates/[id] GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/salary-zone GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: object",
+      "data.companies :: array",
+      "data.companies[] :: object",
+      "data.companies[].code :: string",
+      "data.companies[].designation :: string",
+      "data.companies[].id :: string",
+      "data.companies[].isPrimary :: boolean",
+      "data.companies[].name :: string",
+      "data.hasEmployeeProfile :: boolean",
+      "data.selectedCompanyId :: string",
+      "data.structure :: null",
+      "ok :: boolean"
+    ]
+  },
+  "/api/salary-zone/history GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: object",
+      "data.hasEmployeeProfile :: boolean",
+      "data.revisions :: array",
+      "data.revisions[] :: <empty>",
+      "data.selectedCompanyId :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/salary-zone/payslips GET": {
+    "status": 200,
+    "lines": [
+      "$ :: object",
+      "data :: object",
+      "data.availableFinancialYears :: array",
+      "data.availableFinancialYears[] :: object",
+      "data.availableFinancialYears[].label :: string",
+      "data.availableFinancialYears[].startYear :: number",
+      "data.hasEmployeeProfile :: boolean",
+      "data.payslips :: array",
+      "data.payslips[] :: <empty>",
+      "data.selectedCompanyId :: string",
+      "data.selectedFinancialYear :: number",
+      "data.selectedFinancialYearLabel :: string",
+      "ok :: boolean"
+    ]
+  },
+  "/api/salary-zone/payslips/[id]/pdf GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/salary-zone/structure/pdf GET": {
+    "status": 404,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
+  "/api/settings/payroll GET": {
+    "status": 400,
+    "lines": [
+      "$ :: object",
+      "error :: string"
+    ]
+  },
   "/api/shift-assignments GET": {
     "status": 400,
     "lines": [

@@ -70,8 +70,22 @@ export function computePayslip(context: RunContext): PayrollLineDraft {
     totalWorkingDays: context.totalWorkingDays,
   })
 
-  // 2. Resolve Structure
-  const structure = resolveStructure(context.employee, context.month, context.year)
+  // 2. Resolve Structure (strictly isolated by companyId when provided)
+  const structure = resolveStructure(context.employee, context.month, context.year, {
+    companyId: context.companyId,
+  })
+
+  if (structure.hasAmbiguousOverlap) {
+    throw new PayrollCalculationError(
+      `Ambiguous overlapping salary structures found for employee ${context.employee.id} in payroll period ${context.month}/${context.year}.`
+    )
+  }
+
+  if (structure.hasAmbiguousLegacyOwnership) {
+    throw new PayrollCalculationError(
+      `Ambiguous legacy salary ownership for shared employee ${context.employee.id}: an unscoped legacy SalaryStructure cannot be assigned automatically across multiple companies. Create and approve a company-scoped salary structure to resolve.`
+    )
+  }
 
   // 3. Prorate Earnings (GROSS mode: combined proration; BASIC mode: employment proration + BASIC-only LOP)
   const lopMode = (context.payRule.lopDeductionMode ?? 'GROSS').trim().toUpperCase()

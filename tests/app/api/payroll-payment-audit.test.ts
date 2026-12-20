@@ -7,6 +7,8 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
   let currentAuth: AuthContext | null = null
   const db = {
     company: { findUnique: vi.fn() },
+    companyPayRule: { findUnique: vi.fn() },
+    companyPayRuleVersion: { findMany: vi.fn().mockResolvedValue([]) },
     user: { findUnique: vi.fn(), count: vi.fn() },
     employee: { findMany: vi.fn(), findUnique: vi.fn() },
     payroll: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
@@ -77,6 +79,17 @@ describe('Payroll payment audit trail', () => {
         lopDeductionMode: 'GROSS',
       },
     })
+    mockDb.companyPayRule.findUnique.mockResolvedValue({
+      workingDaysBasis: 'CALENDAR',
+      lopDivisor: null,
+      otMultiplier: new Prisma.Decimal('1.50'),
+      payrollCutoffDay: 25,
+      regularisationWindowDays: 7,
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+      lopDeductionMode: 'GROSS',
+    })
+    mockDb.companyPayRuleVersion.findMany.mockResolvedValue([])
   })
 
   it('rejects PAID without paymentMode with 400 and exact message', async () => {

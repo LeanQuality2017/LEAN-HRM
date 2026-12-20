@@ -130,10 +130,21 @@ describe('Phase 08B.2 — BASIC LOP + FIXED_30 Integration Tests (unihr_test)', 
       })),
     })
 
-    // Authoritative salary structures
-    for (const empId of [eHydrogen, eLithium, eCarbon, eBoron]) {
+    // Authoritative salary structures (explicit companyId per assigned company for shared Lithium)
+    const structureTargets: Array<{ empId: string; companyId: string }> = [
+      { empId: eHydrogen, companyId: compLqs },
+      { empId: eLithium, companyId: compLqs },
+      { empId: eLithium, companyId: compLke },
+      { empId: eCarbon, companyId: compLqs },
+      { empId: eBoron, companyId: compLke },
+    ]
+    for (const target of structureTargets) {
       const struct = await db.salaryStructure.create({
-        data: { employeeId: empId, effectiveFrom: new Date('2025-01-01T00:00:00.000Z') },
+        data: {
+          companyId: target.companyId,
+          employeeId: target.empId,
+          effectiveFrom: new Date('2025-01-01T00:00:00.000Z'),
+        },
       })
       await db.salaryComponent.createMany({
         data: [

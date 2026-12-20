@@ -8,6 +8,7 @@ import { isEmployedDuring } from '@/lib/payroll/eligibility'
 import { computePayslip, PayrollCalculationError } from '@/lib/payroll/engine'
 import { loadAttendanceSummary, loadTdsContext } from '@/lib/payroll/inputs'
 import { parseEarningsBreakdown } from '@/lib/payroll/money'
+import { resolveCompanyPayRuleForPeriod } from '@/lib/payroll/policy'
 
 const ZERO = new Prisma.Decimal('0.00')
 
@@ -131,12 +132,18 @@ export async function recalculateDraftEmployeeLine(
 
   const comp = await tx.company.findUnique({
     where: { id: run.companyId },
-    include: { payRule: true },
+    select: { id: true, timezone: true },
   })
   if (!comp) {
     throw new ApiError(404, 'Company not found')
   }
-  if (!comp.payRule) {
+  const resolvedPayRule = await resolveCompanyPayRuleForPeriod(
+    tx,
+    run.companyId,
+    run.year,
+    run.month
+  )
+  if (!resolvedPayRule) {
     throw new ApiError(400, 'Company pay rule is not configured')
   }
 
@@ -144,7 +151,7 @@ export async function recalculateDraftEmployeeLine(
     where: { id: employeeId },
     include: {
       user: { select: { name: true, email: true } },
-      assignments: { where: { companyId: run.companyId }, select: { companyId: true } },
+      assignments: { select: { companyId: true } },
       salaryStructures: {
         include: { components: true },
         orderBy: { effectiveFrom: 'desc' },
@@ -153,7 +160,7 @@ export async function recalculateDraftEmployeeLine(
       statutoryProfile: true,
     },
   })
-  if (!employee || employee.assignments.length === 0) {
+  if (!employee || !employee.assignments.some((a) => a.companyId === run.companyId)) {
     throw new ApiError(403, 'Forbidden: employee is not assigned to this payroll company')
   }
 
@@ -166,7 +173,7 @@ export async function recalculateDraftEmployeeLine(
   }
 
   const workingDaysRes = await getWorkingDaysInRange(run.companyId, monthStart, monthEndDay, tx)
-  const timeZone = comp.payRule.timezone || comp.timezone || 'Asia/Kolkata'
+  const timeZone = resolvedPayRule.timezone || comp.timezone || 'Asia/Kolkata'
 
   let attendanceCounts: Awaited<ReturnType<typeof loadAttendanceSummary>>
   try {
@@ -228,7 +235,7 @@ export async function recalculateDraftEmployeeLine(
       month: run.month,
       year: run.year,
       employee,
-      payRule: comp.payRule,
+      payRule: resolvedPayRule.raw,
       summary,
       previousTdsDeducted,
       declaredDeductions,

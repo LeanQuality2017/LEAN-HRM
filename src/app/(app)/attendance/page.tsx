@@ -15,6 +15,7 @@ import { fmtDate, fmtTime, HR_ROLES } from '@/lib/constants'
 import { Download, Search } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
 import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
+import { computeEligibleRegularisationWindow } from '@/lib/payroll/policy'
 
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<{ date?: string; companyId?: string; page?: string; tab?: string }> }) {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
@@ -24,6 +25,40 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const isAdmin = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'].includes(role)
   const canManageLatePunches = isSuperAdmin || isCompanyAdminOrHr
   const sp = await searchParams
+
+  // Compute effective attendance regularisation deadline for the active/assigned company
+  let regCompanyId: string | null = sp.companyId || null
+  if (!regCompanyId && employeeId) {
+    try {
+      regCompanyId = await resolveAttendanceCompanyId(employeeId)
+    } catch {
+      regCompanyId = null
+    }
+  }
+  const regCompany = regCompanyId
+    ? await db.company.findUnique({ where: { id: regCompanyId }, select: { timezone: true } })
+    : null
+  const regTz = regCompany?.timezone || 'Asia/Kolkata'
+  const regNow = new Date()
+  const [regVersions, regLegacyRule] = regCompanyId
+    ? await Promise.all([
+        db.companyPayRuleVersion.findMany({
+          where: { companyId: regCompanyId },
+          orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+        }),
+        db.companyPayRule.findUnique({ where: { companyId: regCompanyId } }),
+      ])
+    : [[], null]
+  const regWindow = computeEligibleRegularisationWindow(
+    regVersions,
+    regLegacyRule,
+    regNow,
+    regTz
+  )
+  const regWindowDays = regWindow.currentMonthWindowDays
+  const regPrevMonthWindowDays = regWindow.previousMonthWindowDays
+  const regTodayDateKey = regWindow.todayDateKey
+  const regEarliestDateKey = regWindow.earliestAllowedDateKey
   const isLatePunchTab = canManageLatePunches && sp.tab === 'late-punches'
   const page = Math.max(1, parseInt(sp.page || '1', 10) || 1)
   const pageSize = 25
@@ -264,7 +299,16 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         </div>
       )}
 
-      {!isLatePunchTab && <RegularisationPanel role={role} employeeId={employeeId} />}
+      {!isLatePunchTab && (
+        <RegularisationPanel
+          role={role}
+          employeeId={employeeId}
+          windowDays={regWindowDays}
+          previousMonthWindowDays={regPrevMonthWindowDays}
+          earliestAllowedDate={regEarliestDateKey}
+          latestAllowedDate={regTodayDateKey}
+        />
+      )}
     </div>
   )
 }

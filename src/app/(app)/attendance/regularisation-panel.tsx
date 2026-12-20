@@ -67,9 +67,17 @@ type RegularisationReviewValues = z.infer<typeof regularisationReviewSchema>
 export function RegularisationPanel({
   role,
   employeeId,
+  windowDays = 7,
+  previousMonthWindowDays,
+  earliestAllowedDate,
+  latestAllowedDate,
 }: {
   role: string
   employeeId: string | null
+  windowDays?: number
+  previousMonthWindowDays?: number
+  earliestAllowedDate?: string
+  latestAllowedDate?: string
 }) {
   const router = useRouter()
   const isManager = MANAGEMENT_ROLES.includes(role)
@@ -428,10 +436,29 @@ export function RegularisationPanel({
                 id="reg-work-date"
                 type="date"
                 autoFocus
+                min={earliestAllowedDate}
+                max={latestAllowedDate}
                 aria-invalid={Boolean(submitForm.formState.errors.workDate)}
                 className="min-h-11"
                 {...submitForm.register('workDate')}
               />
+              <p className="text-xs text-muted-foreground">
+                Correction deadline: within{' '}
+                <span className="font-mono font-medium text-foreground">{windowDays} calendar days</span>
+                {previousMonthWindowDays !== undefined && previousMonthWindowDays !== windowDays ? (
+                  <>
+                    {' '}(previous month:{' '}
+                    <span className="font-mono font-medium text-foreground">{previousMonthWindowDays} calendar days</span>)
+                  </>
+                ) : null}
+                {earliestAllowedDate ? (
+                  <>
+                    {' '}(earliest allowed:{' '}
+                    <span className="font-mono font-medium text-foreground">{earliestAllowedDate}</span>)
+                  </>
+                ) : null}
+                . Each date is validated against the policy effective for its own month. Locked, processed, and paid payroll periods cannot be regularised.
+              </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
