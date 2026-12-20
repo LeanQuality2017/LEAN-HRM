@@ -451,7 +451,6 @@ model CompanyPayRuleVersion {
   createdBy User?   @relation("PayRuleVersionCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@unique([companyId, effectiveFrom])
-  @@index([companyId, effectiveFrom])
   @@index([createdById])
 }
 
@@ -553,6 +552,7 @@ model SalaryStructureProposal {
   @@index([employeeId, effectiveFrom])
   @@index([previousStructureId])
   @@index([createdById])
+  @@index([submittedById])
   @@index([reviewedById])
 }
 
@@ -575,7 +575,6 @@ model SalaryProposalComponent {
   proposal SalaryStructureProposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
 
   @@unique([proposalId, code])
-  @@index([proposalId])
 }
 
 // Reusable company-specific salary template storing component metadata ONLY.
@@ -597,7 +596,6 @@ model SalaryTemplate {
   archivedBy User?   @relation("SalaryTemplateArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
 
   @@unique([companyId, name])
-  @@index([companyId])
   @@index([companyId, archivedAt])
   @@index([createdById])
   @@index([archivedById])
@@ -1660,5 +1658,3 @@ model EmployeeTraining {
   @@index([companyId, expiresAt])
   @@index([companyId, dueDate])
 }
-
-
