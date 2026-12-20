@@ -436,11 +436,9 @@ export function useStudentDraft(options: {
         | ((prev: StudentRegistrationFormState) => StudentRegistrationFormState),
       opts: { clearFieldErrors?: string[]; skipAutosave?: boolean } = {}
     ) => {
-      setFormState((prev) => {
-        const next = typeof updater === 'function' ? updater(prev) : updater
-        formStateRef.current = next
-        return next
-      })
+      const next = typeof updater === 'function' ? updater(formStateRef.current) : updater
+      formStateRef.current = next
+      setFormState(next)
       if (opts.clearFieldErrors && opts.clearFieldErrors.length > 0) {
         setFieldErrors((prev) => {
           const copy = { ...prev }

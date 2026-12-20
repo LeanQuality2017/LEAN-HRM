@@ -282,8 +282,16 @@ test.describe('Phase 02B: Student Registration UI & Draft Lifecycle', () => {
       // Navigation-aware draft flush: edit name and immediately click Breadcrumb Students link (< 1200ms debounce)
       const flushedName = `Full Candidate Flushed ${suffix}`
       await page.getByLabel(/Full Name/).fill(flushedName)
+      const flushPatchPromise = page.waitForResponse(
+        (res) =>
+          res.request().method() === 'PATCH' &&
+          new URL(res.url()).pathname === `/api/student-drafts/${draftId}`
+      )
       await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Students' }).click()
-      await expect(page).toHaveURL(/\/institute\/students/)
+      const flushPatchRes = await flushPatchPromise
+      expect(flushPatchRes.ok()).toBe(true)
+      await expect(page).toHaveURL(/\/institute\/students(?:\?.*)?$/)
+      await expect(page.getByRole('heading', { name: 'Students', exact: true })).toBeVisible()
       await page.goto(draftUrl, { waitUntil: 'networkidle' })
       await expect(page.getByLabel(/Full Name/)).toHaveValue(flushedName)
 

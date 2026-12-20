@@ -12,6 +12,17 @@ export function NotificationsCard({ items }: { items: NotifItem[] }) {
   const router = useRouter()
   const unread = items.filter((n) => !n.isRead)
 
+  async function openSalary(item: NotifItem) {
+    if (!item.isRead) {
+      const res = await fetch('/api/notifications', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id }),
+      }).catch(() => null)
+      if (res?.ok) router.refresh()
+    }
+    router.push('/salary-zone')
+  }
+
   async function markAll() {
     await fetch('/api/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ all: true }) })
     router.refresh()
@@ -41,6 +52,11 @@ export function NotificationsCard({ items }: { items: NotifItem[] }) {
             <div className="font-medium">{n.title}</div>
             {n.message && <div className="text-muted-foreground text-xs mt-0.5">{n.message}</div>}
             <div className="text-[10px] text-muted-foreground mt-1">{fmtDate(n.createdAt)}</div>
+            {n.link === '/salary-zone' && (
+              <Button variant="link" className="min-h-11 px-0" onClick={() => openSalary(n)}>
+                View SalaryZone
+              </Button>
+            )}
           </div>
         ))}
       </CardContent>

@@ -529,7 +529,9 @@ describe('Company Mail (Zoho OAuth, Metadata-Only, RBAC & Isolation)', () => {
       where: { employeeId_companyId: { employeeId: emp1Id, companyId: companyAId } },
     })
 
-    const usersBefore = await db.user.count()
+    const externalRecipient = 'external.client@gmail.com'
+    const recipientUsersBefore = await db.user.count({ where: { email: externalRecipient } })
+    const senderBefore = await db.user.findUnique({ where: { id: emp1UserId }, select: { id: true, email: true, updatedAt: true } })
 
     vi.stubGlobal(
       'fetch',
@@ -556,8 +558,11 @@ describe('Company Mail (Zoho OAuth, Metadata-Only, RBAC & Isolation)', () => {
       })
     )
     expect(sendRes.status).toBe(200)
-    const usersAfter = await db.user.count()
-    expect(usersAfter).toBe(usersBefore)
+    const recipientUsersAfter = await db.user.count({ where: { email: externalRecipient } })
+    expect(recipientUsersAfter).toBe(recipientUsersBefore)
+    expect(recipientUsersAfter).toBe(0)
+    const senderAfter = await db.user.findUnique({ where: { id: emp1UserId }, select: { id: true, email: true, updatedAt: true } })
+    expect(senderAfter).toEqual(senderBefore)
 
     // Reject disallowed MIME type via multipart
     const badForm = new FormData()

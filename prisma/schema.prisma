@@ -451,11 +451,18 @@ model CompanyPayRuleVersion {
   createdBy User?   @relation("PayRuleVersionCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@unique([companyId, effectiveFrom])
-  @@index([companyId, effectiveFrom])
   @@index([createdById])
 }
 
+// Separate from the inbox so deleting a message never requeues its revision.
+model SalaryNotificationDelivery {
+  structureId String @id
+  deliveredAt DateTime @default(now())
+  structure SalaryStructure @relation(fields: [structureId], references: [id], onDelete: Cascade)
+}
+
 model SalaryStructure {
+  notificationDelivery SalaryNotificationDelivery?
   id               String    @id @default(cuid())
   companyId        String?   // Authoritative company ownership; NULL only for legacy records created before Phase 08B.4D.1
   employeeId       String
@@ -545,6 +552,7 @@ model SalaryStructureProposal {
   @@index([employeeId, effectiveFrom])
   @@index([previousStructureId])
   @@index([createdById])
+  @@index([submittedById])
   @@index([reviewedById])
 }
 
@@ -567,7 +575,6 @@ model SalaryProposalComponent {
   proposal SalaryStructureProposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
 
   @@unique([proposalId, code])
-  @@index([proposalId])
 }
 
 // Reusable company-specific salary template storing component metadata ONLY.
@@ -589,7 +596,6 @@ model SalaryTemplate {
   archivedBy User?   @relation("SalaryTemplateArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
 
   @@unique([companyId, name])
-  @@index([companyId])
   @@index([companyId, archivedAt])
   @@index([createdById])
   @@index([archivedById])
@@ -1652,5 +1658,3 @@ model EmployeeTraining {
   @@index([companyId, expiresAt])
   @@index([companyId, dueDate])
 }
-
-

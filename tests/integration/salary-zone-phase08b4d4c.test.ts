@@ -45,7 +45,7 @@ import { GET as salaryZoneStructurePdfGet } from '@/app/api/salary-zone/structur
 import { GET as salaryZonePayslipPdfGet } from '@/app/api/salary-zone/payslips/[id]/pdf/route'
 import { GET as legacySalaryStructuresGet } from '@/app/api/salary-structures/route'
 import {
-  emitEffectiveSalaryNotification,
+  deliverSalaryRevisions,
   SALARY_EFFECTIVE_NOTIFICATION_MESSAGE,
 } from '@/lib/payroll/salary-zone-notifications'
 
@@ -475,41 +475,94 @@ describe.skipIf(!TEST_DB_URL)('Phase 08B.4D.4C SalaryZone integration (unihr_tes
     expect(otherRes.status).toBe(404)
   })
 
+  it('drains multiple batches and skips receipts on retry', async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => `batch-${suffix}-${i}`)
+    const where = { id: { in: ids } }
+    const effectiveFrom = new Date('2026-02-01')
+    const run = () => deliverSalaryRevisions('2026-02-01', new Date('2026-02-10'), compBId)
+    try {
+      await prisma.user.createMany({ data: ids.map(id => ({
+        id, email: id + '@example.invalid', passwordHash: 'disabled', name: 'Neon',
+      })) })
+      await prisma.employee.createMany({ data: ids.map(id => ({
+        id, userId: id, employeeCode: id, joinedAt: new Date('2025-01-01'),
+      })) })
+      await prisma.employeeCompanyAssignment.createMany({ data: ids.map(employeeId => ({
+        employeeId, companyId: compBId,
+      })) })
+      await prisma.salaryStructure.createMany({ data: ids.map(id => ({
+        id, employeeId: id, companyId: compBId, sourceProposalId: id, effectiveFrom,
+        versionNumber: 2, approvedAt: new Date('2026-01-12'), approvedById: superAdminUserId,
+      })) })
+      await prisma.salaryStructureProposal.createMany({ data: ids.map(id => ({
+        id, employeeId: id, companyId: compBId, approvedStructureId: id, effectiveFrom, status: 'APPROVED',
+      })) })
+      const start = performance.now()
+      expect(await run()).toEqual({ delivered: 101, batches: 2, morePossible: false })
+      process.stdout.write(`Synthetic 101 revisions: ${(performance.now() - start).toFixed(1)} ms\n`)
+      expect((await run()).delivered).toBe(0)
+      expect(await prisma.notification.count({ where: { userId: { in: ids } } })).toBe(101)
+    } finally {
+      await prisma.salaryStructureProposal.deleteMany({ where })
+      await prisma.salaryStructure.deleteMany({ where })
+      await prisma.employee.deleteMany({ where })
+      await prisma.user.deleteMany({ where })
+    }
+  })
+
+  it('restricts delivery to the employed recipient across roles and recovers after late approval', async () => {
+    const day = new Date('2026-03-01')
+    const run = () => deliverSalaryRevisions('2026-03-01', new Date('2026-03-08'), compAId)
+    for (const [i, role] of ['HR', 'COMPANY_ADMIN', 'SUPER_ADMIN'].entries()) {
+      await prisma.user.update({ where: { id: hrUserId }, data: { role } })
+      const proposal = await prisma.salaryStructureProposal.create({ data: {
+        companyId: compAId, employeeId: hrEmpId, effectiveFrom: day, status: 'DRAFT',
+      } })
+      const revision = await prisma.salaryStructure.create({ data: {
+        companyId: compAId, employeeId: hrEmpId, effectiveFrom: day, versionNumber: i + 2,
+        sourceProposalId: proposal.id, approvedAt: new Date('2026-03-05'), approvedById: superAdminUserId,
+      } })
+      const where = { id: proposal.id }
+      await prisma.salaryStructureProposal.update({ where, data: { approvedStructureId: revision.id } })
+      for (const status of ['DRAFT', 'REJECTED', 'CANCELLED', 'PENDING_APPROVAL']) {
+        await prisma.salaryStructureProposal.update({ where, data: { status } })
+        expect((await run()).delivered).toBe(0)
+      }
+      await prisma.salaryStructureProposal.update({ where, data: { status: 'APPROVED', companyId: compBId } })
+      expect((await run()).delivered).toBe(0)
+      await prisma.salaryStructureProposal.update({ where, data: { companyId: compAId } })
+      await prisma.user.update({ where: { id: hrUserId }, data: { isActive: false } })
+      expect((await run()).delivered).toBe(0)
+      await prisma.user.update({ where: { id: hrUserId }, data: { isActive: true } })
+      expect(await run()).toEqual({ delivered: 1, batches: 1, morePossible: false })
+      expect(await prisma.notification.count({ where: { userId: hrUserId } })).toBe(i + 1)
+      expect(await prisma.notification.count({ where: { userId: neonUserId } })).toBe(0)
+    }
+    await prisma.user.update({ where: { id: hrUserId }, data: { role: 'HR' } })
+  })
+
   it('enforces notification effective-date gating and prevents duplicates with no amount leakage', async () => {
-    const before = await emitEffectiveSalaryNotification({
-      structureId: futureRevId,
-      employeeId: argonEmpId,
-      userId: argonUserId,
-      companyId: compAId,
-      effectiveFrom: new Date('2027-04-01T00:00:00.000Z'),
-      timeZone: 'Asia/Kolkata',
-    }, new Date('2026-12-20T00:00:00.000Z'))
-    expect(before.created).toBe(false)
-    expect(before.reason).toBe('NOT_EFFECTIVE_YET')
-
-    const first = await emitEffectiveSalaryNotification({
-      structureId: effectiveRevId,
-      employeeId: argonEmpId,
-      userId: argonUserId,
-      companyId: compAId,
-      effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
-      timeZone: 'Asia/Kolkata',
-    }, new Date('2026-01-02T00:00:00.000Z'))
-    expect(first.created).toBe(true)
-
-    const second = await emitEffectiveSalaryNotification({
-      structureId: effectiveRevId,
-      employeeId: argonEmpId,
-      userId: argonUserId,
-      companyId: compAId,
-      effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
-      timeZone: 'Asia/Kolkata',
-    }, new Date('2026-01-03T00:00:00.000Z'))
-    expect(second.created).toBe(false)
-    expect(second.reason).toBe('DUPLICATE')
-
+    for (const id of [effectiveRevId, futureRevId]) {
+      const revision = await prisma.salaryStructure.findUniqueOrThrow({ where: { id } })
+      const p = await prisma.salaryStructureProposal.create({ data: {
+        companyId: compAId, employeeId: argonEmpId, effectiveFrom: revision.effectiveFrom,
+        status: 'APPROVED', approvedStructureId: id,
+      } })
+      await prisma.salaryStructure.update({ where: { id }, data: { sourceProposalId: p.id } })
+    }
+    const run = (date: string, from = '2026-01-01') =>
+      deliverSalaryRevisions(from, new Date(date), compAId)
+    expect((await run('2025-12-31T18:29:59Z')).delivered).toBe(0)
+    expect((await run('2026-01-02', '2026-01-02')).delivered).toBe(0)
+    expect((await run('2026-07-01')).delivered).toBe(0)
+    const results = await Promise.all([run('2025-12-31T18:30:00Z'), run('2026-01-03')])
+    expect(results.map(r => r.delivered).sort()).toEqual([0, 1])
+    expect((await run('2026-01-04')).delivered).toBe(0)
     const notifs = await prisma.notification.findMany({ where: { userId: argonUserId } })
     expect(notifs).toHaveLength(1)
+    expect(notifs[0].link).toBe('/salary-zone')
+    await prisma.notification.delete({ where: { id: notifs[0].id } })
+    expect((await run('2026-01-05')).delivered).toBe(0)
     expect(notifs[0].message).toBe(SALARY_EFFECTIVE_NOTIFICATION_MESSAGE)
     expect(notifs[0].message).not.toMatch(/\d|%/)
   })
