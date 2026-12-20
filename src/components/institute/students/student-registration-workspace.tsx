@@ -185,7 +185,12 @@ export function StudentRegistrationWorkspace({
       if (!hrefAttr || hrefAttr.startsWith('#') || !hrefAttr.startsWith('/')) return
       const currentFull = `${window.location.pathname}${window.location.search}`
       if (hrefAttr === currentFull || hrefAttr === window.location.pathname) return
-      if (!hasPendingNavigationWork() || flushingNav) return
+      if (flushingNav) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+      if (!hasPendingNavigationWork()) return
 
       e.preventDefault()
       e.stopPropagation()
