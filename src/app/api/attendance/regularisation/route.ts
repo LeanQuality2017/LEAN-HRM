@@ -6,7 +6,8 @@ import { logAudit } from '@/lib/audit'
 import { validateBody, regularisationSubmitSchema } from '@/lib/validation'
 import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 import { normalizeDateKey, dateKeyToUtcDate } from '@/lib/shared/timezone'
-import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
+import { resolveCompanyPayRuleForPeriod, resolveRegularisationWindowDays } from '@/lib/payroll/policy'
 
 // GET /api/attendance/regularisation - list regularisation requests
 export async function GET(req: Request) {
@@ -135,14 +136,13 @@ export async function POST(req: Request) {
       throw new ApiError(400, 'Cannot regularise attendance for future dates')
     }
 
-    const payRule = await db.companyPayRule.findUnique({
-      where: { companyId: targetCompanyId },
-    })
-    // OD-A1 (Owner ruling 10B): FIXED 30 days for ALL companies
-    const windowDays =
-      payRule?.regularisationWindowDays && payRule.regularisationWindowDays !== 7
-        ? payRule.regularisationWindowDays
-        : 30
+    const effectivePolicy = await resolveCompanyPayRuleForPeriod(
+      db,
+      targetCompanyId,
+      targetDate.getUTCFullYear(),
+      targetDate.getUTCMonth() + 1
+    )
+    const windowDays = resolveRegularisationWindowDays(effectivePolicy)
     const earliestAllowed = new Date(today.getTime() - windowDays * 86400000)
 
     if (targetDate < earliestAllowed) {
@@ -195,6 +195,10 @@ export async function POST(req: Request) {
     const checkOutDate = rawCheckOut ? new Date(rawCheckOut) : null
 
     const reqRecord = await db.$transaction(async (tx) => {
+      // Re-check payroll lock inside transaction to prevent race with concurrent lock
+      await lockPayrollRunForDate(tx, targetCompanyId, targetDate, tz)
+      await assertAttendanceNotLocked(targetCompanyId, targetDate, tx, tz)
+
       const created = await tx.attendanceRegularisation.create({
         data: {
           employeeId: auth.employeeId!,

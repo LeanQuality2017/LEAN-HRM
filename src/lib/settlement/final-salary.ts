@@ -5,6 +5,7 @@ import { isEmployedDuring } from '@/lib/payroll/eligibility'
 import { loadAttendanceSummary, loadTdsContext } from '@/lib/payroll/inputs'
 import { toDecimal } from '@/lib/shared/money'
 import { resolveStructure } from '@/lib/payroll/salary'
+import { resolveCompanyPayRuleForPeriod } from '@/lib/payroll/policy'
 import { exitMonthPayrollPeriod } from './period'
 
 /**
@@ -21,6 +22,7 @@ export class SettlementBlockedError extends Error {
 
 export type FinalSalaryEmployee = Prisma.EmployeeGetPayload<{
   include: {
+    assignments: { select: { companyId: true } }
     salaryStructures: { include: { components: true } }
     salaryRevisions: true
     statutoryProfile: true
@@ -65,12 +67,11 @@ export async function computeFinalPeriodSalary(
     throw new SettlementBlockedError('Employee was not employed during the exit month')
   }
 
-  const payRule = await tx.companyPayRule.findUnique({
-    where: { companyId: company.id },
-  })
-  if (!payRule) {
+  const resolvedPayRule = await resolveCompanyPayRuleForPeriod(tx, company.id, year, month)
+  if (!resolvedPayRule) {
     throw new SettlementBlockedError('Company pay rule is not configured')
   }
+  const payRule = resolvedPayRule.raw
 
   const hasStructure = employee.salaryStructures.length > 0
   if (!hasStructure && toDecimal(employee.baseSalary).lessThanOrEqualTo(0)) {
@@ -78,9 +79,17 @@ export async function computeFinalPeriodSalary(
   }
 
   // Never let a missing/zero-effective structure silently settle as zero.
-  const resolved = resolveStructure(employee, month, year)
+  const resolved = resolveStructure(employee, month, year, { companyId: company.id })
   if (resolved.gross.isZero()) {
     throw new SettlementBlockedError('Salary structure is not configured for this employee')
+  }
+  if (resolved.hasAmbiguousOverlap) {
+    throw new SettlementBlockedError('Ambiguous overlapping salary structures configured for this employee')
+  }
+  if (resolved.hasAmbiguousLegacyOwnership) {
+    throw new SettlementBlockedError(
+      'Ambiguous legacy salary ownership for shared employee: approve a company-scoped salary structure before settlement'
+    )
   }
 
   const summary = await loadAttendanceSummary(tx, {

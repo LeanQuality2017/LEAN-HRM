@@ -7,6 +7,7 @@ import { validateBody } from '@/lib/validation'
 import { getCompanyDayStatus } from '@/lib/calendar'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 import { perDayRate } from '@/lib/payroll/rate'
+import { resolveCompanyPayRuleForPeriod } from '@/lib/payroll/policy'
 
 const resolveSchema = z.object({
   action: z.enum(['APPROVE', 'REJECT']),
@@ -113,12 +114,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       // F3: Calculate amount = creditDays * perDayRate of original punch month at approval time
       const punchMonth = queueItem.targetMonth
       const punchYear = queueItem.targetYear
-      const payRule = await tx.companyPayRule.findUnique({
-        where: { companyId: queueItem.companyId },
-      })
-      if (!payRule) {
+      const resolvedPayRule = await resolveCompanyPayRuleForPeriod(
+        tx,
+        queueItem.companyId,
+        punchYear,
+        punchMonth
+      )
+      if (!resolvedPayRule) {
         throw new ApiError(400, 'Company pay rule is not configured')
       }
+      const payRule = resolvedPayRule.raw
 
       const empRecord = await tx.employee.findUnique({
         where: { id: queueItem.employeeId },

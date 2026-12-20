@@ -13,6 +13,7 @@ import { validateBody, regularisationReviewSchema } from '@/lib/validation'
 import { resolveShiftForDate, classifyDay, type ResolvedShift } from '@/lib/attendance'
 import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
 import { getCompanyDayStatus } from '@/lib/calendar/resolver'
+import { resolveCompanyPayRuleForPeriod } from '@/lib/payroll/policy'
 
 // GET /api/attendance/regularisation/[id] - get request details
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -141,6 +142,25 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         await lockPayrollRunForDate(tx, reg.companyId, reg.date)
         await assertAttendanceNotLocked(reg.companyId, reg.date, tx)
 
+        // Check legacy Payroll row lock inside transaction as well
+        const regMonth = reg.date.getUTCMonth() + 1
+        const regYear = reg.date.getUTCFullYear()
+        const lockedLegacy = await tx.payroll.findFirst({
+          where: {
+            employeeId: reg.employeeId,
+            month: regMonth,
+            year: regYear,
+            status: { in: [PAYROLL_STATUS.LOCKED, PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] },
+          },
+          select: { id: true },
+        })
+        if (lockedLegacy) {
+          throw new ApiError(
+            400,
+            `Cannot regularise attendance: payroll for ${regMonth}/${regYear} is locked or already processed`
+          )
+        }
+
         // Fetch existing attendance to record beforeStatus
         const existingAtt = await tx.attendance.findUnique({
           where: {
@@ -167,10 +187,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         const isHoliday = dayStatus === 'HOLIDAY'
         const isWeekoff = dayStatus === 'WEEK_OFF'
 
-        const payRule = await tx.companyPayRule.findUnique({
-          where: { companyId: reg.companyId },
-        })
-        const timeZone = payRule?.timezone || 'Asia/Kolkata'
+        const effectivePayRule = await resolveCompanyPayRuleForPeriod(
+          tx,
+          reg.companyId,
+          reg.date.getUTCFullYear(),
+          reg.date.getUTCMonth() + 1
+        )
+        const timeZone = effectivePayRule?.timezone || 'Asia/Kolkata'
 
         const checkInUtc = reg.requestedCheckIn ? reg.requestedCheckIn.toISOString() : null
         const checkOutUtc = reg.requestedCheckOut ? reg.requestedCheckOut.toISOString() : null
