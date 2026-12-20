@@ -7,8 +7,10 @@ import { RecordPlacementButton } from './actions'
 import { fmtDate, fmtMoney } from '@/lib/constants'
 import { Handshake, TrendingUp, IndianRupee } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
-import { computeAveragePlacementSalary } from '@/lib/institute/money'
+import { computeAverageFromSumCount, formatShownOfTotal } from '@/lib/institute/summary'
 import { serializeMoney } from '@/lib/shared/money'
+
+const PLACEMENT_DISPLAY_LIMIT = 200
 
 function placementStatusText(status: string) {
   const map: Record<string, string> = {
@@ -25,24 +27,30 @@ export default async function PlacementsPage() {
   const scopeIds = await getOptionalInstituteScope(auth)
   const scopeFilter = buildInstituteCompanyFilter(scopeIds)
 
-  const [placements, students] = await Promise.all([
-    db.placement.findMany({
-      where: scopeFilter,
-      orderBy: { placedAt: 'desc' },
-      take: 200,
-      include: { student: { select: { name: true, code: true, qualification: true } } },
-    }),
-    db.student.findMany({
-      where: { ...scopeFilter, archivedAt: null, status: { in: ['TRAINED', 'IN_TRAINING', 'ENROLLED'] } },
-      orderBy: { name: 'asc' },
-      select: { id: true, name: true, code: true },
-    }),
-  ])
+  const [placements, totalPlacements, salaryAgg, students, placedCount, allStudents] =
+    await Promise.all([
+      db.placement.findMany({
+        where: scopeFilter,
+        orderBy: { placedAt: 'desc' },
+        take: PLACEMENT_DISPLAY_LIMIT,
+        include: { student: { select: { name: true, code: true, qualification: true } } },
+      }),
+      db.placement.count({ where: scopeFilter }),
+      db.placement.aggregate({
+        where: { ...scopeFilter, salary: { not: null } },
+        _sum: { salary: true },
+        _count: { salary: true },
+      }),
+      db.student.findMany({
+        where: { ...scopeFilter, archivedAt: null, status: { in: ['TRAINED', 'IN_TRAINING', 'ENROLLED'] } },
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, code: true },
+      }),
+      db.student.count({ where: { ...scopeFilter, archivedAt: null, status: 'PLACED' } }),
+      db.student.count({ where: { ...scopeFilter, archivedAt: null } }),
+    ])
 
-  const total = placements.length
-  const avgSalary = computeAveragePlacementSalary(placements)
-  const placedCount = await db.student.count({ where: { ...scopeFilter, archivedAt: null, status: 'PLACED' } })
-  const allStudents = await db.student.count({ where: { ...scopeFilter, archivedAt: null } })
+  const avgSalary = computeAverageFromSumCount(salaryAgg._sum.salary, salaryAgg._count.salary)
 
   return (
     <div className="space-y-4">
@@ -56,7 +64,7 @@ export default async function PlacementsPage() {
 
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard title="Placement Rate" value={allStudents ? `${Math.round((placedCount / allStudents) * 100)}%` : '—'} sub={`${placedCount} of ${allStudents} students`} icon={TrendingUp} tone="good" />
-        <StatCard title="Total Placements" value={total} icon={Handshake} />
+        <StatCard title="Total Placements" value={totalPlacements} icon={Handshake} />
         <StatCard title="Avg CTC" value={avgSalary !== null ? fmtMoney(avgSalary) : '—'} icon={IndianRupee} />
       </div>
 
@@ -97,7 +105,7 @@ export default async function PlacementsPage() {
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground tabular-nums">
-        {placements.length > 0 ? `Showing 1 to ${placements.length} of ${placements.length} records` : 'Showing 0 of 0 records'}
+        {formatShownOfTotal(placements.length, totalPlacements, 'records')}
       </p>
     </div>
   )

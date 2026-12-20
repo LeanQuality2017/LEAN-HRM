@@ -14,7 +14,7 @@ import { serializeMoney } from '@/lib/shared/money'
 // POST /api/fees/:id/cheque - clear or bounce a pending cheque payment
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }

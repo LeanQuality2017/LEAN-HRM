@@ -294,12 +294,19 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     )
     expect(badEnroll.status).toBe(400)
 
+    const originalActor = currentAuthUser
+    const deniedFee = await feesPOST(new Request('http://localhost:3001/api/fees', {
+      method: 'POST', body: JSON.stringify({ studentId: studentBId, amount: 1000 }),
+    }))
+    expect(deniedFee.status).toBe(403)
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     const badFee = await feesPOST(
       new Request('http://localhost:3001/api/fees', {
         method: 'POST',
         body: JSON.stringify({ studentId: studentBId, amount: 1000 }),
       })
     )
+    currentAuthUser = originalActor
     expect(badFee.status).toBe(400)
 
     const badPlc = await placementsPOST(

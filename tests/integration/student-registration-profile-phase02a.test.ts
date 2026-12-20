@@ -643,7 +643,8 @@ describe('Phase 02A: Student Registration, Drafts, Complete Profile & ID Correct
     )
     const stuId = (await mainSubRes.json()).data.student.id as string
 
-    await feesPOST(
+    currentAuthUser = { id: ybwAdminId, role: 'COMPANY_ADMIN', employeeId: null }
+    const feeResponse = await feesPOST(
       jsonReq('http://localhost:3001/api/fees', 'POST', {
         studentId: stuId,
         courseId,
@@ -652,6 +653,8 @@ describe('Phase 02A: Student Registration, Drafts, Complete Profile & ID Correct
         reference: `FEE-${suffix}`,
       })
     )
+    currentAuthUser = { id: ybwHrId, role: 'HR', employeeId: null }
+    expect(feeResponse.status).toBe(201)
     await db.assessmentResult.create({
       data: {
         companyId: ybwId,

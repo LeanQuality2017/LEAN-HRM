@@ -119,6 +119,11 @@ export function SalaryDirectoryClient({
   const [exportOpen, setExportOpen] = useState(false)
   const [exportInitialScope, setExportInitialScope] = useState<'filtered' | 'selected'>('filtered')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [selectedTab, setSelectedTab] = useState<SalaryDirectoryTab>(activeTab)
+
+  useEffect(() => {
+    setSelectedTab(activeTab)
+  }, [activeTab])
 
   useEffect(() => {
     setRevealed(false)
@@ -192,6 +197,31 @@ export function SalaryDirectoryClient({
     { id: 'scheduled', label: 'Scheduled', count: directory.counts.scheduled },
   ]
 
+  const activateTab = useCallback(
+    (tabId: SalaryDirectoryTab) => {
+      setSelectedTab(tabId)
+      pushQuery({ tab: tabId === 'employees' ? null : tabId, page: '1' })
+    },
+    [pushQuery]
+  )
+
+  const handleTabKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, currentId: SalaryDirectoryTab) => {
+      const order: SalaryDirectoryTab[] = ['employees', 'drafts', 'pending', 'scheduled']
+      const idx = order.indexOf(currentId)
+      let target: SalaryDirectoryTab | null = null
+      if (e.key === 'ArrowRight') target = order[(idx + 1) % order.length]
+      else if (e.key === 'ArrowLeft') target = order[(idx - 1 + order.length) % order.length]
+      else if (e.key === 'Home') target = order[0]
+      else if (e.key === 'End') target = order[order.length - 1]
+      if (!target) return
+      e.preventDefault()
+      activateTab(target)
+      document.getElementById(`saldir-tab-${target}`)?.focus()
+    },
+    [activateTab]
+  )
+
   const totalPages = Math.max(1, Math.ceil(directory.total / directory.pageSize))
 
   const renderMoney = (val: string | null, row?: SalaryDirectoryRow) => {
@@ -231,7 +261,7 @@ export function SalaryDirectoryClient({
   const isPendingTab = activeTab === 'pending'
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5">
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 space-y-1">
@@ -254,7 +284,7 @@ export function SalaryDirectoryClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {companies.length > 0 && (
             <select
               aria-label="Select company"
@@ -263,7 +293,7 @@ export function SalaryDirectoryClient({
                 setRevealed(false)
                 pushQuery({ company: e.target.value, page: '1' })
               }}
-              className="h-11 rounded-[6px] border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 w-full min-w-0 max-w-full rounded-[6px] border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-auto"
             >
               {companies.map((c) => (
                 <option key={c.id} value={c.code}>
@@ -317,18 +347,22 @@ export function SalaryDirectoryClient({
       <div
         role="tablist"
         aria-label="Salary directory views"
-        className="flex gap-1 overflow-x-auto border-b border-border"
+        className="flex min-w-0 max-w-full gap-1 overflow-x-auto border-b border-border"
       >
         {tabs.map((tab) => {
-          const isActive = activeTab === tab.id
+          const isActive = selectedTab === tab.id
           return (
             <button
               key={tab.id}
+              id={`saldir-tab-${tab.id}`}
               type="button"
               role="tab"
               aria-selected={isActive}
-              onClick={() => pushQuery({ tab: tab.id === 'employees' ? null : tab.id, page: '1' })}
-              className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3.5 py-2.5 text-sm transition-colors duration-150 motion-reduce:transition-none -mb-px ${
+              aria-controls="saldir-panel"
+              tabIndex={isActive ? 0 : -1}
+              onClick={() => activateTab(tab.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
+              className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3.5 py-2.5 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring motion-reduce:transition-none -mb-px ${
                 isActive
                   ? 'border-[#b77900] font-semibold text-foreground dark:border-brand-gold'
                   : 'border-transparent font-medium text-muted-foreground hover:text-foreground'
@@ -344,7 +378,7 @@ export function SalaryDirectoryClient({
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <form onSubmit={handleSearchSubmit} className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-sm">
           <div className="relative min-w-0 flex-1">
             <Search
@@ -369,12 +403,12 @@ export function SalaryDirectoryClient({
           </Button>
         </form>
 
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <select
             aria-label="Filter by status"
             value={initialStatus}
             onChange={(e) => pushQuery({ status: e.target.value || null, page: '1' })}
-            className="h-11 rounded-[6px] border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-w-0 max-w-full rounded-[6px] border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="">All statuses</option>
             <option value="NOT_CONFIGURED">Not Configured</option>
@@ -441,6 +475,12 @@ export function SalaryDirectoryClient({
       )}
 
       {/* Directory Content */}
+      <div
+        id="saldir-panel"
+        role="tabpanel"
+        aria-labelledby={`saldir-tab-${selectedTab}`}
+        className="min-w-0 space-y-5"
+      >
       {directory.rows.length === 0 ? (
         <div className="rounded-[6px] border border-border bg-card px-6 py-12 text-center text-sm text-muted-foreground">
           No employees match the current filter.
@@ -718,7 +758,7 @@ export function SalaryDirectoryClient({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="font-mono text-xs tabular-nums text-muted-foreground">
                       {row.effectiveDate ? `Effective ${row.effectiveDate}` : 'No effective date'}
                     </span>
@@ -791,6 +831,8 @@ export function SalaryDirectoryClient({
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </div>
+      </div>
+
       </div>
 
       {/* Configure Salary Drawer */}

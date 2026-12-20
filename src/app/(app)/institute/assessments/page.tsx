@@ -6,6 +6,9 @@ import { NewAssessmentButton, EnterResultsButton } from './actions'
 import { fmtDate } from '@/lib/constants'
 import { ClipboardCheck } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
+import { formatShownOfTotal } from '@/lib/institute/summary'
+
+const ASSESSMENT_DISPLAY_LIMIT = 100
 
 export default async function AssessmentsPage() {
   const auth = await getAuth()
@@ -13,16 +16,17 @@ export default async function AssessmentsPage() {
   const scopeIds = await getOptionalInstituteScope(auth)
   const scopeFilter = buildInstituteCompanyFilter(scopeIds)
 
-  const [assessments, batches, batchStudents] = await Promise.all([
+  const [assessments, totalAssessments, batches, batchStudents] = await Promise.all([
     db.assessment.findMany({
       where: scopeFilter,
       orderBy: { date: 'desc' },
-      take: 100,
+      take: ASSESSMENT_DISPLAY_LIMIT,
       include: {
         batch: { select: { name: true, course: { select: { name: true, code: true } } } },
         results: { include: { student: { select: { name: true, code: true } } } },
       },
     }),
+    db.assessment.count({ where: scopeFilter }),
     db.batch.findMany({
       where: scopeFilter,
       include: { course: { select: { name: true } } },
@@ -45,7 +49,11 @@ export default async function AssessmentsPage() {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h1 className="text-xl font-bold">Assessments</h1>
-          <p className="text-sm text-muted-foreground">{assessments.length} assessments across all batches</p>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {assessments.length < totalAssessments
+              ? `Showing latest ${assessments.length} of ${totalAssessments} assessments across all batches`
+              : `${totalAssessments} ${totalAssessments === 1 ? 'assessment' : 'assessments'} across all batches`}
+          </p>
         </div>
         <NewAssessmentButton batches={batches.map((b) => ({ id: b.id, name: `${b.name} (${b.course.name})` }))} />
       </div>
@@ -87,6 +95,9 @@ export default async function AssessmentsPage() {
           <div className="p-10 text-center text-muted-foreground md:col-span-2"><ClipboardCheck className="h-8 w-8 mx-auto mb-2 opacity-40" />No assessments yet.</div>
         )}
       </div>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {formatShownOfTotal(assessments.length, totalAssessments, 'assessments')}
+      </p>
     </div>
   )
 }
