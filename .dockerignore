@@ -16,6 +16,7 @@ local-backup/
 .git
 .github/
 .next
+.demo/
 node_modules
 db/
 .agents/
