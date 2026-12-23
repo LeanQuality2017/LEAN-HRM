@@ -51,6 +51,7 @@ describe.skipIf(!hasIsolatedTestDb)('E04 education & work experience integration
   const suffix = `e04_${Date.now().toString().slice(-6)}`
   const createdUserIds: string[] = []
   const createdEmployeeIds: string[] = []
+  const createdCompanyIds: string[] = []
 
   let companyAId = ''
   let companyBId = ''
@@ -71,14 +72,25 @@ describe.skipIf(!hasIsolatedTestDb)('E04 education & work experience integration
     })
 
   beforeAll(async () => {
-    const companies = await prisma.company.findMany({
-      where: { isActive: true },
-      orderBy: { createdAt: 'asc' },
-      take: 2,
+    const companyA = await prisma.company.create({
+      data: {
+        name: `E04 Test Co A ${suffix}`,
+        code: `E04A_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
     })
-    if (companies.length < 2) throw new Error('Need 2 active companies in unihr_test')
-    companyAId = companies[0].id
-    companyBId = companies[1].id
+    const companyB = await prisma.company.create({
+      data: {
+        name: `E04 Test Co B ${suffix}`,
+        code: `E04B_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
+    })
+    companyAId = companyA.id
+    companyBId = companyB.id
+    createdCompanyIds.push(companyA.id, companyB.id)
 
     const sa = await prisma.user.create({
       data: {
@@ -200,10 +212,13 @@ describe.skipIf(!hasIsolatedTestDb)('E04 education & work experience integration
       where: { id: { in: createdEmployeeIds } },
     })
     await prisma.userCompanyScope.deleteMany({
-      where: { userId: { in: createdUserIds } },
+      where: { OR: [{ userId: { in: createdUserIds } }, { companyId: { in: createdCompanyIds } }] },
     })
     await prisma.user.deleteMany({
       where: { id: { in: createdUserIds } },
+    })
+    await prisma.company.deleteMany({
+      where: { id: { in: createdCompanyIds } },
     })
     await prisma.$disconnect()
   })

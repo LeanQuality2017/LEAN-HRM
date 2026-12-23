@@ -60,6 +60,7 @@ describe.skipIf(!hasIsolatedTestDb)('E08 employee directory & server pagination 
   const createdDeptIds: string[] = []
   const createdDesigIds: string[] = []
   const createdLocIds: string[] = []
+  const createdCompanyIds: string[] = []
 
   let companyAId = ''
   let companyBId = ''
@@ -79,14 +80,25 @@ describe.skipIf(!hasIsolatedTestDb)('E08 employee directory & server pagination 
   let completeEmpId = ''
 
   beforeAll(async () => {
-    const companies = await prisma.company.findMany({
-      where: { isActive: true },
-      orderBy: { createdAt: 'asc' },
-      take: 2,
+    const companyA = await prisma.company.create({
+      data: {
+        name: `E08 Test Co A ${suffix}`,
+        code: `E08A_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
     })
-    if (companies.length < 2) throw new Error('Need 2 active companies in unihr_test')
-    companyAId = companies[0].id
-    companyBId = companies[1].id
+    const companyB = await prisma.company.create({
+      data: {
+        name: `E08 Test Co B ${suffix}`,
+        code: `E08B_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
+    })
+    companyAId = companyA.id
+    companyBId = companyB.id
+    createdCompanyIds.push(companyA.id, companyB.id)
 
     const sa = await prisma.user.create({
       data: {
@@ -381,9 +393,16 @@ describe.skipIf(!hasIsolatedTestDb)('E08 employee directory & server pagination 
     await prisma.employee.deleteMany({ where: { id: { in: createdEmployeeIds } } })
     await prisma.userCompanyScope.deleteMany({ where: { userId: { in: createdUserIds } } })
     await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } })
-    await prisma.department.deleteMany({ where: { id: { in: createdDeptIds } } })
-    await prisma.designation.deleteMany({ where: { id: { in: createdDesigIds } } })
-    await prisma.officeLocation.deleteMany({ where: { id: { in: createdLocIds } } })
+    await prisma.department.deleteMany({
+      where: { OR: [{ id: { in: createdDeptIds } }, { companyId: { in: createdCompanyIds } }] },
+    })
+    await prisma.designation.deleteMany({
+      where: { OR: [{ id: { in: createdDesigIds } }, { companyId: { in: createdCompanyIds } }] },
+    })
+    await prisma.officeLocation.deleteMany({
+      where: { OR: [{ id: { in: createdLocIds } }, { companyId: { in: createdCompanyIds } }] },
+    })
+    await prisma.company.deleteMany({ where: { id: { in: createdCompanyIds } } })
     await prisma.$disconnect()
   })
 

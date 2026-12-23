@@ -47,6 +47,7 @@ describe.skipIf(!hasIsolatedTestDb)('E07.1 employee lifecycle management integra
   const suffix = `e071_${Date.now().toString().slice(-6)}`
   const createdUserIds: string[] = []
   const createdEmployeeIds: string[] = []
+  const createdCompanyIds: string[] = []
 
   let companyAId = ''
   let companyBId = ''
@@ -66,14 +67,25 @@ describe.skipIf(!hasIsolatedTestDb)('E07.1 employee lifecycle management integra
     })
 
   beforeAll(async () => {
-    const companies = await prisma.company.findMany({
-      where: { isActive: true },
-      orderBy: { createdAt: 'asc' },
-      take: 2,
+    const companyA = await prisma.company.create({
+      data: {
+        name: `E07 Test Co A ${suffix}`,
+        code: `E07A_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
     })
-    if (companies.length < 2) throw new Error('Need 2 active companies in unihr_test')
-    companyAId = companies[0].id
-    companyBId = companies[1].id
+    const companyB = await prisma.company.create({
+      data: {
+        name: `E07 Test Co B ${suffix}`,
+        code: `E07B_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
+    })
+    companyAId = companyA.id
+    companyBId = companyB.id
+    createdCompanyIds.push(companyA.id, companyB.id)
 
     const sa = await prisma.user.create({
       data: {
@@ -179,8 +191,11 @@ describe.skipIf(!hasIsolatedTestDb)('E07.1 employee lifecycle management integra
     await prisma.employmentChangeRecord.deleteMany({ where: { employeeId: { in: createdEmployeeIds } } })
     await prisma.employeeCompanyAssignment.deleteMany({ where: { employeeId: { in: createdEmployeeIds } } })
     await prisma.employee.deleteMany({ where: { id: { in: createdEmployeeIds } } })
-    await prisma.userCompanyScope.deleteMany({ where: { userId: { in: createdUserIds } } })
+    await prisma.userCompanyScope.deleteMany({
+      where: { OR: [{ userId: { in: createdUserIds } }, { companyId: { in: createdCompanyIds } }] },
+    })
     await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } })
+    await prisma.company.deleteMany({ where: { id: { in: createdCompanyIds } } })
     await prisma.$disconnect()
   })
 

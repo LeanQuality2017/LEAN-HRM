@@ -93,16 +93,24 @@ describe.skipIf(!hasIsolatedTestDb)('E02C employee registration integration (uni
     })
     createdUserIds.push(admin.id)
 
-    const companies = await prisma.company.findMany({
-      where: { isActive: true },
-      orderBy: { createdAt: 'asc' },
-      take: 2,
+    const companyA = await prisma.company.create({
+      data: {
+        name: `E02C Test Co A ${suffix}`,
+        code: `E2CA_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
     })
-    if (companies.length === 0) {
-      throw new Error('Missing active company in unihr_test')
-    }
+    const companyB = await prisma.company.create({
+      data: {
+        name: `E02C Test Co B ${suffix}`,
+        code: `E2CB_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
+    })
     superAdminId = admin.id
-    companyIds = companies.map((c) => c.id)
+    companyIds = [companyA.id, companyB.id]
     authState.current = {
       userId: superAdminId,
       role: 'SUPER_ADMIN',
@@ -133,13 +141,19 @@ describe.skipIf(!hasIsolatedTestDb)('E02C employee registration integration (uni
       },
     })
     await prisma.employeeCompanyAssignment.deleteMany({
-      where: { employeeId: { in: createdEmployeeIds } },
+      where: { OR: [{ employeeId: { in: createdEmployeeIds } }, { companyId: { in: companyIds } }] },
+    })
+    await prisma.userCompanyScope.deleteMany({
+      where: { companyId: { in: companyIds } },
     })
     await prisma.employee.deleteMany({
       where: { id: { in: createdEmployeeIds } },
     })
     await prisma.user.deleteMany({
       where: { id: { in: createdUserIds } },
+    })
+    await prisma.company.deleteMany({
+      where: { id: { in: companyIds } },
     })
     await prisma.$disconnect()
   })

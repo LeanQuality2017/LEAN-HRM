@@ -52,6 +52,7 @@ describe.skipIf(!hasIsolatedTestDb)('E02D employee profile & change request inte
   const suffix = `e2d_${Date.now().toString().slice(-6)}`
   const createdUserIds: string[] = []
   const createdEmployeeIds: string[] = []
+  const createdCompanyIds: string[] = []
 
   let companyAId = ''
   let companyBId = ''
@@ -73,16 +74,25 @@ describe.skipIf(!hasIsolatedTestDb)('E02D employee profile & change request inte
     })
 
   beforeAll(async () => {
-    const companies = await prisma.company.findMany({
-      where: { isActive: true },
-      orderBy: { createdAt: 'asc' },
-      take: 2,
+    const companyA = await prisma.company.create({
+      data: {
+        name: `E02D Test Co A ${suffix}`,
+        code: `E2DA_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
     })
-    if (companies.length < 2) {
-      throw new Error('Need at least 2 active companies in unihr_test')
-    }
-    companyAId = companies[0].id
-    companyBId = companies[1].id
+    const companyB = await prisma.company.create({
+      data: {
+        name: `E02D Test Co B ${suffix}`,
+        code: `E2DB_${suffix}`.slice(0, 20),
+        type: 'NORMAL',
+        isActive: true,
+      },
+    })
+    companyAId = companyA.id
+    companyBId = companyB.id
+    createdCompanyIds.push(companyA.id, companyB.id)
 
     const sa = await prisma.user.create({
       data: {
@@ -222,8 +232,15 @@ describe.skipIf(!hasIsolatedTestDb)('E02D employee profile & change request inte
     await prisma.auditLog.deleteMany({
       where: { userId: { in: createdUserIds } },
     })
+    await prisma.employeeCompanyAssignment.deleteMany({
+      where: { companyId: { in: createdCompanyIds } },
+    })
+    await prisma.userCompanyScope.deleteMany({
+      where: { companyId: { in: createdCompanyIds } },
+    })
     await prisma.employee.deleteMany({ where: { id: { in: createdEmployeeIds } } })
     await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } })
+    await prisma.company.deleteMany({ where: { id: { in: createdCompanyIds } } })
     await prisma.$disconnect()
   })
 
