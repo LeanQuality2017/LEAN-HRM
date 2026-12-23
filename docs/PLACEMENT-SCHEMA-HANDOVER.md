@@ -1,6 +1,6 @@
 # Placement Schema Handover (Batch 1A → Batch 1B)
 
-**Migration:** `prisma/migrations/20261222210000_batch1a_training_and_placement_foundation/migration.sql`  
+**Migration:** `prisma/migrations/20261222210000_batch1a_training_and_placement_foundation/migration.sql`
 **Status:** Applied to `unihr_test:5433` (dev/prod migration awaits owner approval).
 
 ---

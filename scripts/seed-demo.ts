@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Permanent, isolated local LEAN CUBE HRMS demo seed.
  *
  * Target (hard guard, refuses anything else):
@@ -3661,4 +3661,3 @@ main()
     console.error(err instanceof Error ? err.message : String(err))
     process.exit(1)
   })
-

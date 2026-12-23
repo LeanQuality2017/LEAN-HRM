@@ -267,4 +267,3 @@ This order supersedes the earlier sequencing. Reconcile partial work against cur
 - [ ] TUT-03 Cover company setup, employee creation, role access and salary setup first, then remaining module workflows. Reuse the same framework for demo and production. No floating assistant or visual editor in scope.
 - [ ] TUT-04 Verify desktop/mobile, motion, empty states, permissions, persistence and restart before handover. Target same-day progress. Owner reviews one phase at a time.
 - [ ] TUT-05 Separate gated clean handover of existing unihr_demo:5434 only AFTER tutorial acceptance. Preserve one working Super Admin login, necessary dependencies, role definitions and approved system settings. Clear sample business data, other accounts and tutorial progress so management starts from scratch. Verify backup and recovery, dependencies, startup without reseeding and explicit reset approval before deletion. Verify first login and blank state afterward. No reset now.
-

@@ -1,6 +1,6 @@
 # LEAN CUBE Release Readiness Checklist (Tracker 15)
 
-**Status:** Draft checklist only. **No dev/prod migration, deployment, Git push, or live feature activation is authorized by this document.**  
+**Status:** Draft checklist only. **No dev/prod migration, deployment, Git push, or live feature activation is authorized by this document.**
 **Prepared:** 2026-12-22 (from `feat/employee-scoped-details`, base `f9673d5`, verified against isolated `unihr_test:5433`).
 
 ## 1. Migration Inventory & Order

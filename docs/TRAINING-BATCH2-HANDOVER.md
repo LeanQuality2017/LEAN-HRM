@@ -1,6 +1,6 @@
 # Training Batch 2A Handover & Schema Notes
 
-**Owner:** Students & Training Management (Batch 2A)  
+**Owner:** Students & Training Management (Batch 2A)
 **Target for Schema Owner (OpenCode):** `prisma/schema.prisma` (not modified in Batch 2A)
 
 ---
