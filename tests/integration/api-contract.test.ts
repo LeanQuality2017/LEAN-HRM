@@ -75,6 +75,9 @@ async function cleanupContractFixtures(): Promise<void> {
   await db.employeeShiftAssignment.deleteMany({ where: { employeeId: { startsWith: PREFIX } } })
   await db.shift.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.employeeCompanyAssignment.deleteMany({ where: { employeeId: { startsWith: PREFIX } } })
+  await db.department.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.designation.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.officeLocation.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.employee.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.user.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.company.deleteMany({ where: { id: { startsWith: PREFIX } } })
@@ -105,6 +108,42 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
         type: 'INSTITUTE',
         timezone: 'Asia/Kolkata',
         weeklyOffDays: [0],
+      },
+    })
+
+    await db.department.create({
+      data: {
+        id: `${PREFIX}department`,
+        companyId: compId,
+        name: `${PREFIX}Engineering`,
+        normalizedName: `${PREFIX}engineering`,
+        code: 'ENG',
+        isActive: true,
+      },
+    })
+
+    await db.designation.create({
+      data: {
+        id: `${PREFIX}designation`,
+        companyId: compId,
+        name: `${PREFIX}Engineer`,
+        normalizedName: `${PREFIX}engineer`,
+        code: 'SE',
+        isActive: true,
+      },
+    })
+
+    await db.officeLocation.create({
+      data: {
+        id: `${PREFIX}officelocation`,
+        companyId: compId,
+        name: `${PREFIX}HQ`,
+        normalizedName: `${PREFIX}hq`,
+        code: 'HQ',
+        city: 'Pune',
+        state: 'Maharashtra',
+        country: 'India',
+        isActive: true,
       },
     })
 
