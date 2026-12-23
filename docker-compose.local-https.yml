@@ -1,0 +1,35 @@
+# =============================================================================
+# UniHR - Local Docker HTTPS Override (development only)
+# =============================================================================
+# Usage (from X:\LEAN-HRM, with required secrets provided via environment/.env):
+#   docker compose -f docker-compose.yml -f docker-compose.local-https.yml config
+#   docker compose -f docker-compose.yml -f docker-compose.local-https.yml up -d --no-deps proxy
+#
+# Keeps NODE_ENV=production, NextAuth HTTPS enforcement, and Secure cookies.
+# Binds strictly to loopback (127.0.0.1). Does NOT alter production compose.
+# =============================================================================
+
+services:
+  app:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    environment:
+      - NEXTAUTH_URL=https://unihr-docker.localhost:3443
+
+  proxy:
+    image: caddy:2-alpine
+    container_name: unihr-local-proxy
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3443:443"
+    volumes:
+      - ./deploy/Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - caddy_local_data:/data
+      - caddy_local_config:/config
+
+volumes:
+  caddy_local_data:
+  caddy_local_config:

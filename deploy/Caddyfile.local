@@ -1,0 +1,25 @@
+# =============================================================================
+# UniHR - Local Docker HTTPS reverse proxy (development override only)
+# =============================================================================
+# Terminates TLS locally for https://unihr-docker.localhost:3443 using Caddy's
+# internal CA so Docker can run NODE_ENV=production with full HTTPS enforcement
+# and __Secure-next-auth.* cookies without modifying the Windows trust store.
+#
+# Distinct hostname (*.localhost) isolates cookies from http://localhost:3001.
+# Do NOT use this file in production; use deploy/Caddyfile for public TLS.
+# =============================================================================
+
+{
+	auto_https disable_redirects
+	local_certs
+}
+
+unihr-docker.localhost {
+	tls internal
+
+	# Do NOT add Strict-Transport-Security here; the Next.js app already sets it.
+	reverse_proxy unihr-app:3000 {
+		header_up Host {http.request.hostport}
+		header_up X-Forwarded-Proto https
+	}
+}
