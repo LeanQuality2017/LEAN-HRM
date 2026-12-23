@@ -114,7 +114,7 @@ export function classifyDay({
     schedMinutes += 24 * 60
   }
 
-  const threshold = halfDayThresholdMinutes ?? Math.floor(schedMinutes / 2)
+  const threshold = halfDayThresholdMinutes ?? shift.halfDayThresholdMinutes ?? 240
 
   const inMs = new Date(punches.checkInUtc).getTime()
   const outMs = punches.checkOutUtc ? new Date(punches.checkOutUtc).getTime() : 0

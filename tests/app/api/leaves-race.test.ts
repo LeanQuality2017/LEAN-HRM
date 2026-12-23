@@ -24,6 +24,22 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       update: vi.fn(),
       create: vi.fn(),
     },
+    leaveType: {
+      findUnique: vi.fn().mockResolvedValue({
+        id: 'lt_1',
+        name: 'Casual Leave',
+        companyId: 'comp_1',
+        isUnpaid: false,
+      }),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+    },
+    calendarOverride: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    holiday: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     attendance: {
       findUnique: vi.fn(),
       create: vi.fn(),
@@ -32,6 +48,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     notification: { create: vi.fn() },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_id' }) },
     employeeCompanyAssignment: { findMany: vi.fn() },
+    userCompanyScope: { findMany: vi.fn().mockResolvedValue([{ companyId: 'comp_1' }]) },
     $transaction: vi.fn(async (cb: any) => cb(db)),
     $executeRaw: vi.fn().mockResolvedValue(1),
   }
@@ -75,7 +92,7 @@ describe('FIX 1.2: Leave double-approval race condition', () => {
       leaveTypeId: 'lt_1',
       startDate: new Date('2026-12-01'),
       endDate: new Date('2026-12-02'),
-      days: 2,
+      deductibleDays: 2,
       status: LEAVE_STATUS.PENDING,
       employee: {
         userId: 'usr_emp_1',

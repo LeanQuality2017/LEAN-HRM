@@ -8,7 +8,7 @@ import { toZonedParts } from '@/lib/shared/timezone'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { CalendarCheck } from 'lucide-react'
-import { RunLeaveAccrualButton } from './actions'
+import { RunCarryForwardButton, RunLeaveAccrualButton } from './actions'
 
 export default async function LeaveAccrualPage() {
   const auth = await requirePageAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR'])
@@ -129,16 +129,28 @@ export default async function LeaveAccrualPage() {
                     </div>
                   </div>
                   {company.isActive && (
-                    <RunLeaveAccrualButton
-                      company={{
-                        id: company.id,
-                        code: company.code,
-                        name: company.name,
-                        timezone: tz,
-                      }}
-                      defaultYear={zonedNow.year}
-                      defaultMonth={zonedNow.month}
-                    />
+                    <>
+                      <RunLeaveAccrualButton
+                        company={{
+                          id: company.id,
+                          code: company.code,
+                          name: company.name,
+                          timezone: tz,
+                        }}
+                        defaultYear={zonedNow.year}
+                        defaultMonth={zonedNow.month}
+                      />
+                      <RunCarryForwardButton
+                        company={{
+                          id: company.id,
+                          code: company.code,
+                          name: company.name,
+                          timezone: tz,
+                        }}
+                        defaultYear={zonedNow.year}
+                        defaultMonth={zonedNow.month}
+                      />
+                    </>
                   )}
                 </CardContent>
               </Card>

@@ -18,6 +18,7 @@ export interface ShiftLike {
   endTime: string   // "HH:mm"; if endTime <= startTime shift is overnight
   breakMinutes?: number
   graceMinutes?: number
+  halfDayThresholdMinutes?: number
   weekoffMultiplier?: Prisma.Decimal | number | string
 }
 

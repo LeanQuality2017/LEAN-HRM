@@ -47,6 +47,8 @@ export interface ComputeAvailableParams {
   credited: Prisma.Decimal | string | number
   carriedForward?: Prisma.Decimal | string | number
   used?: Prisma.Decimal | string | number
+  encashed?: Prisma.Decimal | string | number
+  lapsed?: Prisma.Decimal | string | number
   pending?: Prisma.Decimal | string | number
 }
 
@@ -277,15 +279,19 @@ export function computeAvailableBalance({
   credited,
   carriedForward = ZERO,
   used = ZERO,
+  encashed = ZERO,
+  lapsed = ZERO,
   pending = ZERO,
 }: ComputeAvailableParams): AvailableBalance {
   const c = toDecimal(credited)
   const cf = toDecimal(carriedForward)
   const u = toDecimal(used)
+  const e = toDecimal(encashed)
+  const l = toDecimal(lapsed)
   const p = toDecimal(pending)
 
   const totalCredit = c.add(cf)
-  const totalDebits = u.add(p)
+  const totalDebits = u.add(e).add(l).add(p)
   const net = totalCredit.sub(totalDebits)
 
   const isOverdrawn = net.isNegative()

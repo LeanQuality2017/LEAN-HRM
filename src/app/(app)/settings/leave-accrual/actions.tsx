@@ -269,3 +269,91 @@ export function RunLeaveAccrualButton({
     </Dialog>
   )
 }
+
+export function RunCarryForwardButton({
+  company,
+  defaultYear,
+  defaultMonth,
+}: {
+  company: AccrualCompany
+  defaultYear: number
+  defaultMonth: number
+}) {
+  const router = useRouter()
+  const [busy, setBusy] = useState(false)
+  const [previewText, setPreviewText] = useState('')
+
+  async function runCf(dryRun: boolean) {
+    setBusy(true)
+    try {
+      const res = await fetch('/api/leave/carry-forward', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyId: company.id,
+          year: defaultYear,
+          month: defaultMonth,
+          dryRun,
+        }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast({
+          title: 'Carry-forward failed',
+          description: json.error || 'Could not run carry forward.',
+          variant: 'destructive',
+        })
+        return
+      }
+      const d = json.data as {
+        creditedRecords: number
+        skippedRecords: number
+        totalDaysCredited: string
+        dryRun: boolean
+      }
+      if (d.dryRun) {
+        setPreviewText(
+          `Dry run: ${d.creditedRecords} eligible, ${d.totalDaysCredited} day(s) would carry forward.`
+        )
+      } else {
+        setPreviewText('')
+        toast({
+          title: 'Carry forward completed',
+          description: `${company.code}: ${d.creditedRecords} credited (${d.totalDaysCredited} day(s)), ${d.skippedRecords} skipped.`,
+        })
+        router.refresh()
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-2 pt-1 border-t">
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="flex-1 min-h-10"
+          disabled={busy}
+          onClick={() => void runCf(true)}
+        >
+          Preview CF (1/mo)
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          className="flex-1 min-h-10"
+          disabled={busy}
+          onClick={() => void runCf(false)}
+        >
+          Run Carry Forward
+        </Button>
+      </div>
+      {previewText && (
+        <p className="text-xs text-muted-foreground">{previewText}</p>
+      )}
+    </div>
+  )
+}

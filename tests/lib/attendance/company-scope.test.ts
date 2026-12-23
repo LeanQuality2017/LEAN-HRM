@@ -83,7 +83,7 @@ describe('Attendance Company Scoping & Legacy Compatibility (C1..C7)', () => {
     const resolved = await resolveAttendanceCompanyId('emp_1', 'company_beta', mockClient)
     expect(resolved).toBe('company_beta')
     expect(mockClient.employeeCompanyAssignment.findMany).toHaveBeenCalledWith({
-      where: { employeeId: 'emp_1' },
+      where: { employeeId: 'emp_1', isActive: true },
       orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
       select: { companyId: true, isPrimary: true },
     })

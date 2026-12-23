@@ -9,6 +9,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     company: { findUnique: vi.fn() },
     calendarOverride: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn() },
     holiday: { findFirst: vi.fn(), findMany: vi.fn() },
+    leaveRequest: { findMany: vi.fn().mockResolvedValue([]) },
     payrollRun: { findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn().mockResolvedValue(null) },
     auditLog: { create: vi.fn() },
   }
@@ -49,6 +50,7 @@ describe('2.2 Dynamic Calendar & Asia/Kolkata Timezone Resolver', () => {
     mockDb.calendarOverride.findMany.mockResolvedValue([])
     mockDb.holiday.findFirst.mockResolvedValue(null)
     mockDb.holiday.findMany.mockResolvedValue([])
+    mockDb.leaveRequest.findMany.mockResolvedValue([])
   })
 
   it('resolves Sunday as regular WEEK_OFF', async () => {

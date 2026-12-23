@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
+import { requireAuth, handle, ApiError, getAdministeredCompanyIds } from '@/lib/api-auth'
 import { LEAVE_STATUS } from '@/lib/constants'
 import {
   computeAvailableBalance,
@@ -29,11 +29,11 @@ export async function GET(req: Request) {
       throw new ApiError(400, 'Employee ID required')
     }
 
-    // Resolve employee and verify tenant scope
+    // Resolve employee and verify active company assignments
     const employee = await db.employee.findUnique({
       where: { id: targetEmployeeId },
       include: {
-        assignments: { select: { companyId: true } },
+        assignments: { where: { isActive: true }, select: { companyId: true } },
       },
     })
 
@@ -41,17 +41,22 @@ export async function GET(req: Request) {
       throw new ApiError(404, 'Employee not found')
     }
 
+    const activeCompanyIds = employee.assignments.map((a) => a.companyId)
+    let visibleCompanyIds = activeCompanyIds
+
     // Authorization & tenant isolation checks
     if (auth.role !== 'SUPER_ADMIN') {
-      const scopedIds = await getScopedCompanyIds(auth)
-      if (scopedIds) {
-        const inScope = employee.assignments.some((a) => scopedIds.includes(a.companyId))
+      const isSelf = auth.employeeId === targetEmployeeId
+      const administeredIds = await getAdministeredCompanyIds(auth)
+      if (!isSelf && administeredIds) {
+        const inScope = activeCompanyIds.some((cid) => administeredIds.includes(cid))
         if (!inScope) {
           throw new ApiError(403, 'Forbidden: employee out of scope')
         }
+        visibleCompanyIds = activeCompanyIds.filter((cid) => administeredIds.includes(cid))
+      } else if (!isSelf && !administeredIds && auth.role !== 'SUPER_ADMIN') {
+        throw new ApiError(403, 'Forbidden: employee out of scope')
       }
-
-
     }
 
     // Resolve leave year
@@ -59,10 +64,8 @@ export async function GET(req: Request) {
     const year = yearParam ? parseInt(yearParam, 10) : getLeaveYear(new Date())
     const { yearStart, yearEnd } = getLeaveYearBoundaries(year)
 
-    // Find all leave types for the employee's assigned companies
-    const companyIds = employee.assignments.map((a) => a.companyId)
     const leaveTypes = await db.leaveType.findMany({
-      where: { companyId: { in: companyIds } },
+      where: { companyId: { in: visibleCompanyIds }, isActive: true },
       orderBy: { name: 'asc' },
     })
 
@@ -83,7 +86,7 @@ export async function GET(req: Request) {
       },
       select: {
         leaveTypeId: true,
-        days: true,
+        deductibleDays: true,
       },
     })
 
@@ -93,13 +96,15 @@ export async function GET(req: Request) {
       const pendingDec = pendingRequests
         .filter((r) => r.leaveTypeId === lt.id)
         .reduce(
-          (sum, r) => sum.add(new Prisma.Decimal(r.days.toString())),
+          (sum, r) => sum.add(new Prisma.Decimal(r.deductibleDays.toString())),
           new Prisma.Decimal('0.00')
         )
 
       const credited = bal ? bal.credited : new Prisma.Decimal('0.00')
       const carriedForward = bal ? bal.carriedForward : new Prisma.Decimal('0.00')
       const used = bal ? bal.used : new Prisma.Decimal('0.00')
+      const encashed = bal ? bal.encashed : new Prisma.Decimal('0.00')
+      const lapsed = bal ? bal.lapsed : new Prisma.Decimal('0.00')
 
       const available = lt.isUnpaid
         ? new Prisma.Decimal('0.00')
@@ -107,6 +112,8 @@ export async function GET(req: Request) {
             credited,
             carriedForward,
             used,
+            encashed,
+            lapsed,
             pending: pendingDec,
           }).available
 
@@ -114,6 +121,8 @@ export async function GET(req: Request) {
         leaveTypeId: lt.id,
         leaveTypeName: lt.name,
         isUnpaid: lt.isUnpaid,
+        isCarryForwardEligible: lt.isCarryForwardEligible,
+        isEncashable: lt.isEncashable,
         year,
         credited: credited.toFixed(2),
         carriedForward: carriedForward.toFixed(2),

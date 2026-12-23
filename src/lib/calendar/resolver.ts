@@ -11,6 +11,7 @@ export {
   DEFAULT_TIMEZONE,
   normalizeDateKey,
   dateKeyToUtcDate,
+  utcDateKey,
   zonedDateKey,
   startOfZonedDay,
 } from '@/lib/shared/timezone'

@@ -38,6 +38,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     leaveRequest: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
+      update: vi.fn(),
       updateMany: vi.fn(),
     },
     leaveBalance: {
@@ -127,6 +128,7 @@ describe('PART C - Month Rule, Lock Coverage, Calendar Governance', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setAuthContext({ role: ROLES.SUPER_ADMIN, userId: 'u_super' })
+    mockDb.leaveRequest.findMany.mockResolvedValue([])
   })
 
   // C1: Payroll create and process for month M allowed only when M has fully ended in company timezone
@@ -166,7 +168,7 @@ describe('PART C - Month Rule, Lock Coverage, Calendar Governance', () => {
       id: 'leave_1',
       employeeId: 'emp_1',
       leaveTypeId: 'lt_1',
-      days: 2,
+      deductibleDays: 2,
       startDate: new Date('2026-10-10T00:00:00.000Z'),
       endDate: new Date('2026-10-11T00:00:00.000Z'),
       status: LEAVE_STATUS.PENDING,
@@ -213,7 +215,7 @@ describe('PART C - Month Rule, Lock Coverage, Calendar Governance', () => {
       id: 'leave_2',
       employeeId: 'emp_1',
       leaveTypeId: 'lt_1',
-      days: 1,
+      deductibleDays: 1,
       startDate: new Date('2026-09-15T00:00:00.000Z'),
       endDate: new Date('2026-09-15T00:00:00.000Z'),
       status: LEAVE_STATUS.APPROVED,

@@ -5,6 +5,7 @@ import { HR_ROLES, STAFF_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, holidayCreateSchema } from '@/lib/validation'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { evaluateCalendarChange } from '@/lib/calendar/safety'
 
 // GET /api/holidays - list holidays (scoped, filtered by companyId and/or year)
 export async function GET(req: Request) {
@@ -62,6 +63,21 @@ export async function POST(req: Request) {
     const holidayDate = new Date(`${dateKey}T00:00:00.000Z`)
 
     await assertAttendanceNotLocked(body.companyId, holidayDate, db)
+
+    // L01 calendar change safety: a holiday that lands inside an existing leave
+    // request must be acknowledged before it is applied.
+    const safety = await evaluateCalendarChange(
+      body.companyId,
+      [dateKey],
+      body.acknowledgeAffected
+    )
+    if (safety.blocked) {
+      throw new ApiError(
+        409,
+        `This holiday affects ${safety.affected.length} existing leave request(s). Review them before applying the change.`,
+        { affectedLeaveRequests: safety.affected }
+      )
+    }
 
     const exists = await db.holiday.findUnique({
       where: {

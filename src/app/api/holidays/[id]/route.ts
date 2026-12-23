@@ -2,8 +2,10 @@ import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
 import { HR_ROLES, STAFF_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
+import { utcDateKey } from '@/lib/shared/timezone'
 import { validateBody, holidayUpdateSchema } from '@/lib/validation'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { evaluateCalendarChange } from '@/lib/calendar/safety'
 
 // GET /api/holidays/[id] - get holiday details
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -69,6 +71,23 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }
     }
 
+    // L01 calendar change safety: moving or editing a holiday that sits inside an
+    // existing leave request must be acknowledged first.
+    const affectedDateKeys = [utcDateKey(existing.date)]
+    if (newDate) affectedDateKeys.push(utcDateKey(newDate))
+    const safety = await evaluateCalendarChange(
+      existing.companyId,
+      affectedDateKeys,
+      body.acknowledgeAffected
+    )
+    if (safety.blocked) {
+      throw new ApiError(
+        409,
+        `This change affects ${safety.affected.length} existing leave request(s). Review them before applying the change.`,
+        { affectedLeaveRequests: safety.affected }
+      )
+    }
+
     const updated = await db.$transaction(async (tx) => {
       const res = await tx.holiday.update({
         where: { id },
@@ -108,6 +127,23 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
     // Lock coverage: cannot delete holiday inside a locked month
     await assertAttendanceNotLocked(existing.companyId, existing.date, db)
+
+    // L01 calendar change safety: removing a holiday inside an existing leave
+    // request must be acknowledged first.
+    const rawBody = await req.json().catch(() => ({}) as Record<string, unknown>)
+    const acknowledgeAffected = rawBody?.acknowledgeAffected === true
+    const safety = await evaluateCalendarChange(
+      existing.companyId,
+      [utcDateKey(existing.date)],
+      acknowledgeAffected
+    )
+    if (safety.blocked) {
+      throw new ApiError(
+        409,
+        `This change affects ${safety.affected.length} existing leave request(s). Review them before applying the change.`,
+        { affectedLeaveRequests: safety.affected }
+      )
+    }
 
     await db.$transaction(async (tx) => {
       await tx.holiday.delete({ where: { id } })
