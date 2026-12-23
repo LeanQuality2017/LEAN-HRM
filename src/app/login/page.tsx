@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from '@/hooks/use-toast'
 import { Loader2, AlertCircle } from 'lucide-react'
+import { clearOnboardingSnoozeKeys } from '@/lib/tutorial/onboarding'
 
 function LoginForm() {
   const router = useRouter()
@@ -37,6 +38,7 @@ function LoginForm() {
         toast({ title: 'Login failed', description: 'Invalid email or password.', variant: 'destructive' })
       }
     } else {
+      clearOnboardingSnoozeKeys(typeof window !== 'undefined' ? window.sessionStorage : null)
       const session = await getSession()
       const destination = session?.user?.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'
       router.push(destination)

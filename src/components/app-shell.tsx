@@ -13,6 +13,8 @@ import {
   Handshake, Megaphone, Mail, UserCircle, LogOut, Menu, Bell, X, ShieldCheck, Clock, CalendarOff, KeyRound, FileCheck2, Circle, Settings, Search, ChevronRight, type LucideIcon,
 } from 'lucide-react'
 import { getVisibleNavItems, type EnabledModules } from '@/lib/nav'
+import { LearningHubButton } from '@/components/tutorial/learning-hub-button'
+import { clearOnboardingSnoozeKeys } from '@/lib/tutorial/onboarding'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
@@ -40,13 +42,17 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/dashboard': LayoutDashboard,
   '/companies': Building2,
   '/employees': Users,
+  '/employees/lifecycle': FileCheck2,
   '/assets': Package,
   '/training': BookMarked,
   '/accounts': KeyRound,
+  '/settings/employment': Building2,
   '/settings/shifts': Clock,
   '/settings/week-off': CalendarOff,
+  '/settings/leave-types': CalendarX,
   '/settings/leave-accrual': CalendarCheck,
   '/settings/payroll': Wallet,
+  '/calendar': CalendarCheck,
   '/attendance': CalendarCheck,
   '/leaves': CalendarX,
   '/leaves/approvals': ClipboardCheck,
@@ -74,6 +80,14 @@ function formatSegmentLabel(segment: string): string {
     .filter(Boolean)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ')
+}
+
+function tourTargetForNavLabel(label: string): string {
+  const slug = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+  return `nav-${slug}`
 }
 
 export function buildBreadcrumbs(
@@ -135,8 +149,8 @@ export function buildBreadcrumbs(
 const sections = [
   { label: 'Dashboard', Icon: LayoutDashboard, paths: ['/dashboard'] },
   { label: 'Companies', Icon: Building2, paths: ['/companies'] },
-  { label: 'Employees', Icon: Users, paths: ['/employees'] },
-  { label: 'Attendance', Icon: CalendarCheck, paths: ['/attendance'] },
+  { label: 'Employees', Icon: Users, paths: ['/employees', '/employees/lifecycle'] },
+  { label: 'Attendance', Icon: CalendarCheck, paths: ['/attendance', '/calendar'] },
   { label: 'Leaves', Icon: CalendarX, paths: ['/leaves', '/leaves/approvals'] },
   { label: 'SalaryZone', Icon: IndianRupee, paths: ['/salary-zone'] },
   { label: 'Payroll', Icon: Wallet, paths: ['/payroll', '/payroll/settlement'] },
@@ -146,7 +160,7 @@ const sections = [
   { label: 'Resources', Icon: Package, paths: ['/assets', '/training'] },
   { label: 'Institute', Icon: GraduationCap, paths: ['/institute/students', '/institute/courses', '/institute/fees', '/institute/assessments', '/institute/placements'] },
   { label: 'Communication', Icon: Mail, paths: ['/announcements', '/company-mail'] },
-  { label: 'Settings', Icon: Settings, paths: ['/accounts', '/settings/shifts', '/settings/holidays', '/settings/week-off', '/settings/leave-accrual', '/settings/payroll', '/audit'] },
+  { label: 'Settings', Icon: Settings, paths: ['/accounts', '/settings/employment', '/settings/shifts', '/settings/holidays', '/settings/week-off', '/settings/leave-types', '/settings/leave-accrual', '/settings/payroll', '/audit'] },
 ]
 
 function visiblePages(role: string, modules?: EnabledModules) {
@@ -238,8 +252,35 @@ function ShellNavLinks({ pages, onNavigate, forceExpanded = false }: {
   useEffect(() => {
     setExpanded(activeGroup)
   }, [activeGroup])
+
+  // Allow the tutorial system to expand the exact sidebar group and scroll a target into view.
+  useEffect(() => {
+    const handleReveal = (event: Event) => {
+      const detail = (event as CustomEvent<{ href?: string; target?: string }>).detail
+      if (!detail) return
+      const matched = detail.href
+        ? pages.find((page) => page.href === detail.href)
+        : detail.target
+          ? pages.find((page) => tourTargetForNavLabel(page.label) === detail.target)
+          : undefined
+      if (!matched) return
+      if (compact) expandOnInteract()
+      setExpanded(matched.group)
+      const scrollTarget = detail.target ?? tourTargetForNavLabel(matched.label)
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const el = document.querySelector<HTMLElement>(
+            `[data-tour="sidebar-nav"] [data-tour="${CSS.escape(scrollTarget)}"]`
+          )
+          el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        })
+      })
+    }
+    window.addEventListener('unihr:tutorial-reveal-nav', handleReveal)
+    return () => window.removeEventListener('unihr:tutorial-reveal-nav', handleReveal)
+  }, [compact, expandOnInteract, pages])
   return (
-    <nav aria-label="Main navigation" className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-3 [scrollbar-width:thin]">
+    <nav aria-label="Main navigation" data-tour="sidebar-nav" className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-3 [scrollbar-width:thin]">
       {sections.map(section => {
         const links = pages.filter(page => page.group === section.label)
         if (!links.length) return null
@@ -288,13 +329,14 @@ function ShellNavLinks({ pages, onNavigate, forceExpanded = false }: {
           </>
         )
         if (!grouped) return (
-          <Link key={label} href={links[0].href} className={style} title={compact ? label : undefined}
+          <Link key={label} href={links[0].href} data-tour={tourTargetForNavLabel(label)} className={style} title={compact ? label : undefined}
             aria-current={selected ? 'page' : undefined} onClick={onNavigate}>{content}</Link>
         )
         return (
           <div key={label}>
             <button
               type="button"
+              data-tour={tourTargetForNavLabel(label)}
               className={style}
               title={compact ? label : undefined}
               aria-expanded={!compact && open}
@@ -315,6 +357,7 @@ function ShellNavLinks({ pages, onNavigate, forceExpanded = false }: {
                   <Link
                     key={page.href}
                     href={page.href}
+                    data-tour={tourTargetForNavLabel(page.label)}
                     onClick={onNavigate}
                     aria-current={page === active ? 'page' : undefined}
                     className="flex min-h-11 items-center rounded-lg px-2.5 text-sm font-normal whitespace-nowrap text-[#52525b] transition-colors duration-150 ease-out motion-reduce:transition-none motion-reduce:duration-0 hover:font-medium hover:text-[#27272a] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-zinc-700 aria-[current=page]:font-semibold aria-[current=page]:text-[#966100] aria-[current=page]:hover:font-semibold aria-[current=page]:hover:text-[#966100]"
@@ -485,6 +528,7 @@ export function AppShell({
             ref={menuButtonRef}
             variant="ghost"
             size="icon"
+            data-tour="mobile-menu"
             className="md:hidden min-h-11 min-w-11"
             onClick={() => setMobileOpen(true)}
             aria-label="Open navigation menu"
@@ -548,6 +592,8 @@ export function AppShell({
               Companies: {companies.map(c => c.code).join(' / ') || ledgerSummary}
             </div>
 
+            <LearningHubButton />
+
             <Button
               asChild
               variant="ghost"
@@ -556,6 +602,7 @@ export function AppShell({
             >
               <Link
                 href="/dashboard#notifications"
+                data-tour="notifications-bell"
                 aria-label={
                   unreadCount > 0
                     ? `Notifications, ${unreadCount} unread`
@@ -594,7 +641,13 @@ export function AppShell({
                   <div className="px-2 pb-2 text-xs text-muted-foreground">Companies: {companies.map(c => c.code).join(' / ') || ledgerSummary}</div>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => router.push('/profile')}>My Profile</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => signOut({ callbackUrl: '/login' })} className="text-destructive">
+                  <DropdownMenuItem
+                    onClick={() => {
+                      clearOnboardingSnoozeKeys(typeof window !== 'undefined' ? window.sessionStorage : null)
+                      signOut({ callbackUrl: '/login' })
+                    }}
+                    className="text-destructive"
+                  >
                     <LogOut className="h-4 w-4 mr-2" /> Sign out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -603,7 +656,7 @@ export function AppShell({
           </div>
         </header>
 
-        <div className="cube-canvas flex-1 min-w-0 p-4 sm:p-6">{children}</div>
+        <div data-tour="main-content" className="cube-canvas flex-1 min-w-0 p-4 sm:p-6">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   )

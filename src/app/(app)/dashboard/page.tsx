@@ -16,6 +16,8 @@ import { DashboardChartsRow } from './dashboard-charts-loader'
 import type { CompanyHeadcountPoint } from './dashboard-charts'
 import { DashboardCompanyFilter, type DashboardCompanyOption } from './company-filter'
 import type { AttendanceSeriesPoint } from './attendance-sparkline'
+import { TutorialLauncher } from '@/components/tutorial/tutorial-launcher'
+import { MissionLauncher } from '@/components/tutorial/mission-launcher'
 
 function startOfToday() {
   const d = new Date()
@@ -273,7 +275,10 @@ export default async function DashboardPage({
         db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] } } }),
         canViewSettlement ? db.fullAndFinalCase.count({ where: { status: { not: FULL_AND_FINAL_STATUS.PAID } } }) : 0,
         instituteAllowed ? db.student.count({ where: { archivedAt: null } }) : 0,
-        instituteAllowed ? db.student.count({ where: { archivedAt: null, status: 'PLACED' } }) : 0,
+        instituteAllowed ? db.student.count({ where: { archivedAt: null, OR: [
+          { placements: { some: { status: 'JOINED', archivedAt: null } } },
+          { placementReferrals: { some: { status: 'JOINED', actualJoiningDate: { not: null }, confirmedBy: { not: null } } } },
+        ] } }) : 0,
         db.attendance.groupBy({
           by: ['date'],
           where: { date: { gte: start14, lt: end14 }, checkIn: { not: null } },
@@ -327,7 +332,10 @@ export default async function DashboardPage({
             ? db.fullAndFinalCase.count({ where: { status: { not: FULL_AND_FINAL_STATUS.PAID }, companyId: { in: scopedList } } })
             : 0,
           hasInstituteScope ? db.student.count({ where: { companyId: { in: scopedList }, archivedAt: null } }) : 0,
-          hasInstituteScope ? db.student.count({ where: { companyId: { in: scopedList }, archivedAt: null, status: 'PLACED' } }) : 0,
+          hasInstituteScope ? db.student.count({ where: { companyId: { in: scopedList }, archivedAt: null, OR: [
+          { placements: { some: { status: 'JOINED', archivedAt: null } } },
+          { placementReferrals: { some: { status: 'JOINED', actualJoiningDate: { not: null }, confirmedBy: { not: null } } } },
+        ] } }) : 0,
           db.attendance.groupBy({
             by: ['date'],
             where: { date: { gte: start14, lt: end14 }, checkIn: { not: null }, companyId: { in: scopedList } },
@@ -426,34 +434,52 @@ export default async function DashboardPage({
       { label: 'Notice Board', href: '/announcements', icon: 'megaphone' },
     ]
 
+    const showTutorialLauncher = isSuperAdmin
+    const showCompanyActions = Boolean(
+      selectedCompany || ((isSuperAdmin || isCompanyAdminOrHr) && availableCompanies.length > 1)
+    )
+
     return (
       <div className="space-y-6">
-        <PageHeader
-          title={`Good day, ${firstName}`}
-          description={`${ROLE_LABELS[role]} · ${scopeSubtitle} · ${todayLabel}`}
-          actions={
-            selectedCompany || ((isSuperAdmin || isCompanyAdminOrHr) && availableCompanies.length > 1) ? (
-              <div className="flex flex-wrap items-center gap-3">
-                {selectedCompany && (
-                  <Link
-                    href="/dashboard"
-                    className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs"
-                  >
-                    View all companies
-                  </Link>
-                )}
-                {(isSuperAdmin || isCompanyAdminOrHr) && availableCompanies.length > 1 && (
-                  <DashboardCompanyFilter
-                    companies={availableCompanies}
-                    selectedCompanyId={selectedCompanyId}
-                  />
-                )}
-              </div>
-            ) : undefined
-          }
-        />
+        <div data-tour="dashboard-welcome" className="scroll-mt-24">
+          <PageHeader
+            title={`Good day, ${firstName}`}
+            description={`${ROLE_LABELS[role]} · ${scopeSubtitle} · ${todayLabel}`}
+            actions={
+              showTutorialLauncher || showCompanyActions ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  {showTutorialLauncher && (
+                    <>
+                      <TutorialLauncher tutorialId="super-admin-dashboard" />
+                      <MissionLauncher
+                        missionId="register-first-employee"
+                        label="Register Employee Guide"
+                      />
+                    </>
+                  )}
+                  {selectedCompany && (
+                    <Link
+                      href="/dashboard"
+                      className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs"
+                    >
+                      View all companies
+                    </Link>
+                  )}
+                  {(isSuperAdmin || isCompanyAdminOrHr) && availableCompanies.length > 1 && (
+                    <DashboardCompanyFilter
+                      companies={availableCompanies}
+                      selectedCompanyId={selectedCompanyId}
+                    />
+                  )}
+                </div>
+              ) : undefined
+            }
+          />
+        </div>
 
-        <KpiStrip items={kpiItems} />
+        <div data-tour="dashboard-kpis" className="scroll-mt-24">
+          <KpiStrip items={kpiItems} />
+        </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <section
