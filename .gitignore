@@ -91,3 +91,6 @@ preflight.log
 
 # Local confidential business reference samples (never commit)
 hrms students sample/
+
+# Local demo environment runtime output (Git-ignored)
+.demo/

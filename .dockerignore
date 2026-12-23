@@ -1,13 +1,47 @@
-# Exclude secrets and sensitive files
+# Exclude secrets, sensitive files, credentials, and local backups
 .env
 .env.*
 *.env
+local-backup/
+*.dump
+*.sql.gz
+*.tar.gz
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
 
 # Exclude source control, build output, dependencies, and local db
 .git
+.github/
 .next
+.demo/
 node_modules
 db/
+.agents/
+.specify/
+.vscode/
+.aider-desk/
+deploy/
+docs/
+scripts/
+hrms-audit-validation/
+hrms students sample/
+
+# Exclude test suites, reports, caches, scratch, and logs
+.playwright/
+test-results/
+playwright-report/
+coverage/
+e2e/
+tests/
+scratch/
+tsconfig.tsbuildinfo
+*.log
+*.md
+playwright.config.ts
+vitest.config.ts
 
 # Explicitly ensure build essentials are included
 !src/
@@ -17,4 +51,4 @@ db/
 !package-lock.json
 !next.config.ts
 !tsconfig.json
-
+!postcss.config.mjs
