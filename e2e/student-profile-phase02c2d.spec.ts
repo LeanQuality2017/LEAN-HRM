@@ -691,7 +691,7 @@ test.describe('Phase 02C.2D: Student Profile Fees, Assessments, History & Refine
 
       const loadMoreBtn = page.getByRole('button', { name: /Load More|Loading more/ })
       await expect(loadMoreBtn).toBeVisible()
-      for (let step = 0; step < 4; step += 1) {
+      for (let step = 0; step < 20; step += 1) {
         if ((await page.getByText('Student registered').count()) > 0) break
         if ((await loadMoreBtn.count()) > 0 && (await loadMoreBtn.isVisible())) {
           const nextPage = step + 2

@@ -723,6 +723,7 @@ export function StudentDirectoryClient({
         </div>
         <Button
           asChild
+          data-tour="student-register-link"
           className="h-11 min-h-11 rounded-[6px] bg-[#18181B] text-white hover:bg-[#18181B]/90 dark:bg-primary dark:text-primary-foreground px-4 text-[14px] font-medium transition-colors duration-150 ease-out motion-reduce:transition-none"
         >
           <Link href="/institute/students/new">

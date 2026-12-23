@@ -16,6 +16,7 @@ import {
   formatStudentRegistrationSource,
   formatStudentStatus,
   resolveStudentProfileTab,
+  type StudentProfileBatchSummary,
   type StudentProfileCourseSummary,
   type StudentProfileDetail,
   type StudentProfileTabId,
@@ -53,8 +54,12 @@ type OverviewDrawerKind =
 export function StudentProfileOverviewClient({
   initialStudent,
   courses,
+  batches = [],
   canCorrectStudentId,
   canViewFees = true,
+  canManageFees = false,
+  canSettleFees = false,
+  instituteName = 'Ybroworlld Placement Institute',
   canViewAssessments = true,
   canViewHistory = true,
   backHref,
@@ -62,8 +67,12 @@ export function StudentProfileOverviewClient({
 }: {
   initialStudent: StudentProfileDetail
   courses: ReadonlyArray<StudentProfileCourseSummary>
+  batches?: ReadonlyArray<StudentProfileBatchSummary>
   canCorrectStudentId: boolean
   canViewFees?: boolean
+  canManageFees?: boolean
+  canSettleFees?: boolean
+  instituteName?: string
   canViewAssessments?: boolean
   canViewHistory?: boolean
   backHref: string
@@ -630,6 +639,7 @@ export function StudentProfileOverviewClient({
             <StudentTrainingTab
               student={student}
               courses={courses}
+              batches={batches}
               isArchived={isArchived}
               onSaved={handleSavedProfile}
               onReloadLatest={reloadProfile}
@@ -659,6 +669,13 @@ export function StudentProfileOverviewClient({
               key={`fees:${student.id}`}
               studentId={student.id}
               revision={profileRevision}
+              studentName={student.name}
+              studentCode={student.code}
+              studentPhone={student.phone ?? null}
+              instituteName={instituteName}
+              courses={courses}
+              canManageFees={canManageFees}
+              canSettleFees={canSettleFees}
             />
           )}
 

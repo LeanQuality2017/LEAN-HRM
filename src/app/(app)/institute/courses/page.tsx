@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
 import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { NewCourseButton, NewBatchButton, BatchStatusSelect } from './actions'
+import { NewCourseButton, NewBatchButton, BatchStatusSelect, BatchAttendanceButton } from './actions'
 import { fmtDate, fmtMoney } from '@/lib/constants'
 import { BookOpen } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
@@ -66,6 +66,7 @@ export default async function CoursesPage() {
                   <th scope="col" className="p-3 font-medium text-right">Dates</th>
                   <th scope="col" className="p-3 font-medium text-right">Enrolled / Capacity</th>
                   <th scope="col" className="p-3 font-medium">Status</th>
+                  <th scope="col" className="p-3 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -76,10 +77,11 @@ export default async function CoursesPage() {
                     <td className="p-3 text-right whitespace-nowrap text-xs tabular-nums">{fmtDate(b.startDate)} → {b.endDate ? fmtDate(b.endDate) : '—'}</td>
                     <td className="p-3 text-right tabular-nums">{b._count.enrollments} / {b.capacity}</td>
                     <td className="p-3"><BatchStatusSelect id={b.id} status={b.status} /></td>
+                    <td className="p-3 text-right"><BatchAttendanceButton batchId={b.id} batchName={b.name} /></td>
                   </tr>
                 ))}
                 {!batches.length && (
-                  <tr><td colSpan={5} className="p-10 text-center text-muted-foreground"><BookOpen className="h-8 w-8 mx-auto mb-2 opacity-40" />No batches yet.</td></tr>
+                  <tr><td colSpan={6} className="p-10 text-center text-muted-foreground"><BookOpen className="h-8 w-8 mx-auto mb-2 opacity-40" />No batches yet.</td></tr>
                 )}
               </tbody>
             </table>

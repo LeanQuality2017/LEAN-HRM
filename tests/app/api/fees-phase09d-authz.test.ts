@@ -216,22 +216,36 @@ describe('Phase 09D fee authorization and refund disablement', () => {
     expect(transactionMock).not.toHaveBeenCalled()
   })
 
-  it('preserves scoped HR read and note-only PATCH policy while keeping void admin-only', async () => {
+  it('allows scoped HR read-only access while denying HR PATCH and restricting void to SUPER_ADMIN', async () => {
     currentAuth = { ...currentAuth, role: 'HR' }
     const getRes = await feesGET(new Request('http://localhost:3001/api/fees'))
     expect(getRes.status).toBe(200)
 
-    const patchRes = await feesPATCH(
-      jsonReq('http://localhost:3001/api/fees?id=fp_ybw', 'PATCH', { note: 'Updated note' })
+    const hrPatchRes = await feesPATCH(
+      jsonReq('http://localhost:3001/api/fees?id=fp_ybw', 'PATCH', { note: 'HR cannot edit' })
     )
-    expect(patchRes.status).toBe(200)
+    expect(hrPatchRes.status).toBe(403)
 
-    const voidRes = await feesVoidPOST(
+    const hrVoidRes = await feesVoidPOST(
       jsonReq('http://localhost:3001/api/fees/fp_ybw/void', 'POST', {
         reason: 'HR cannot void fee records',
       }),
       { params: Promise.resolve({ id: 'fp_ybw' }) }
     )
-    expect(voidRes.status).toBe(403)
+    expect(hrVoidRes.status).toBe(403)
+
+    currentAuth = { ...currentAuth, role: 'COMPANY_ADMIN' }
+    const caPatchRes = await feesPATCH(
+      jsonReq('http://localhost:3001/api/fees?id=fp_ybw', 'PATCH', { note: 'Updated note' })
+    )
+    expect(caPatchRes.status).toBe(200)
+
+    const caVoidRes = await feesVoidPOST(
+      jsonReq('http://localhost:3001/api/fees/fp_ybw/void', 'POST', {
+        reason: 'Company admin cannot void fee records',
+      }),
+      { params: Promise.resolve({ id: 'fp_ybw' }) }
+    )
+    expect(caVoidRes.status).toBe(403)
   })
 })

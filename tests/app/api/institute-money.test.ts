@@ -14,6 +14,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       create: vi.fn(),
       update: vi.fn(),
     },
+    document: { findMany: vi.fn() },
     placement: {
       count: vi.fn(),
       aggregate: vi.fn(),
@@ -118,6 +119,7 @@ describe('Institute money API boundaries', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setAuthContext(superAdmin)
+    mockDb.document.findMany.mockResolvedValue([{type:"RESUME", id:"resume", createdAt:new Date()}])
     mockDb.company.findMany.mockResolvedValue([{ id: 'inst_1' }])
     mockDb.auditLog.create.mockResolvedValue({ id: 'audit_1' })
     mockDb.$transaction.mockImplementation(async (
@@ -251,6 +253,7 @@ describe('Institute money API boundaries', () => {
   ])('GET /api/students serializes nested money for %s', async (role, userId) => {
     setAuthContext({ userId, role, employeeId: null, name: 'Test User' })
     mockDb.userCompanyScope.findMany.mockResolvedValue([{ companyId: 'inst_1' }])
+    mockDb.document.findMany.mockResolvedValue([{type:"RESUME", id:"resume", createdAt:new Date()}])
     mockDb.company.findMany.mockResolvedValue([{ id: 'inst_1' }])
     mockDb.student.findMany.mockResolvedValue([{
       id: 'student_1', companyId: 'inst_1',
@@ -336,7 +339,7 @@ describe('Institute money API boundaries', () => {
     const markup = renderToStaticMarkup(await PlacementsPage())
 
     expect(mockDb.placement.aggregate).toHaveBeenCalledWith({
-      where: { ...mockDb.placement.findMany.mock.calls[0][0].where, salary: { not: null } },
+      where: { ...mockDb.placement.findMany.mock.calls[0][0].where, status: 'JOINED', salary: { not: null } },
       _sum: { salary: true },
       _count: { salary: true },
     })

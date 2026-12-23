@@ -4,7 +4,8 @@ import { getAuth } from '@/lib/api-auth'
 import { Card, CardContent } from '@/components/ui/card'
 import { StatCard } from '@/components/stat-card'
 import { RecordPlacementButton } from './actions'
-import { fmtDate, fmtMoney } from '@/lib/constants'
+import { PlacementWorkspace } from './placement-workspace'
+import { ADMIN_ROLES, fmtDate, fmtMoney } from '@/lib/constants'
 import { Handshake, TrendingUp, IndianRupee } from 'lucide-react'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
 import { computeAverageFromSumCount, formatShownOfTotal } from '@/lib/institute/summary'
@@ -21,11 +22,12 @@ function placementStatusText(status: string) {
   return <span className={`text-xs ${map[status] ?? 'text-muted-foreground'}`}>{status}</span>
 }
 
-export default async function PlacementsPage() {
+export default async function PlacementsPage({ searchParams }: { searchParams?: Promise<{ tab?: string; referral?: string }> } = {}) {
+  const query = await searchParams
   const auth = await getAuth()
   if (!auth) redirect('/login')
   const scopeIds = await getOptionalInstituteScope(auth)
-  const scopeFilter = buildInstituteCompanyFilter(scopeIds)
+  const scopeFilter = { ...buildInstituteCompanyFilter(scopeIds), archivedAt: null }
 
   const [placements, totalPlacements, salaryAgg, students, placedCount, allStudents] =
     await Promise.all([
@@ -37,7 +39,7 @@ export default async function PlacementsPage() {
       }),
       db.placement.count({ where: scopeFilter }),
       db.placement.aggregate({
-        where: { ...scopeFilter, salary: { not: null } },
+        where: { ...scopeFilter, status: 'JOINED', salary: { not: null } },
         _sum: { salary: true },
         _count: { salary: true },
       }),
@@ -46,7 +48,10 @@ export default async function PlacementsPage() {
         orderBy: { name: 'asc' },
         select: { id: true, name: true, code: true },
       }),
-      db.student.count({ where: { ...scopeFilter, archivedAt: null, status: 'PLACED' } }),
+      db.student.count({ where: { ...scopeFilter, archivedAt: null, OR: [
+        { placements: { some: { status: 'JOINED', archivedAt: null } } },
+        { placementReferrals: { some: { status: 'JOINED', actualJoiningDate: { not: null }, confirmedBy: { not: null } } } },
+      ] } }),
       db.student.count({ where: { ...scopeFilter, archivedAt: null } }),
     ])
 
@@ -62,10 +67,12 @@ export default async function PlacementsPage() {
         <RecordPlacementButton students={students} />
       </div>
 
+      <PlacementWorkspace initialTab={query?.tab === 'followups' || query?.referral ? 'followups' : 'overview'} canExport={ADMIN_ROLES.includes(auth.role)} />
+      <h2 className="font-semibold">Legacy records and overall student placement rate</h2>
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard title="Placement Rate" value={allStudents ? `${Math.round((placedCount / allStudents) * 100)}%` : '—'} sub={`${placedCount} of ${allStudents} students`} icon={TrendingUp} tone="good" />
-        <StatCard title="Total Placements" value={totalPlacements} icon={Handshake} />
-        <StatCard title="Avg CTC" value={avgSalary !== null ? fmtMoney(avgSalary) : '—'} icon={IndianRupee} />
+        <StatCard title="Legacy records" value={totalPlacements} icon={Handshake} />
+        <StatCard title="Avg CTC (legacy joined)" value={avgSalary !== null ? fmtMoney(avgSalary) : '—'} icon={IndianRupee} />
       </div>
 
       <Card>
@@ -107,6 +114,8 @@ export default async function PlacementsPage() {
       <p className="text-xs text-muted-foreground tabular-nums">
         {formatShownOfTotal(placements.length, totalPlacements, 'records')}
       </p>
+
+
     </div>
   )
 }

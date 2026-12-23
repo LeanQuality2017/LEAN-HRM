@@ -11,10 +11,10 @@ import {
 } from '@/lib/institute/fee-ledger'
 import { serializeMoney } from '@/lib/shared/money'
 
-// POST /api/fees/:id/void - void a refund (or pending cheque payment) with reason
+// POST /api/fees/:id/void - SUPER_ADMIN-only void of refunds, pending cheques, or confirmed payments with reason
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
@@ -34,9 +34,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         throw new ApiError(409, 'Fee record is already void')
       }
       const canVoidRefund = row.kind === FEE_KIND.REFUND && row.status !== FEE_STATUS.BOUNCED
-      const canVoidPendingCheque = row.kind === FEE_KIND.PAYMENT && row.status === FEE_STATUS.PENDING
-      if (!canVoidRefund && !canVoidPendingCheque) {
-        throw new ApiError(409, 'Only refunds or pending cheque payments can be voided')
+      const canVoidPayment =
+        row.kind === FEE_KIND.PAYMENT &&
+        (row.status === FEE_STATUS.PENDING || row.status === FEE_STATUS.CONFIRMED)
+      if (!canVoidRefund && !canVoidPayment) {
+        throw new ApiError(409, 'Only active refunds, pending cheques, or confirmed payments can be voided')
       }
 
       const updated = await tx.feePayment.update({

@@ -18,6 +18,7 @@ const newAssessmentSchema = z.object({
   title: z.string().trim().min(1, 'Batch and title are required').max(120),
   date: z.string().trim().min(1, 'Date is required'),
   maxScore: z.string().trim().min(1),
+  passingScore: z.string().trim(),
 })
 
 const enterResultsSchema = z.object({
@@ -31,7 +32,7 @@ export function NewAssessmentButton({ batches }: { batches: { id: string; name: 
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
-  const defaultValues = (): NewAssessmentValues => ({ batchId: '', title: '', date: new Date().toISOString().slice(0, 10), maxScore: '100' })
+  const defaultValues = (): NewAssessmentValues => ({ batchId: '', title: '', date: new Date().toISOString().slice(0, 10), maxScore: '100', passingScore: '' })
   const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<NewAssessmentValues>({
     resolver: zodResolver(newAssessmentSchema),
     defaultValues: defaultValues(),
@@ -41,7 +42,14 @@ export function NewAssessmentButton({ batches }: { batches: { id: string; name: 
   async function onSubmit(values: NewAssessmentValues) {
     setServerError(null)
     try {
-      const res = await fetch('/api/assessments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) })
+      const payload = {
+        batchId: values.batchId,
+        title: values.title,
+        date: values.date,
+        maxScore: values.maxScore,
+        ...(values.passingScore !== '' ? { passingScore: Number(values.passingScore) } : {}),
+      }
+      const res = await fetch('/api/assessments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
         const msg = json.error || 'Failed to create assessment'
@@ -85,7 +93,7 @@ export function NewAssessmentButton({ batches }: { batches: { id: string; name: 
             <Label htmlFor="assessment-title">Title</Label>
             <Input id="assessment-title" className="min-h-11" aria-invalid={Boolean(errors.title)} {...register('title')} />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="assessment-date">Date</Label>
               <Input id="assessment-date" type="date" className="min-h-11" {...register('date')} />
@@ -93,6 +101,10 @@ export function NewAssessmentButton({ batches }: { batches: { id: string; name: 
             <div className="space-y-1.5">
               <Label htmlFor="assessment-max-score">Max Score</Label>
               <Input id="assessment-max-score" type="number" className="min-h-11" {...register('maxScore')} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="assessment-passing-score">Pass Marks (Opt.)</Label>
+              <Input id="assessment-passing-score" type="number" min="0" step="0.5" placeholder="Optional" className="min-h-11" {...register('passingScore')} />
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-1">

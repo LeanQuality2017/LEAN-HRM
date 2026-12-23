@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { BookOpen } from 'lucide-react'
+import { BookOpen, Download, Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { fmtMoney } from '@/lib/constants'
 import {
   formatBatchStatus,
@@ -9,9 +10,15 @@ import {
   formatStudentCalendarDate,
   formatStudentStatus,
   formatTrainingMode,
+  type StudentProfileBatchSummary,
   type StudentProfileCourseSummary,
   type StudentProfileDetail,
 } from '@/lib/institute/student-profile-view'
+import {
+  EnrollBatchDrawer,
+  EnrollmentManageDrawer,
+  StudentStatusDrawer,
+} from '../profile-edit/batch-enrollment-drawer'
 import { SectionEditButton } from '../profile-edit/section-edit-button'
 import { TrainingEditDrawer } from '../profile-edit/training-edit-drawer'
 import {
@@ -23,17 +30,25 @@ import {
 export function StudentTrainingTab({
   student,
   courses,
+  batches = [],
   isArchived,
   onSaved,
   onReloadLatest,
 }: {
   student: StudentProfileDetail
   courses: ReadonlyArray<StudentProfileCourseSummary>
+  batches?: ReadonlyArray<StudentProfileBatchSummary>
   isArchived: boolean
   onSaved: (message: string, updated?: StudentProfileDetail) => void
   onReloadLatest: () => Promise<boolean | void>
 }) {
   const [editOpen, setEditOpen] = useState(false)
+  const [statusOpen, setStatusOpen] = useState(false)
+  const [enrollOpen, setEnrollOpen] = useState(false)
+  const [managingEnrollment, setManagingEnrollment] = useState<{
+    id: string
+    batchName: string
+  } | null>(null)
   const enrollments = student.enrollments ?? []
   const intendedCourseLabel = student.intendedCourse
     ? `${student.intendedCourse.name} (${student.intendedCourse.code})`
@@ -47,10 +62,21 @@ export function StudentTrainingTab({
           title="Training Overview"
           action={
             !isArchived && (
-              <SectionEditButton
-                ariaLabel="Edit training preferences"
-                onClick={() => setEditOpen(true)}
-              />
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 rounded-[6px]"
+                  onClick={() => setStatusOpen(true)}
+                >
+                  Update Status
+                </Button>
+                <SectionEditButton
+                  ariaLabel="Edit training preferences"
+                  onClick={() => setEditOpen(true)}
+                />
+              </div>
             )
           }
         />
@@ -72,6 +98,20 @@ export function StudentTrainingTab({
           id="training-enrollments-heading"
           title="Batch Enrollments"
           count={enrollments.length}
+          action={
+            !isArchived &&
+            batches.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-[6px]"
+                onClick={() => setEnrollOpen(true)}
+              >
+                <Plus className="h-4 w-4 mr-1" /> Enroll in Batch
+              </Button>
+            )
+          }
         />
 
         {enrollments.length === 0 ? (
@@ -114,9 +154,43 @@ export function StudentTrainingTab({
                           : 'Course metadata unavailable'}
                       </p>
                     </div>
-                    <span className="shrink-0 text-[13px] font-medium text-[#92400E] dark:text-amber-400">
-                      {formatEnrollmentStatus(enrollment.status)}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[13px] font-medium text-[#92400E] dark:text-amber-400">
+                        {formatEnrollmentStatus(enrollment.status)}
+                      </span>
+                      {!isArchived && enrollment.status === 'ACTIVE' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 rounded-[6px] text-xs"
+                          onClick={() =>
+                            setManagingEnrollment({
+                              id: enrollment.id,
+                              batchName: batch?.name ?? 'Assigned Batch',
+                            })
+                          }
+                        >
+                          Manage
+                        </Button>
+                      )}
+                      {enrollment.status === 'COMPLETED' && (
+                        <Button
+                          asChild
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 rounded-[6px] text-xs"
+                        >
+                          <a
+                            href={`/api/students/${encodeURIComponent(student.id)}/enrollments/${encodeURIComponent(enrollment.id)}/certificate`}
+                            download
+                          >
+                            <Download className="h-3.5 w-3.5 mr-1" /> Certificate
+                          </a>
+                        </Button>
+                      )}
+                    </div>
                   </div>
 
                   <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-1">
@@ -163,14 +237,47 @@ export function StudentTrainingTab({
       </section>
 
       {!isArchived && (
-        <TrainingEditDrawer
-          open={editOpen}
-          onOpenChange={setEditOpen}
-          student={student}
-          courses={courses}
-          onSaved={onSaved}
-          onReloadLatest={onReloadLatest}
-        />
+        <>
+          <TrainingEditDrawer
+            open={editOpen}
+            onOpenChange={setEditOpen}
+            student={student}
+            courses={courses}
+            onSaved={onSaved}
+            onReloadLatest={onReloadLatest}
+          />
+          <StudentStatusDrawer
+            open={statusOpen}
+            onOpenChange={setStatusOpen}
+            student={student}
+            batches={batches}
+            onSaved={onSaved}
+          />
+          <EnrollBatchDrawer
+            open={enrollOpen}
+            onOpenChange={setEnrollOpen}
+            student={student}
+            batches={batches}
+            onSaved={(msg) => {
+              onSaved(msg)
+              void onReloadLatest()
+            }}
+          />
+          <EnrollmentManageDrawer
+            open={Boolean(managingEnrollment)}
+            onOpenChange={(next) => {
+              if (!next) setManagingEnrollment(null)
+            }}
+            studentId={student.id}
+            enrollmentId={managingEnrollment?.id ?? null}
+            currentBatchName={managingEnrollment?.batchName ?? ''}
+            batches={batches}
+            onSaved={(msg) => {
+              onSaved(msg)
+              void onReloadLatest()
+            }}
+          />
+        </>
       )}
     </div>
   )

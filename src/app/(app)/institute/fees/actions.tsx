@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
 import { Loader2, Plus } from 'lucide-react'
-import { FEE_PAYMENT_METHODS, FEE_REASON_MIN } from '@/lib/constants'
+import { FEE_CATEGORIES, FEE_CATEGORY_LABELS, FEE_PAYMENT_METHODS, FEE_REASON_MIN } from '@/lib/constants'
 
 type StudentOption = { id: string; name: string; code: string }
 type CourseOption = { id: string; name: string; code: string; fee: string }
@@ -24,8 +24,10 @@ function newIdempotencyKey() {
 const recordFeeSchema = z.object({
   studentId: z.string().trim().min(1, 'Student, course and amount are required'),
   courseId: z.string().trim().min(1, 'Student, course and amount are required'),
+  category: z.string().trim().min(1),
   amount: z.string().trim().min(1, 'Student, course and amount are required'),
   method: z.string().trim().min(1),
+  paidAt: z.string().trim(),
   note: z.string().trim(),
   reference: z.string().trim(),
   chequeNo: z.string().trim(),
@@ -44,7 +46,7 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
-  const defaultValues: RecordFeeValues = { studentId: '', courseId: '', amount: '', method: 'CASH', note: '', reference: '', chequeNo: '', chequeBank: '', chequeDate: '' }
+  const defaultValues: RecordFeeValues = { studentId: '', courseId: '', category: 'COURSE', amount: '', method: 'CASH', paidAt: '', note: '', reference: '', chequeNo: '', chequeBank: '', chequeDate: '' }
   const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<RecordFeeValues>({
     resolver: zodResolver(recordFeeSchema),
     defaultValues,
@@ -58,12 +60,16 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
       const payload: Record<string, string> = {
         studentId: values.studentId,
         courseId: values.courseId,
+        category: values.category,
         amount: values.amount,
         method: values.method,
         note: values.note,
         idempotencyKey: newIdempotencyKey(),
       }
-      if (values.method === 'UPI' || values.method === 'BANK_TRANSFER') payload.reference = values.reference
+      if (values.paidAt) payload.paidAt = `${values.paidAt}T12:00:00+05:30`
+      if (values.method === 'UPI' || values.method === 'BANK_TRANSFER' || (values.method === 'CARD' && values.reference)) {
+        payload.reference = values.reference
+      }
       if (values.method === 'CHEQUE') {
         payload.chequeNo = values.chequeNo
         payload.chequeBank = values.chequeBank
@@ -92,9 +98,9 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); setServerError(null); clearErrors(); if (!next) reset(defaultValues) }}>
       <DialogTrigger asChild>
-        <Button type="button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Record Payment</Button>
+        <Button type="button" data-tour="fee-record-button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Record Payment</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent data-tour="fee-record-dialog" className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Record Fee Payment</DialogTitle>
           <DialogDescription>Create a receipt against a student and course. Cheque payments stay pending until cleared.</DialogDescription>
@@ -138,9 +144,24 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
               )} />
             </div>
           </div>
-          {(method === 'UPI' || method === 'BANK_TRANSFER') && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="fee-reference">Reference</Label>
+              <Label htmlFor="fee-category">Category</Label>
+              <Controller name="category" control={control} render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger id="fee-category" name="category" className="min-h-11"><SelectValue /></SelectTrigger>
+                  <SelectContent>{FEE_CATEGORIES.map((c) => <SelectItem key={c} value={c}>{FEE_CATEGORY_LABELS[c]}</SelectItem>)}</SelectContent>
+                </Select>
+              )} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="fee-paid-at">Payment Date (Opt.)</Label>
+              <Input id="fee-paid-at" type="date" className="min-h-11" {...register('paidAt')} />
+            </div>
+          </div>
+          {(method === 'UPI' || method === 'BANK_TRANSFER' || method === 'CARD') && (
+            <div className="space-y-1.5">
+              <Label htmlFor="fee-reference">{method === 'CARD' ? 'Reference / Last 4 (Optional)' : 'Reference'}</Label>
               <Input id="fee-reference" className="min-h-11" {...register('reference')} />
             </div>
           )}
@@ -218,7 +239,7 @@ export function VoidButton({ paymentId }: { paymentId: string }) {
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Void fee record</DialogTitle>
-          <DialogDescription>Voiding a refund restores refundable balance. This cannot be undone.</DialogDescription>
+          <DialogDescription>Super Admin reversal for refunds, pending cheques, or confirmed payments. Original record stays preserved in audit history.</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={handleSubmit(onSubmit, (errs) => { toast({ title: errs.reason?.message || 'Reason required', variant: 'destructive' }) })}>
           {alertMessage && (

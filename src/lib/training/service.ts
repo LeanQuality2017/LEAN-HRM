@@ -61,7 +61,7 @@ export async function createTrainingRecord(
         employeeCode: true,
         status: true,
         assignments: {
-          where: { companyId: body.companyId },
+          where: { companyId: body.companyId, isActive: true },
           select: { id: true },
         },
       },

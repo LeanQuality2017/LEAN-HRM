@@ -445,7 +445,14 @@ const DIRECTORY_ROW_SELECT = {
       normalizedName: true,
     },
   },
+  placementReferrals: {
+        where: { status: 'JOINED', actualJoiningDate: { not: null }, confirmedBy: { not: null } },
+        orderBy: { actualJoiningDate: 'desc' as const },
+        take: 1,
+        select: { status: true, companyName: true, role: true },
+      },
   placements: {
+    where: { archivedAt: null },
     orderBy: [{ placedAt: 'desc' as const }],
     select: {
       status: true,
@@ -610,7 +617,7 @@ function serializeDirectoryRow(
   })
 
   const rel = summarizeEnrollmentRelationship(row)
-  const placement = summarizePlacementOutcome(row.placements)
+  const placement = summarizePlacementOutcome([...(row.placementReferrals ?? []), ...row.placements])
   const eduSummary = summarizeLatestEducation(row.educations, row.qualification)
 
   return {
@@ -778,7 +785,10 @@ export function buildStudentWhereFromFilters(
 
   if (input.placedJoinedOnly) {
     andConditions.push({
-      placements: { some: { status: 'JOINED' } },
+      OR: [
+        { placements: { some: { status: 'JOINED', archivedAt: null } } },
+        { placementReferrals: { some: { status: 'JOINED', actualJoiningDate: { not: null }, confirmedBy: { not: null } } } },
+      ],
     })
   }
 
@@ -930,7 +940,10 @@ export async function getStatsAndTabCounts(
       where: {
         ...baseScope,
         archivedAt: null,
-        placements: { some: { status: 'JOINED' } },
+        OR: [
+        { placements: { some: { status: 'JOINED', archivedAt: null } } },
+        { placementReferrals: { some: { status: 'JOINED', actualJoiningDate: { not: null }, confirmedBy: { not: null } } } },
+      ],
       },
     }),
   ])
@@ -1499,7 +1512,14 @@ export async function getStudentQuickPreview(
           normalizedName: true,
         },
       },
+      placementReferrals: {
+        where: { status: 'JOINED', actualJoiningDate: { not: null }, confirmedBy: { not: null } },
+        orderBy: { actualJoiningDate: 'desc' as const },
+        take: 1,
+        select: { status: true, companyName: true, role: true },
+      },
       placements: {
+        where: { archivedAt: null },
         orderBy: [{ placedAt: 'desc' }],
         select: {
           status: true,
@@ -1563,7 +1583,7 @@ export async function getStudentQuickPreview(
     latestEducation = `${degreeLabel}${yearPart}${instPart}`
   }
 
-  const joinedPlacement = student.placements.find((p) => p.status === 'JOINED')
+  const joinedPlacement = student.placementReferrals?.[0] ?? student.placements.find((p) => p.status === 'JOINED')
   const placementOutcome = joinedPlacement
     ? `Joined ${joinedPlacement.companyName} (${joinedPlacement.role})`
     : student.placements[0]

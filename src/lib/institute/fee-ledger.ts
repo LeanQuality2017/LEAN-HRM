@@ -184,6 +184,13 @@ export async function lockFeePaymentRow(tx: Prisma.TransactionClient, paymentId:
   if (!rows[0]) throw new ApiError(404, 'FeePayment not found')
 }
 
+export async function lockFeeAccountRow(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
+  const rows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "StudentFeeAccount" WHERE id = ${accountId} FOR UPDATE
+  `
+  if (!rows[0]) throw new ApiError(404, 'StudentFeeAccount not found')
+}
+
 export async function allocateDocumentNumber(
   tx: Prisma.TransactionClient,
   companyId: string,
@@ -291,6 +298,19 @@ export function resolveMethodFields(input: MethodFields): {
       status: FEE_STATUS.CONFIRMED,
       reference: normalized,
       referenceDisplay: display,
+      chequeNo: null,
+      chequeBank: null,
+      chequeDate: null,
+    }
+  }
+  if (method === 'CARD') {
+    const rawDisplay = (input.reference ?? '').trim()
+    const normalized = rawDisplay ? normalizeReference(rawDisplay) : null
+    return {
+      method,
+      status: FEE_STATUS.CONFIRMED,
+      reference: normalized,
+      referenceDisplay: rawDisplay || null,
       chequeNo: null,
       chequeBank: null,
       chequeDate: null,

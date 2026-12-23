@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertCircle, Eye, Loader2, ReceiptIndianRupee, RefreshCw } from 'lucide-react'
+import { AlertCircle, Download, Eye, Loader2, ReceiptIndianRupee, RefreshCw } from 'lucide-react'
+import { StudentFeeAccountsPanel } from './student-fee-accounts-panel'
+import type { StudentProfileCourseSummary } from '@/lib/institute/student-profile-view'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -105,9 +107,23 @@ function paymentSubDetails(row: Pick<StudentFeeLedgerRow, 'method' | 'referenceD
 export function StudentFeesTab({
   studentId,
   revision = 0,
+  studentName = '',
+  studentCode = '',
+  studentPhone = null,
+  instituteName = 'Ybroworlld Placement Institute',
+  courses = [],
+  canManageFees = false,
+  canSettleFees = false,
 }: {
   studentId: string
   revision?: number
+  studentName?: string
+  studentCode?: string
+  studentPhone?: string | null
+  instituteName?: string
+  courses?: ReadonlyArray<StudentProfileCourseSummary>
+  canManageFees?: boolean
+  canSettleFees?: boolean
 }) {
   const [data, setData] = useState<StudentFeesResponseData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -316,6 +332,22 @@ export function StudentFeesTab({
           </p>
         )}
       </section>
+
+      {/* Configured Fee Accounts, Optional Charges, Installments & Reminders */}
+      <StudentFeeAccountsPanel
+        studentId={studentId}
+        studentName={studentName}
+        studentCode={studentCode}
+        studentPhone={studentPhone}
+        instituteName={instituteName}
+        timeZone={timeZone}
+        courses={courses}
+        feeAccounts={data.feeAccounts ?? []}
+        reminders={data.reminders ?? []}
+        canManageFees={canManageFees}
+        canSettleFees={canSettleFees}
+        onChanged={() => void loadFees()}
+      />
 
       {/* Payment History Ledger */}
       <section aria-labelledby="fees-ledger-heading" className="space-y-3">
@@ -611,6 +643,15 @@ export function StudentFeesTab({
                   <dd className="text-[#09090B] dark:text-foreground">
                     {receiptDetail.receivedBy.name}
                   </dd>
+                </div>
+              )}
+              {canManageFees && (
+                <div className="pt-2 border-t border-border/60 flex justify-end">
+                  <Button asChild size="sm" variant="outline">
+                    <a href={`/api/fees/${encodeURIComponent(receiptDetail.id)}/receipt`} download>
+                      <Download className="h-3.5 w-3.5 mr-1.5" /> Download PDF Receipt
+                    </a>
+                  </Button>
                 </div>
               )}
               {receiptDetail.note && (

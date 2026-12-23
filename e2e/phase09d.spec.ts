@@ -7,7 +7,9 @@ test.describe('Phase 09D fee access', () => {
     await page.goto('/institute/fees')
     await expect(page.getByRole('heading', { name: 'Fee Collections' })).toBeVisible()
     await expect(page.getByRole('button', { name: /record payment|refund|clear cheque/i })).toHaveCount(0)
-    await expect(page.getByText(/Export range:/)).toBeVisible()
+    await expect(page.getByLabel('From date')).toBeVisible()
+    await expect(page.getByLabel('To date')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Fee transactions table' })).toBeVisible()
   })
 })
 

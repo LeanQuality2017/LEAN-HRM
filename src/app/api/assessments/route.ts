@@ -57,8 +57,16 @@ export async function POST(req: Request) {
     const scopeIds = await getInstituteScope(auth)
 
     const body = validateBody(assessmentCreateSchema, await req.json())
+    const assessmentDate = new Date(body.date)
+    if (!Number.isFinite(assessmentDate.getTime())) {
+      throw new ApiError(400, 'Invalid assessment date')
+    }
     const maxScore = Number(body.maxScore) || 100
     if (maxScore <= 0) throw new ApiError(400, 'maxScore must be greater than 0')
+    const passingScore = body.passingScore != null ? Number(body.passingScore) : null
+    if (passingScore !== null && (Number.isNaN(passingScore) || passingScore < 0 || passingScore > maxScore)) {
+      throw new ApiError(400, `passingScore must be between 0 and maxScore (${maxScore})`)
+    }
 
     const batch = await db.batch.findUnique({ where: { id: body.batchId } })
     if (!batch) throw new ApiError(404, 'Batch not found')
@@ -100,8 +108,9 @@ export async function POST(req: Request) {
           companyId,
           batchId: body.batchId,
           title: body.title,
-          date: new Date(body.date),
+          date: assessmentDate,
           maxScore,
+          passingScore,
         },
       })
       if (Array.isArray(body.results) && body.results.length) {
@@ -206,6 +215,14 @@ export async function DELETE(req: Request) {
 
     const existing = await db.assessment.findUnique({ where: { id } })
     assertRecordInInstituteScope(existing, scopeIds, 'Assessment')
+
+    const resultCount = await db.assessmentResult.count({ where: { assessmentId: id } })
+    if (resultCount > 0) {
+      throw new ApiError(
+        409,
+        'Cannot delete assessment with recorded student results'
+      )
+    }
 
     await db.assessment.delete({ where: { id } })
     return Response.json({ ok: true })

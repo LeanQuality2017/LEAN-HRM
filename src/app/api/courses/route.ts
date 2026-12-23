@@ -112,6 +112,35 @@ export async function DELETE(req: Request) {
     const existing = await db.course.findUnique({ where: { id } })
     assertRecordInInstituteScope(existing, scopeIds, 'Course')
 
+    const [
+      batchCount,
+      paymentCount,
+      studentCount,
+      feeAccountCount,
+      feeChargeCount,
+      feeInstallmentCount,
+    ] = await Promise.all([
+      db.batch.count({ where: { courseId: id } }),
+      db.feePayment.count({ where: { courseId: id } }),
+      db.student.count({ where: { intendedCourseId: id } }),
+      db.studentFeeAccount.count({ where: { courseId: id } }),
+      db.studentFeeCharge.count({ where: { courseId: id } }),
+      db.studentFeeInstallment.count({ where: { courseId: id } }),
+    ])
+    if (
+      batchCount > 0 ||
+      paymentCount > 0 ||
+      studentCount > 0 ||
+      feeAccountCount > 0 ||
+      feeChargeCount > 0 ||
+      feeInstallmentCount > 0
+    ) {
+      throw new ApiError(
+        409,
+        'Cannot delete course with linked batches, fee records, or students'
+      )
+    }
+
     await db.course.delete({ where: { id } })
     return Response.json({ ok: true })
   })

@@ -62,14 +62,29 @@ export async function POST(req: Request) {
       parentLabel: 'Course',
     })
 
+    const startDate = new Date(body.startDate)
+    if (!Number.isFinite(startDate.getTime())) {
+      throw new ApiError(400, 'Invalid start date')
+    }
+    let endDate: Date | null = null
+    if (body.endDate) {
+      endDate = new Date(body.endDate)
+      if (!Number.isFinite(endDate.getTime())) {
+        throw new ApiError(400, 'Invalid end date')
+      }
+      if (endDate < startDate) {
+        throw new ApiError(400, 'End date cannot be before start date')
+      }
+    }
+
     const batch = await db.batch.create({
       data: {
         companyId,
         courseId: body.courseId,
         name: body.name,
-        startDate: new Date(body.startDate),
-        endDate: body.endDate ? new Date(body.endDate) : null,
-        capacity: Number(body.capacity) || 30,
+        startDate,
+        endDate,
+        capacity: Number(body.capacity),
         status: body.status ?? 'UPCOMING',
       },
     })
@@ -93,15 +108,52 @@ export async function PATCH(req: Request) {
     assertRecordInInstituteScope(existing, scopeIds, 'Batch')
 
     const body = validateBody(batchUpdateSchema, await req.json())
-    const batch = await db.batch.update({
-      where: { id },
-      data: {
-        name: body.name ?? undefined,
-        startDate: body.startDate ? new Date(body.startDate) : undefined,
-        endDate: body.endDate !== undefined ? (body.endDate ? new Date(body.endDate) : null) : undefined,
-        capacity: body.capacity != null ? Number(body.capacity) : undefined,
-        status: body.status ?? undefined,
-      },
+
+    let nextStartDate = existing.startDate
+    if (body.startDate !== undefined) {
+      nextStartDate = new Date(body.startDate)
+      if (!Number.isFinite(nextStartDate.getTime())) {
+        throw new ApiError(400, 'Invalid start date')
+      }
+    }
+    let nextEndDate = existing.endDate
+    if (body.endDate !== undefined) {
+      if (body.endDate) {
+        nextEndDate = new Date(body.endDate)
+        if (!Number.isFinite(nextEndDate.getTime())) {
+          throw new ApiError(400, 'Invalid end date')
+        }
+      } else {
+        nextEndDate = null
+      }
+    }
+    if (nextEndDate && nextEndDate < nextStartDate) {
+      throw new ApiError(400, 'End date cannot be before start date')
+    }
+
+    const batch = await db.$transaction(async (tx) => {
+      if (body.capacity != null) {
+        const activeEnrollments = await tx.studentEnrollment.count({
+          where: { batchId: id, status: 'ACTIVE' },
+        })
+        if (Number(body.capacity) < activeEnrollments) {
+          throw new ApiError(
+            409,
+            `Cannot reduce capacity (${body.capacity}) below active enrollments (${activeEnrollments})`
+          )
+        }
+      }
+
+      return tx.batch.update({
+        where: { id },
+        data: {
+          name: body.name ?? undefined,
+          startDate: body.startDate !== undefined ? nextStartDate : undefined,
+          endDate: body.endDate !== undefined ? nextEndDate : undefined,
+          capacity: body.capacity != null ? Number(body.capacity) : undefined,
+          status: body.status ?? undefined,
+        },
+      })
     })
     return Response.json({ ok: true, data: batch })
   })
@@ -121,6 +173,18 @@ export async function DELETE(req: Request) {
 
     const existing = await db.batch.findUnique({ where: { id } })
     assertRecordInInstituteScope(existing, scopeIds, 'Batch')
+
+    const [enrollmentCount, assessmentCount, attendanceCount] = await Promise.all([
+      db.studentEnrollment.count({ where: { batchId: id } }),
+      db.assessment.count({ where: { batchId: id } }),
+      db.studentBatchAttendance.count({ where: { batchId: id } }),
+    ])
+    if (enrollmentCount > 0 || assessmentCount > 0 || attendanceCount > 0) {
+      throw new ApiError(
+        409,
+        'Cannot delete batch with linked enrollments, assessments, or attendance records'
+      )
+    }
 
     await db.batch.delete({ where: { id } })
     return Response.json({ ok: true })

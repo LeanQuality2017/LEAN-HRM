@@ -46,7 +46,7 @@ export function RecordPlacementButton({ students }: { students: { id: string; na
         setServerError(msg)
         return toast({ title: 'Error', description: msg, variant: 'destructive' })
       }
-      toast({ title: 'Placement recorded', description: 'Student status updated to PLACED.' })
+      toast({ title: 'Placement recorded', description: 'Record saved. Only a confirmed joining counts as placed.' })
       setOpen(false)
       reset(defaultValues())
       router.refresh()

@@ -4,7 +4,7 @@ import { assertRecordInInstituteScope } from '@/lib/institute/scope'
 import { requireStudentFeeScope } from '@/lib/institute/student-policy'
 import { buildStudentFeesResponse } from '@/lib/institute/student-fees-view'
 
-// GET /api/students/[id]/fees - read-only student fee ledger & summary
+// GET /api/students/[id]/fees - read-only student fee ledger, configured accounts, installments & reminders
 export async function GET(
   _req: Request,
   context: { params: Promise<{ id: string }> }
@@ -25,13 +25,15 @@ export async function GET(
     })
     assertRecordInInstituteScope(student, scopeIds, 'Student')
 
-    const [payments, enrollments] = await Promise.all([
+    const [payments, enrollments, feeAccounts, reminders] = await Promise.all([
       db.feePayment.findMany({
         where: { studentId: student.id, companyId: student.companyId },
         orderBy: [{ paidAt: 'desc' }, { invoiceNo: 'desc' }],
         select: {
           id: true,
           courseId: true,
+          feeAccountId: true,
+          category: true,
           kind: true,
           status: true,
           amount: true,
@@ -84,6 +86,24 @@ export async function GET(
           },
         },
       }),
+      typeof db.studentFeeAccount?.findMany === 'function'
+        ? db.studentFeeAccount.findMany({
+            where: { studentId: student.id, companyId: student.companyId },
+            orderBy: { createdAt: 'desc' },
+            include: {
+              course: { select: { id: true, code: true, name: true, fee: true } },
+              charges: { orderBy: { createdAt: 'asc' } },
+              installments: { orderBy: [{ sequenceNo: 'asc' }, { dueDate: 'asc' }] },
+            },
+          })
+        : Promise.resolve([]),
+      typeof db.studentFeeReminder?.findMany === 'function'
+        ? db.studentFeeReminder.findMany({
+            where: { studentId: student.id, companyId: student.companyId },
+            orderBy: [{ status: 'asc' }, { followUpDate: 'asc' }],
+            include: { createdBy: { select: { name: true } } },
+          })
+        : Promise.resolve([]),
     ])
 
     const data = buildStudentFeesResponse({
@@ -91,8 +111,10 @@ export async function GET(
       timeZone: student.company?.timezone ?? 'Asia/Kolkata',
       payments,
       enrollments,
+      feeAccounts,
+      reminders,
     })
 
-    return Response.json({ ok: true, data })
+    return Response.json({ ok: true, data }, { headers: { 'Cache-Control': 'no-store' } })
   })
 }

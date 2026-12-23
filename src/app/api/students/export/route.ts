@@ -151,7 +151,8 @@ export async function GET(req: Request) {
           'Content-Type':
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           'Content-Disposition': `attachment; filename="${baseFilename}.xlsx"`,
-          'Cache-Control': 'no-store',
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
         },
       })
     }
@@ -162,7 +163,8 @@ export async function GET(req: Request) {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="${baseFilename}.csv"`,
-        'Cache-Control': 'no-store',
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
       },
     })
   })
