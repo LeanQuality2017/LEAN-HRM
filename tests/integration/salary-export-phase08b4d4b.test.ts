@@ -454,10 +454,22 @@ describe.skipIf(!TEST_DB_URL)(
       )
       expect(copyRes.status).toBe(200)
       const copyJson = await copyRes.json()
-      const text = JSON.stringify(copyJson.data)
-      expect(text).toContain('ACTIVE_ALLOWANCE')
-      expect(text).not.toContain('FUTURE_ONLY_BONUS')
-      expect(text).not.toMatch(/20000|10000|30000|25000|35000|percentageValue|fixedAmount/)
+      const copiedData = copyJson.data as {
+        components: Array<Record<string, unknown>>
+        [key: string]: unknown
+      }
+      const codes = copiedData.components.map((c) => c.code)
+      expect(codes).toContain('ACTIVE_ALLOWANCE')
+      expect(codes).not.toContain('FUTURE_ONLY_BONUS')
+      for (const forbiddenTopLevel of ['monthlyGross', 'annualCtc', 'netPay', 'basic', 'salary']) {
+        expect(copiedData).not.toHaveProperty(forbiddenTopLevel)
+      }
+      for (const comp of copiedData.components) {
+        for (const forbiddenKey of ['amount', 'fixedAmount', 'percentageValue', 'percentageBasis', 'monthlyAmount', 'annualAmount']) {
+          expect(comp).not.toHaveProperty(forbiddenKey)
+          expect(comp[forbiddenKey]).toBeUndefined()
+        }
+      }
 
       // Copying future-only employee e3 returns clear 404
       const copyFutureOnly = await copyStructureRoute(

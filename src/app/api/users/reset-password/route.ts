@@ -38,13 +38,19 @@ export async function POST(req: Request) {
     const passwordHash = hashPassword(body.newPassword)
 
     await db.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: targetUser.id },
+      const updated = await tx.user.updateMany({
+        where: {
+          id: targetUser.id,
+          passwordHash: targetUser.passwordHash,
+        },
         data: {
           passwordHash,
           tokenVersion: { increment: 1 },
         },
       })
+      if (updated.count === 0) {
+        throw new ApiError(409, 'This account password was updated concurrently. Please retry.')
+      }
 
       await logAudit(
         tx,

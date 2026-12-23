@@ -189,7 +189,7 @@ export async function issueAsset(
       employeeCode: true,
       status: true,
       assignments: {
-        where: { companyId: asset.companyId },
+        where: { companyId: asset.companyId, isActive: true },
         select: { id: true },
       },
     },

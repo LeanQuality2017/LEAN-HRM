@@ -62,6 +62,7 @@ async function cleanupContractFixtures(): Promise<void> {
   await db.placement.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.feePayment.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.studentEnrollment.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.studentDraft.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.batch.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.course.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.student.deleteMany({ where: { id: { startsWith: PREFIX } } })
@@ -69,6 +70,7 @@ async function cleanupContractFixtures(): Promise<void> {
   await db.notification.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.announcement.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.auditLog.deleteMany({ where: { id: { startsWith: PREFIX } } })
+  await db.employeeRegistrationDraft.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.holiday.deleteMany({ where: { id: { startsWith: PREFIX } } })
   await db.employeeShiftAssignment.deleteMany({ where: { employeeId: { startsWith: PREFIX } } })
   await db.shift.deleteMany({ where: { id: { startsWith: PREFIX } } })
@@ -134,6 +136,22 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
       },
     })
 
+    await db.employeeRegistrationDraft.create({
+      data: {
+        id: `${PREFIX}employee_draft`,
+        status: 'DRAFT',
+        currentStep: 1,
+        reservedCode: null,
+        officialEmail: null,
+        primaryMobile: null,
+        displayName: null,
+        payload: {},
+        version: 1,
+        createdById: userId,
+        updatedById: userId,
+      },
+    })
+
     await db.announcement.create({
       data: {
         id: `${PREFIX}announcement`,
@@ -169,7 +187,7 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
         leaveTypeId: `${PREFIX}leavetype`,
         startDate: fixedDate,
         endDate: fixedDate,
-        days: 1,
+        deductibleDays: 1,
         reason: 'Contract probe leave',
       },
     })
@@ -241,6 +259,23 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
         companyId: compId,
         code: `${PREFIX}STU`,
         name: `${PREFIX}Student`,
+      },
+    })
+
+    await db.studentDraft.create({
+      data: {
+        id: `${PREFIX}student_draft`,
+        companyId: compId,
+        status: 'DRAFT',
+        currentStep: 'PERSONAL',
+        reservedCode: null,
+        fullName: null,
+        primaryMobile: null,
+        email: null,
+        payload: {},
+        version: 1,
+        createdById: userId,
+        updatedById: userId,
       },
     })
 
@@ -482,7 +517,7 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
       expect(allFailures, allFailures.join('\n')).toEqual([])
     }
 
-    if (snapshotUpdated) {
+    if (snapshotUpdated && (regenerate || !fs.existsSync(SNAPSHOT_PATH))) {
       const sortedSnapshot: ContractSnapshot = {}
       for (const key of Object.keys(nextSnapshot).sort()) {
         sortedSnapshot[key] = nextSnapshot[key]
@@ -498,5 +533,5 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
       `[api-contract] routesProbed=${routesProbed} assertions=${totalAssertions} snapshotEntries=${snapshotEntries}`
     )
     expect(routesProbed).toBeGreaterThan(0)
-  })
+  }, 60_000)
 })

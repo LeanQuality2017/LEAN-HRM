@@ -80,10 +80,12 @@ export function EmployeeDocumentsPanel({
   employeeId,
   employeeName,
   employeeCode,
+  readOnly = false,
 }: {
   employeeId: string
   employeeName?: string
   employeeCode?: string
+  readOnly?: boolean
 }) {
   const [documents, setDocuments] = useState<DocumentItem[]>([])
   const [total, setTotal] = useState(0)
@@ -302,7 +304,9 @@ export function EmployeeDocumentsPanel({
             <div className="p-8 text-center text-sm text-muted-foreground space-y-1">
               <FileText className="h-8 w-8 mx-auto mb-2 opacity-40" />
               <p className="font-medium text-foreground">No documents uploaded</p>
-              <p className="text-xs">Upload a PDF, image, Word document, CSV, or ZIP file (max 15 MB).</p>
+              {!readOnly && (
+                <p className="text-xs">Upload a PDF, image, Word document, CSV, or ZIP file (max 15 MB).</p>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto max-h-[45vh] overflow-y-auto">
@@ -385,9 +389,14 @@ export function EmployeeDocumentsPanel({
             ? 'Showing 0 to 0 of 0 records'
             : `Showing 1 to ${documents.length} of ${total} records`}
         </span>
-        <span>Secure preview and download are enabled. Editing and deletion are not available.</span>
+        <span>
+          {readOnly
+            ? 'Read-only view. Secure preview and download are enabled.'
+            : 'Secure preview and download are enabled. Editing and deletion are not available.'}
+        </span>
       </div>
 
+      {!readOnly && (
       <form onSubmit={handleUpload} className="space-y-3 border-t border-border pt-4">
         <div className="text-sm font-medium">Upload Document</div>
 
@@ -476,6 +485,7 @@ export function EmployeeDocumentsPanel({
           Upload Document
         </Button>
       </form>
+      )}
     </div>
   )
 }

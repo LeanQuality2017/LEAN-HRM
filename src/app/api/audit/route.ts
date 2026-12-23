@@ -18,41 +18,46 @@ export async function GET(req: Request) {
     const userId = url.searchParams.get('userId')
     const action = url.searchParams.get('action')
 
-    const where: Prisma.AuditLogWhereInput = {}
+    const andConditions: Prisma.AuditLogWhereInput[] = []
 
     const scopedIds = await getScopedCompanyIds(auth)
     if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
       if (scopedIds && scopedIds.length) {
-        where.OR = [
-          { userId: auth.userId },
-          { user: { employee: { assignments: { some: { companyId: { in: scopedIds } } } } } },
-          { user: { companyScopes: { some: { companyId: { in: scopedIds } } } } },
-        ]
+        andConditions.push({
+          OR: [
+            { userId: auth.userId },
+            { user: { employee: { assignments: { some: { companyId: { in: scopedIds } } } } } },
+            { user: { companyScopes: { some: { companyId: { in: scopedIds } } } } },
+          ],
+        })
       } else {
-        where.userId = auth.userId
+        andConditions.push({ userId: auth.userId })
       }
     }
 
     if (userId) {
-      where.userId = userId
+      andConditions.push({ userId })
     }
 
     const canSeeSalaryAudit = canReadEmployeeSalary(auth.role, scopedIds)
     if (!canSeeSalaryAudit) {
       if (action) {
-        where.action = isHiddenSalaryAuditAction(action) ? '__BLOCKED__' : action
+        andConditions.push({ action: isHiddenSalaryAuditAction(action) ? '__BLOCKED__' : action })
       } else {
-        where.action = { not: { startsWith: 'PAYROLL_' } }
-        where.AND = [
+        andConditions.push(
+          { action: { not: { startsWith: 'PAYROLL_' } } },
           { action: { not: { startsWith: 'SALARY_' } } },
           { action: { not: { startsWith: 'EMPLOYEE_SALARY_' } } },
-          { action: { not: { startsWith: 'FULL_AND_FINAL_' } } },
-        ]
+          { action: { not: { startsWith: 'FULL_AND_FINAL_' } } }
+        )
       }
-      where.entity = { notIn: [...HIDDEN_SALARY_AUDIT_ENTITIES] }
+      andConditions.push({ entity: { notIn: [...HIDDEN_SALARY_AUDIT_ENTITIES] } })
     } else if (action) {
-      where.action = action
+      andConditions.push({ action })
     }
+
+    const where: Prisma.AuditLogWhereInput =
+      andConditions.length > 0 ? { AND: andConditions } : {}
 
     const { page, pageSize, skip } = parsePaginationParams(url)
 

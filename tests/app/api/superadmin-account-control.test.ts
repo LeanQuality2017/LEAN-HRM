@@ -39,8 +39,10 @@ const { mockDb } = vi.hoisted(() => {
   const db = {
     user: {
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     employee: {
       findUnique: vi.fn(),
@@ -148,10 +150,12 @@ describe('Super-Admin-Only Account & Password Control', () => {
         assignments: [{ companyId: 'comp_1' }],
       })
       mockDb.company.findUnique.mockResolvedValueOnce({ id: 'comp_1' })
-      mockDb.user.update.mockResolvedValueOnce({
+      mockDb.user.updateMany.mockResolvedValueOnce({ count: 1 })
+      mockDb.user.findUniqueOrThrow.mockResolvedValueOnce({
         id: 'u_emp_1',
         role: ROLES.HR,
         isActive: true,
+        passwordHash: 'salt:hashed',
       })
 
       const req = new Request('http://localhost:3001/api/users', {
@@ -180,7 +184,8 @@ describe('Super-Admin-Only Account & Password Control', () => {
       expect(JSON.stringify(body)).not.toContain(secretPass)
       expect(JSON.stringify(body)).not.toContain('passwordHash')
 
-      const updateCall = mockDb.user.update.mock.calls[0][0]
+      const updateCall = mockDb.user.updateMany.mock.calls[0][0]
+      expect(updateCall.where).toEqual({ id: 'u_emp_1', passwordHash: '' })
       expect(verifyPassword(secretPass, updateCall.data.passwordHash)).toBe(true)
       expect(updateCall.data.isActive).toBe(true)
 
@@ -197,8 +202,8 @@ describe('Super-Admin-Only Account & Password Control', () => {
   })
 
   describe('POST /api/users/reset-password & POST /api/auth/change-password', () => {
-    it('blocks all non-SUPER_ADMIN roles from /api/users/reset-password and /api/auth/change-password', async () => {
-      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.COMPANY_ADMIN, ROLES.EMPLOYEE, 'STUDENT']) {
+    it('blocks all non-SUPER_ADMIN roles from /api/users/reset-password and restricts /api/auth/change-password to active staff self-service', async () => {
+      for (const role of [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.EMPLOYEE, 'STUDENT']) {
         currentAuth = { userId: `u_${role}`, role, employeeId: 'e1', name: role }
 
         const resetReq = new Request('http://localhost:3001/api/users/reset-password', {
@@ -208,15 +213,66 @@ describe('Super-Admin-Only Account & Password Control', () => {
         })
         const resetRes = await resetUserPassword(resetReq)
         expect(resetRes.status).toBe(403)
+      }
 
-        const changeReq = new Request('http://localhost:3001/api/auth/change-password', {
+      // STUDENT is blocked from self-service password change (403)
+      currentAuth = { userId: 'u_STUDENT', role: 'STUDENT', employeeId: 'e1', name: 'STUDENT' }
+      const stuChangeRes = await changePassword(
+        new Request('http://localhost:3001/api/auth/change-password', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ currentPassword: 'OldPassword123!', newPassword: 'NewPassword123!' }),
-        })
-        const changeRes = await changePassword(changeReq)
-        expect(changeRes.status).toBe(403)
-      }
+        }),
+      )
+      expect(stuChangeRes.status).toBe(403)
+
+      // Missing/inactive staff session is rejected (401)
+      currentAuth = { userId: 'u_missing', role: ROLES.EMPLOYEE, employeeId: 'e1', name: 'Missing' }
+      mockDb.user.findUnique.mockResolvedValueOnce(null)
+      const missingRes = await changePassword(
+        new Request('http://localhost:3001/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ currentPassword: 'OldPassword123!', newPassword: 'NewPassword123!' }),
+        }),
+      )
+      expect(missingRes.status).toBe(401)
+
+      // Active staff can change ONLY their own password (client userId ignored) with atomic tokenVersion guard
+      const oldStaffHash = hashPassword('OldPassword123!')
+      currentAuth = { userId: 'u_emp_self', role: ROLES.EMPLOYEE, employeeId: 'e_self', name: 'Employee' }
+      mockDb.user.findUnique.mockResolvedValueOnce({
+        id: 'u_emp_self',
+        email: 'self@test.com',
+        role: ROLES.EMPLOYEE,
+        isActive: true,
+        tokenVersion: 3,
+        passwordHash: oldStaffHash,
+      })
+      mockDb.user.updateMany.mockResolvedValueOnce({ count: 1 })
+      const selfRes = await changePassword(
+        new Request('http://localhost:3001/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: 'u_other_ignored',
+            currentPassword: 'OldPassword123!',
+            newPassword: 'NewPassword456!',
+          }),
+        }),
+      )
+      expect(selfRes.status).toBe(200)
+      const selfUpdateCall = mockDb.user.updateMany.mock.calls[0][0]
+      expect(selfUpdateCall.where).toEqual({
+        id: 'u_emp_self',
+        isActive: true,
+        tokenVersion: 3,
+        passwordHash: oldStaffHash,
+      })
+      expect(selfUpdateCall.data.mustChangePassword).toBe(false)
+      expect(selfUpdateCall.data.tokenVersion).toEqual({ increment: 1 })
+      expect(verifyPassword('NewPassword456!', selfUpdateCall.data.passwordHash)).toBe(true)
+
       expect(mockDb.user.update).not.toHaveBeenCalled()
     })
 
@@ -237,7 +293,9 @@ describe('Super-Admin-Only Account & Password Control', () => {
       })
       const missingRes = await resetUserPassword(missingCurrReq)
       expect(missingRes.status).toBe(400)
+      expect(mockDb.user.updateMany).not.toHaveBeenCalled()
 
+      mockDb.user.updateMany.mockResolvedValueOnce({ count: 1 })
       const validReq = new Request('http://localhost:3001/api/users/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -253,11 +311,30 @@ describe('Super-Admin-Only Account & Password Control', () => {
       expect(okBody.ok).toBe(true)
       expect(JSON.stringify(okBody)).not.toContain('NewSuperPass2!')
 
-      const updatedHash = mockDb.user.update.mock.calls[0][0].data.passwordHash
+      const updateCall = mockDb.user.updateMany.mock.calls[0][0]
+      expect(updateCall.where).toEqual({ id: 'u_super', passwordHash: oldHash })
+      expect(updateCall.data.tokenVersion).toEqual({ increment: 1 })
+      const updatedHash = updateCall.data.passwordHash
       expect(verifyPassword('NewSuperPass2!', updatedHash)).toBe(true)
       expect(verifyPassword('OldSuperPass1!', updatedHash)).toBe(false)
       expect(JSON.stringify(mockLogAudit.mock.calls[0])).toContain(AUDIT_ACTIONS.PASSWORD_CHANGE)
       expect(JSON.stringify(mockLogAudit.mock.calls[0])).not.toContain('NewSuperPass2!')
+
+      // Concurrent update conflict (count: 0) -> 409 without second audit log
+      mockDb.user.updateMany.mockResolvedValueOnce({ count: 0 })
+      const conflictRes = await resetUserPassword(
+        new Request('http://localhost:3001/api/users/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: 'u_super',
+            currentPassword: 'OldSuperPass1!',
+            newPassword: 'NewSuperPass3!',
+          }),
+        }),
+      )
+      expect(conflictRes.status).toBe(409)
+      expect(mockLogAudit).toHaveBeenCalledTimes(1)
     })
 
     it('allows SUPER_ADMIN to reset another provisioned staff user password and rejects STUDENT/unprovisioned', async () => {
@@ -276,6 +353,7 @@ describe('Super-Admin-Only Account & Password Control', () => {
         }),
       )
       expect(stuRes.status).toBe(403)
+      expect(mockDb.user.updateMany).not.toHaveBeenCalled()
 
       mockDb.user.findUnique.mockResolvedValueOnce({
         id: 'u_unprov',
@@ -292,14 +370,17 @@ describe('Super-Admin-Only Account & Password Control', () => {
         }),
       )
       expect(unprovRes.status).toBe(409)
+      expect(mockDb.user.updateMany).not.toHaveBeenCalled()
 
+      const oldEmpHash = hashPassword('OldPass123!')
       mockDb.user.findUnique.mockResolvedValueOnce({
         id: 'u_emp',
         email: 'emp@test.com',
         role: ROLES.EMPLOYEE,
         isActive: true,
-        passwordHash: hashPassword('OldPass123!'),
+        passwordHash: oldEmpHash,
       })
+      mockDb.user.updateMany.mockResolvedValueOnce({ count: 1 })
       const okRes = await resetUserPassword(
         new Request('http://localhost:3001/api/users/reset-password', {
           method: 'POST',
@@ -308,7 +389,9 @@ describe('Super-Admin-Only Account & Password Control', () => {
         }),
       )
       expect(okRes.status).toBe(200)
-      const updateCallData = mockDb.user.update.mock.calls[0][0].data
+      const updateCall = mockDb.user.updateMany.mock.calls[0][0]
+      expect(updateCall.where).toEqual({ id: 'u_emp', passwordHash: oldEmpHash })
+      const updateCallData = updateCall.data
       const updatedHash = updateCallData.passwordHash
       expect(updateCallData.tokenVersion).toEqual({ increment: 1 })
       expect(verifyPassword('ResetPass456!', updatedHash)).toBe(true)

@@ -24,8 +24,8 @@ describe('shared payroll attendance summary', () => {
     const result = summarizeAttendance(
       [],
       [
-        { days: new Prisma.Decimal('1.50'), leaveType: { isUnpaid: true } },
-        { days: new Prisma.Decimal('2.00'), leaveType: { isUnpaid: false } },
+        { deductibleDays: new Prisma.Decimal('1.50'), leaveType: { isUnpaid: true } },
+        { deductibleDays: new Prisma.Decimal('2.00'), leaveType: { isUnpaid: false } },
       ]
     )
     expect(result.lopDays.toString()).toBe('1.5')

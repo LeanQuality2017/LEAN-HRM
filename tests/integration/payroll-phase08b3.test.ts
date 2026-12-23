@@ -366,13 +366,13 @@ describe('Phase 08B.3 + Policies — Legacy persistence, revert safety, locked d
       ],
     })
     const lrEmp = await db.leaveRequest.create({
-      data: { employeeId: eNitrogen, leaveTypeId: ltLqsPaid, startDate: new Date('2026-06-10T00:00:00.000Z'), endDate: new Date('2026-06-10T00:00:00.000Z'), days: 1, reason: 'Emp test', status: 'PENDING' },
+      data: { employeeId: eNitrogen, leaveTypeId: ltLqsPaid, startDate: new Date('2026-06-10T00:00:00.000Z'), endDate: new Date('2026-06-10T00:00:00.000Z'), deductibleDays: 1, reason: 'Emp test', status: 'PENDING' },
     })
     const lrHr = await db.leaveRequest.create({
-      data: { employeeId: eHrLqs, leaveTypeId: ltLqsPaid, startDate: new Date('2026-06-12T00:00:00.000Z'), endDate: new Date('2026-06-12T00:00:00.000Z'), days: 1, reason: 'HR test', status: 'PENDING' },
+      data: { employeeId: eHrLqs, leaveTypeId: ltLqsPaid, startDate: new Date('2026-06-12T00:00:00.000Z'), endDate: new Date('2026-06-12T00:00:00.000Z'), deductibleDays: 1, reason: 'HR test', status: 'PENDING' },
     })
     const lrCa = await db.leaveRequest.create({
-      data: { employeeId: eCaLqs, leaveTypeId: ltLqsPaid, startDate: new Date('2026-06-15T00:00:00.000Z'), endDate: new Date('2026-06-15T00:00:00.000Z'), days: 1, reason: 'CA test', status: 'PENDING' },
+      data: { employeeId: eCaLqs, leaveTypeId: ltLqsPaid, startDate: new Date('2026-06-15T00:00:00.000Z'), endDate: new Date('2026-06-15T00:00:00.000Z'), deductibleDays: 1, reason: 'CA test', status: 'PENDING' },
     })
 
     // HR CANNOT approve or reject EMPLOYEE leave (403)

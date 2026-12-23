@@ -243,9 +243,10 @@ describe('PART A - HR Access & Salary Privacy', () => {
 
     mockDb.auditLog.count.mockResolvedValue(0)
     mockDb.auditLog.findMany.mockImplementation(async ({ where }: any) => {
-      // Assert that the where query excludes payroll
-      expect(where.action).toBeDefined()
-      expect(where.entity).toBeDefined()
+      // Assert that the where query excludes payroll inside composed AND conditions
+      const conditions: Array<Record<string, unknown>> = Array.isArray(where.AND) ? where.AND : [where]
+      expect(conditions.some((c) => c.action !== undefined)).toBe(true)
+      expect(conditions.some((c) => c.entity !== undefined)).toBe(true)
       return []
     })
 

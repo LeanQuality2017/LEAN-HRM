@@ -14,7 +14,11 @@ import {
   isAllowedDocumentMime,
   sanitizeDocumentFileName,
 } from '@/lib/documents/constants'
-import { requireActiveEmployeeId, requireCompanyMailActor } from '@/lib/company-mail/authz'
+import {
+  assertEmployeeAssignedToCompany,
+  requireActiveEmployeeId,
+  requireCompanyMailActor,
+} from '@/lib/company-mail/authz'
 import { ensureValidZohoAccessToken } from '@/lib/company-mail/sync'
 import {
   resolveZohoSentFolderId,
@@ -129,6 +133,7 @@ export async function POST(req: Request) {
     if (account.status !== COMPANY_MAIL_STATUS.CONNECTED) {
       throw new ApiError(409, 'Mailbox is disconnected or requires re-authentication')
     }
+    await assertEmployeeAssignedToCompany(employeeId, account.companyId)
 
     const { accessToken, zohoAccountId, zohoRegion } = await ensureValidZohoAccessToken(account.id)
 

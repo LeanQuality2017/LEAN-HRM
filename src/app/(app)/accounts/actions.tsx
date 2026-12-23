@@ -155,12 +155,12 @@ export function ProvisionLoginButton({
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="default" className="min-h-11 sm:min-h-9">
+        <Button size="sm" variant="default" data-tour="account-provision-button" className="min-h-11 sm:min-h-9">
           <UserPlus className="h-3.5 w-3.5 mr-1.5" />
           Provision Login
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+      <DialogContent data-tour="account-provision-dialog" className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Provision Login Account</DialogTitle>
         </DialogHeader>

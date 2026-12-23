@@ -306,6 +306,7 @@ export function SalaryDirectoryClient({
           <Button
             type="button"
             variant="outline"
+            data-tour="salary-templates-button"
             onClick={() => setTemplatesOpen(true)}
             className="h-11 rounded-[6px] border-border bg-card px-3 text-sm text-foreground transition-transform duration-150 hover:bg-muted active:scale-[0.98] motion-reduce:transition-none"
           >
@@ -315,6 +316,7 @@ export function SalaryDirectoryClient({
           <Button
             type="button"
             variant="outline"
+            data-tour="salary-export-button"
             onClick={() => {
               setExportInitialScope(selectedIds.length > 0 ? 'selected' : 'filtered')
               setExportOpen(true)

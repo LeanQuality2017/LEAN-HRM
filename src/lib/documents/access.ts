@@ -47,7 +47,7 @@ export async function assertDocumentReadable(
       const administeredIds = await getAdministeredCompanyIds(auth)
       const inScope =
         (await db.employeeCompanyAssignment.count({
-          where: { employeeId: document.ownerId, companyId: { in: administeredIds ?? [] } },
+          where: { employeeId: document.ownerId, companyId: { in: administeredIds ?? [] }, isActive: true },
         })) > 0
       if (inScope) return
       return notFound()
@@ -97,6 +97,34 @@ export async function assertDocumentReadable(
   if (document.ownerType === 'AUDIT') {
     if (HR_ROLES.includes(auth.role)) return
     return notFound()
+  }
+
+  if (document.ownerType === 'EXTERNAL_CANDIDATE') {
+    if (!isInstituteEnabled()) {
+      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+    }
+    if (!HR_ROLES.includes(auth.role)) return notFound()
+    const scopeIds = await getInstituteScope(auth)
+    const candidate = await db.externalCandidate.findUnique({
+      where: { id: document.ownerId },
+      select: { id: true, companyId: true },
+    })
+    assertRecordInInstituteScope(candidate, scopeIds, 'External candidate')
+    return
+  }
+
+  if (document.ownerType === 'PLACEMENT_OFFER') {
+    if (!isInstituteEnabled()) {
+      throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+    }
+    if (!HR_ROLES.includes(auth.role)) return notFound()
+    const scopeIds = await getInstituteScope(auth)
+    const offer = await db.placementOffer.findUnique({
+      where: { id: document.ownerId },
+      select: { id: true, companyId: true },
+    })
+    assertRecordInInstituteScope(offer, scopeIds, 'Placement offer')
+    return
   }
 
   // Unknown owner type: fail closed.

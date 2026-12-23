@@ -54,13 +54,14 @@ export async function assertEmployeeAssignedToCompany(employeeId: string, compan
     },
     select: {
       id: true,
+      isActive: true,
       company: {
         select: { isActive: true },
       },
     },
   })
 
-  if (!assignment || !assignment.company.isActive) {
+  if (!assignment || !assignment.isActive || !assignment.company.isActive) {
     throw new ApiError(403, 'Forbidden: employee is not assigned to this active company')
   }
 }

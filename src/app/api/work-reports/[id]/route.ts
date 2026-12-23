@@ -15,6 +15,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const report = await db.dailyWorkReport.findUnique({ where: { id }, include: { employee: true } })
     if (!report) throw new ApiError(404, 'Report not found')
 
+    if (report.employee.userId === auth.userId) {
+      throw new ApiError(403, 'Forbidden: cannot review your own work report')
+    }
+
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(report.companyId, scopedIds)
 

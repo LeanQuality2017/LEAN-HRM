@@ -185,9 +185,9 @@ async function main() {
   }
 
   await db.leaveRequest.createMany({ data: [
-    { employeeId: eA1.id, leaveTypeId: casualA.id, startDate: daysAgo(-3), endDate: daysAgo(-4), days: 2, reason: 'Family function at native place', status: 'PENDING' },
-    { employeeId: eA2.id, leaveTypeId: sickA.id, startDate: daysAgo(2), endDate: daysAgo(2), days: 1, reason: 'Fever and cold', status: 'APPROVED', reviewedById: mgrA.id, reviewComment: 'Get well soon', reviewedAt: daysAgo(2) },
-    { employeeId: eB1.id, leaveTypeId: (await db.leaveType.findFirst({ where: { companyId: lke.id, name: 'Casual Leave' } }))!.id, startDate: daysAgo(-1), endDate: daysAgo(-1), days: 1, reason: 'Personal work', status: 'PENDING' },
+    { employeeId: eA1.id, leaveTypeId: casualA.id, startDate: daysAgo(-3), endDate: daysAgo(-4), deductibleDays: 2, reason: 'Family function at native place', status: 'PENDING' },
+    { employeeId: eA2.id, leaveTypeId: sickA.id, startDate: daysAgo(2), endDate: daysAgo(2), deductibleDays: 1, reason: 'Fever and cold', status: 'APPROVED', reviewedById: mgrA.id, reviewComment: 'Get well soon', reviewedAt: daysAgo(2) },
+    { employeeId: eB1.id, leaveTypeId: (await db.leaveType.findFirst({ where: { companyId: lke.id, name: 'Casual Leave' } }))!.id, startDate: daysAgo(-1), endDate: daysAgo(-1), deductibleDays: 1, reason: 'Personal work', status: 'PENDING' },
   ]})
 
   for (const e of [eA1, eA2, eB1, eShared]) {

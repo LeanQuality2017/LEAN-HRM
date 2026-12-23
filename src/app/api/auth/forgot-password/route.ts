@@ -2,7 +2,7 @@ import { randomBytes, createHash } from 'crypto'
 import { db } from '@/lib/db'
 import { handle, ApiError } from '@/lib/api-auth'
 import { validateBody, forgotPasswordSchema } from '@/lib/validation'
-import { buildRateLimitKey, isLoginRateLimited, recordFailedLogin, getClientIp } from '@/lib/rate-limit'
+import { buildRateLimitKey, isLoginRateLimitedDb, recordFailedLoginDb, getClientIp } from '@/lib/rate-limit'
 import { sendPasswordResetEmail } from '@/lib/mail'
 import { logAudit } from '@/lib/audit'
 import { ROLES } from '@/lib/constants'
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
 
     // Rate limit checks based on email + client IP
     const rateKey = buildRateLimitKey(email, rawIp)
-    if (isLoginRateLimited(rateKey)) {
+    if (await isLoginRateLimitedDb(rateKey)) {
       throw new ApiError(429, 'Too many requests, try again later')
     }
 
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     // Only the Super Admin may reset a password. Every other outcome returns the
     // same generic message so the response cannot be used to enumerate accounts.
     if (!user || !user.isActive || user.role !== ROLES.SUPER_ADMIN) {
-      recordFailedLogin(rateKey)
+      await recordFailedLoginDb(rateKey)
       return Response.json(genericSuccess)
     }
 

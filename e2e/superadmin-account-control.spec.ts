@@ -20,12 +20,12 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
   test.describe('Non-Super-Admin access restrictions & 390px /profile', () => {
     test.use({ storageState: '.playwright/auth/hr-primary.json' })
 
-    test('HR cannot access /accounts, sees no /accounts nav link, and sees no password change form on /profile', async ({ page }) => {
+    test('HR cannot access /accounts, sees no /accounts nav link, and sees self-service password form with Super Admin reset notice on /profile', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
       await page.goto('/profile', { waitUntil: 'networkidle' })
       await expect(page.getByRole('link', { name: 'Accounts' })).toHaveCount(0)
-      await expect(page.getByText(/Password changes are managed by the Super Admin/i)).toBeVisible()
-      await expect(page.getByLabel(/Current Password/i)).toHaveCount(0)
+      await expect(page.getByText(/Forgot your password\? Contact the Super Admin to request an administrative reset\./i)).toBeVisible()
+      await expect(page.getByLabel('Current Password')).toBeVisible()
       await assertNoHorizontalOverflow(page)
 
       await page.goto('/accounts', { waitUntil: 'networkidle' })
@@ -60,10 +60,18 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       await addDialog.getByRole('button', { name: 'Create Employee' }).click()
       await expect(addDialog).toHaveCount(0)
       // The new employee may be on another page in the sorted list.
-      await hrPage.getByLabel('Search employees', { exact: true }).fill(empCode)
+      await Promise.all([
+        hrPage.waitForResponse(
+          (r) =>
+            r.url().includes('/api/employees/directory') &&
+            r.url().includes(encodeURIComponent(empCode)) &&
+            r.status() === 200
+        ),
+        hrPage.getByLabel('Search employees', { exact: true }).fill(empCode),
+      ])
       const createdRow = hrPage.getByRole('row').filter({ hasText: empCode })
       await expect(createdRow).toBeVisible()
-      await expect(createdRow.getByText('No login', { exact: true })).toBeVisible()
+      await expect(createdRow.getByText(/\bNo login\b/)).toBeVisible()
       await hrContext.close()
 
       // 2. SUPER_ADMIN visits /accounts, checks 390px layout, and provisions login

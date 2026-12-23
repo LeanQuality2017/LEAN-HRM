@@ -116,7 +116,7 @@ describe('Phase 08B.2 — BASIC LOP + FIXED_30 calculation matrix', () => {
           status: 'APPROVED',
           startDate: new Date('2026-04-10T00:00:00.000Z'),
           endDate: new Date('2026-04-10T00:00:00.000Z'),
-          days: 1,
+          deductibleDays: 1,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -143,7 +143,7 @@ describe('Phase 08B.2 — BASIC LOP + FIXED_30 calculation matrix', () => {
       status: 'APPROVED',
       startDate: new Date('2026-01-29T00:00:00.000Z'),
       endDate: new Date('2026-02-02T00:00:00.000Z'),
-      days: 5,
+      deductibleDays: 5,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const janSum = summarizeAttendance([], [leave], {

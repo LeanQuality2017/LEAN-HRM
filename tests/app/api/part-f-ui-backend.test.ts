@@ -46,6 +46,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     leaveRequest: {
       findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     holiday: {
       findFirst: vi.fn().mockResolvedValue(null),

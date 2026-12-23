@@ -24,12 +24,15 @@ model Company {
   email     String?
   timezone  String   @default("Asia/Kolkata")
   weeklyOffDays Int[] @default([0]) // 0 = Sunday
+  mixedLeaveSandwichPolicy String @default("UNCONFIGURED") // UNCONFIGURED | PRECEDING | FOLLOWING | LOP | EXEMPT
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   assignments   EmployeeCompanyAssignment[]
   departments   Department[]
+  designations  Designation[]
+  officeLocations OfficeLocation[]
   leaveTypes    LeaveType[]
   jobOpenings   JobOpening[]
   workReports   DailyWorkReport[]
@@ -56,10 +59,22 @@ model Company {
   batches           Batch[]
   studentEnrollments StudentEnrollment[]
   feePayments       FeePayment[]
+  studentFeeAccounts     StudentFeeAccount[]
+  studentFeeCharges      StudentFeeCharge[]
+  studentFeeInstallments StudentFeeInstallment[]
+  studentFeeReminders    StudentFeeReminder[]
   documentSequences DocumentSequence[]
   assessments       Assessment[]
   assessmentResults AssessmentResult[]
   placements        Placement[]
+  studentBatchAttendances StudentBatchAttendance[]
+  externalCandidates      ExternalCandidate[]
+  hiringCompanies         HiringCompany[]
+  recruiters              Recruiter[]
+  placementReferrals      PlacementReferral[]
+  placementInterviews     PlacementInterview[]
+  placementOffers         PlacementOffer[]
+  placementFollowUps      PlacementFollowUp[]
   fullAndFinalCases FullAndFinalCase[]
   companyMailAccounts    CompanyMailAccount[]
   companyMailMessages    CompanyMailMessage[]
@@ -68,22 +83,83 @@ model Company {
   employeeTrainings      EmployeeTraining[]
   leaveAccrualRuns       LeaveAccrualRun[]
   leaveAccrualLedgers    LeaveAccrualLedger[]
+  leaveEncashmentRequests LeaveEncashmentRequest[]
   salaryStructures       SalaryStructure[]
   salaryStructureProposals SalaryStructureProposal[]
   salaryTemplates        SalaryTemplate[]
+  activationRequests     EmployeeActivationRequest[]
+  activationInvitations  EmployeeActivationInvitation[]
+  profileChangeRequests  EmployeeProfileChangeRequest[]
 }
 
 model Department {
-  id        String   @id @default(cuid())
-  companyId String
-  name      String
-  companyIdCompany Company @relation(fields: [companyId], references: [id])
-  createdAt DateTime @default(now())
+  id               String   @id @default(cuid())
+  companyId        String
+  name             String
+  normalizedName   String?
+  code             String?
+  description      String?
+  isActive         Boolean  @default(true)
+  companyIdCompany Company  @relation(fields: [companyId], references: [id])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+
+  assignments EmployeeCompanyAssignment[]
 
   @@unique([companyId, name])
+  @@unique([companyId, normalizedName])
+  @@index([companyId, isActive])
+}
+
+model Designation {
+  id             String   @id @default(cuid())
+  companyId      String
+  name           String
+  normalizedName String
+  code           String?
+  description    String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company     Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assignments EmployeeCompanyAssignment[]
+
+  @@unique([companyId, normalizedName])
+  @@index([companyId, isActive])
+}
+
+model OfficeLocation {
+  id             String   @id @default(cuid())
+  companyId      String
+  name           String
+  normalizedName String
+  code           String?
+  city           String
+  state          String
+  country        String   @default("India")
+  address        String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company     Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assignments EmployeeCompanyAssignment[]
+
+  @@unique([companyId, normalizedName])
+  @@index([companyId, isActive])
 }
 
 // ============ USERS & EMPLOYEES ============
+
+model LoginRateLimit {
+  key       String   @id
+  count     Int      @default(1)
+  resetAt   DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([resetAt])
+}
 
 model User {
   id           String   @id @default(cuid())
@@ -92,8 +168,9 @@ model User {
   name         String
   phone        String?
   role         String   @default("EMPLOYEE") // SUPER_ADMIN | COMPANY_ADMIN | HR | EMPLOYEE
-  isActive     Boolean  @default(true)
-  tokenVersion Int      @default(1)
+  isActive           Boolean  @default(true)
+  mustChangePassword Boolean  @default(false)
+  tokenVersion       Int      @default(1)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -104,7 +181,9 @@ model User {
   workReportComments WorkReportComment[]
   payrollsGenerated  Payroll[]           @relation("PayrollGenerator")
   payrollsPaid       Payroll[]           @relation("PayrollPayer")
-  leaveReviews       LeaveRequest[]      @relation("LeaveReviewer")
+  leaveReviews              LeaveRequest[]      @relation("LeaveReviewer")
+  leaveCancellationReviews  LeaveRequest[]      @relation("LeaveCancellationReviewer")
+  leaveEncashmentReviews    LeaveEncashmentRequest[] @relation("LeaveEncashmentReviewer")
   feesReceived       FeePayment[]        @relation("FeeReceiver")
   feesCleared        FeePayment[]        @relation("FeeClearer")
   feesBounced        FeePayment[]        @relation("FeeBouncer")
@@ -137,6 +216,26 @@ model User {
   archivedStudents          Student[]            @relation("StudentArchiver")
   createdStudents           Student[]            @relation("StudentCreator")
   updatedStudents           Student[]            @relation("StudentUpdater")
+  earlyInterviewApprovedStudents Student[]       @relation("StudentEarlyInterviewApprover")
+  markedStudentAttendances  StudentBatchAttendance[] @relation("StudentBatchAttendanceMarker")
+  createdExternalCandidates ExternalCandidate[]  @relation("ExternalCandidateCreator")
+  updatedExternalCandidates ExternalCandidate[]  @relation("ExternalCandidateUpdater")
+  createdHiringCompanies    HiringCompany[]      @relation("HiringCompanyCreator")
+  updatedHiringCompanies    HiringCompany[]      @relation("HiringCompanyUpdater")
+  createdRecruiters         Recruiter[]          @relation("RecruiterCreator")
+  createdPlacementFollowUps PlacementFollowUp[]  @relation("PlacementFollowUpCreator")
+  referredPlacements        PlacementReferral[]  @relation("PlacementReferralCreator")
+  earlyInterviewApprovedReferrals PlacementReferral[] @relation("ReferralEarlyInterviewApprover")
+  recordedPlacementInterviews PlacementInterview[] @relation("PlacementInterviewRecorder")
+  createdPlacementOffers    PlacementOffer[]     @relation("PlacementOfferCreator")
+  createdStudentFeeAccounts StudentFeeAccount[]  @relation("FeeAccountCreator")
+  updatedStudentFeeAccounts StudentFeeAccount[]  @relation("FeeAccountUpdater")
+  settledStudentFeeAccounts StudentFeeAccount[]  @relation("FeeAccountSettler")
+  createdStudentFeeCharges  StudentFeeCharge[]   @relation("FeeChargeCreator")
+  voidedStudentFeeCharges   StudentFeeCharge[]   @relation("FeeChargeVoider")
+  createdFeeInstallments    StudentFeeInstallment[] @relation("FeeInstallmentCreator")
+  updatedFeeInstallments    StudentFeeInstallment[] @relation("FeeInstallmentUpdater")
+  createdFeeReminders       StudentFeeReminder[] @relation("FeeReminderCreator")
   createdStudentDrafts      StudentDraft[]       @relation("StudentDraftCreator")
   updatedStudentDrafts      StudentDraft[]       @relation("StudentDraftUpdater")
   salaryStructuresApproved  SalaryStructure[]    @relation("SalaryStructureApprover")
@@ -145,6 +244,28 @@ model User {
   salaryProposalsReviewed   SalaryStructureProposal[] @relation("SalaryProposalReviewer")
   salaryTemplatesCreated    SalaryTemplate[]     @relation("SalaryTemplateCreator")
   salaryTemplatesArchived   SalaryTemplate[]     @relation("SalaryTemplateArchiver")
+  createdEmployeeDrafts    EmployeeRegistrationDraft[] @relation("EmployeeDraftCreator")
+  updatedEmployeeDrafts    EmployeeRegistrationDraft[] @relation("EmployeeDraftUpdater")
+  activationRequestsMade    EmployeeActivationRequest[] @relation("ActivationRequester")
+  activationRequestsReviewed EmployeeActivationRequest[] @relation("ActivationReviewer")
+  activationInvitations     EmployeeActivationInvitation[] @relation("ActivationTargetUser")
+  activationInvitesCreated  EmployeeActivationInvitation[] @relation("ActivationInviteCreator")
+  activationInvitesRevoked  EmployeeActivationInvitation[] @relation("ActivationInviteRevoker")
+  profileChangesRequested   EmployeeProfileChangeRequest[] @relation("ProfileChangeRequester")
+  profileChangesReviewed    EmployeeProfileChangeRequest[] @relation("ProfileChangeReviewer")
+  profileCorrectionsMade    EmployeeProfileCorrection[]    @relation("ProfileCorrectionActor")
+  employmentChangesMade     EmploymentChangeRecord[]       @relation("EmploymentChangeActor")
+  probationHistoryMade      EmployeeProbationHistory[]     @relation("ProbationHistoryActor")
+  probationActionRequested  ProbationActionRequest[]       @relation("ProbationActionRequester")
+  probationActionReviewed   ProbationActionRequest[]       @relation("ProbationActionReviewer")
+  resignationsSubmitted     EmployeeResignationRequest[]   @relation("ResignationSubmitter")
+  resignationsHrReviewed    EmployeeResignationRequest[]   @relation("ResignationHrReviewer")
+  resignationsSaApproved    EmployeeResignationRequest[]   @relation("ResignationSaApprover")
+  resignationsWithdrawReq   EmployeeResignationRequest[]   @relation("ResignationWithdrawalRequester")
+  resignationsWithdrawDec   EmployeeResignationRequest[]   @relation("ResignationWithdrawalDecider")
+  exitRecordsCreated        EmployeeExitRecord[]           @relation("ExitRecordCreator")
+  relievingLettersIssued    EmployeeExitRecord[]           @relation("RelievingLetterAuthorizer")
+  experienceLettersIssued   EmployeeExitRecord[]           @relation("ExperienceLetterAuthorizer")
 }
 
 model Employee {
@@ -157,12 +278,42 @@ model Employee {
   status       String   @default("ACTIVE") // ACTIVE | INACTIVE
   baseSalary   Decimal  @default(0) @db.Decimal(12, 2)
   managerId    String?
+  // E02C Registration fields (all nullable for legacy compatibility)
+  firstName         String?
+  middleName        String?
+  lastName          String?
+  preferredName     String?
+  dateOfBirth       DateTime?
+  gender            String?
+  maritalStatus     String?
+  bloodGroup        String?
+  personalEmail     String?
+  alternatePhone    String?
+  permanentAddress  Json?
+  currentAddress    Json?
+  sameAsPermanent   Boolean  @default(false)
+  emergencyContacts Json?
+  photoFileKey      String?
+  photoMime         String?
+  // E03 Employment & manual probation fields (additive, nullable/defaulted for legacy safety)
+  groupJoinedAt        DateTime?
+  probationStatus      String    @default("UNKNOWN") // NOT_APPLICABLE | UNKNOWN | ON_PROBATION | EXTENDED | CONFIRMED
+  probationStartDate   DateTime?
+  probationEndDate     DateTime?
+  probationConfirmedAt DateTime?
+  probationNotes       String?
+  // E04 Education & previous work experience (additive, nullable for legacy safety)
+  experienceType       String?   // FRESHER | EXPERIENCED | null
+  // E07 Rejoining chain link (additive, nullable; never weakens Employee.employeeCode / User.email uniqueness)
+  previousEmployeeId   String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   user       User      @relation(fields: [userId], references: [id])
   manager    Employee? @relation("ReportingTree", fields: [managerId], references: [id])
   directReports Employee[] @relation("ReportingTree")
+  previousEmployee Employee?  @relation("EmployeeRejoinChain", fields: [previousEmployeeId], references: [id], onDelete: SetNull)
+  rejoinedAs       Employee[] @relation("EmployeeRejoinChain")
 
   assignments     EmployeeCompanyAssignment[]
   attendance      Attendance[]
@@ -189,21 +340,383 @@ model Employee {
   assetAssignments       AssetAssignment[]
   trainings              EmployeeTraining[]
   leaveAccrualLedgers    LeaveAccrualLedger[]
+  leaveEncashmentRequests LeaveEncashmentRequest[]
+  activationRequests     EmployeeActivationRequest[]
+  activationInvitations  EmployeeActivationInvitation[]
+  convertedFromDraft     EmployeeRegistrationDraft? @relation("ConvertedEmployeeDraft")
+  profileChangeRequests  EmployeeProfileChangeRequest[]
+  profileCorrections     EmployeeProfileCorrection[]
+  managedAssignments     EmployeeCompanyAssignment[] @relation("AssignmentManager")
+  employmentChanges      EmploymentChangeRecord[]
+  probationHistory       EmployeeProbationHistory[]
+  educations             EmployeeEducation[]
+  workExperiences        EmployeeWorkExperience[]
+  probationActionRequests ProbationActionRequest[]
+  resignationRequests    EmployeeResignationRequest[]
+  exitRecords            EmployeeExitRecord[]
+
+  @@index([previousEmployeeId])
+}
+
+model EmployeeRegistrationDraft {
+  id                  String    @id @default(cuid())
+  status              String    @default("DRAFT") // DRAFT | CONVERTED
+  currentStep         Int       @default(1) // 1..5
+  reservedCode        String?
+  officialEmail       String?
+  primaryMobile       String?
+  displayName         String?
+  payload             Json
+  photoFileKey        String?
+  photoMime           String?
+  photoSize           Int?
+  version             Int       @default(1)
+  convertedEmployeeId String?   @unique
+  submittedAt         DateTime?
+  createdById         String
+  updatedById         String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  convertedEmployee Employee? @relation("ConvertedEmployeeDraft", fields: [convertedEmployeeId], references: [id], onDelete: SetNull)
+  createdBy         User      @relation("EmployeeDraftCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy         User      @relation("EmployeeDraftUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@index([status, updatedAt])
+  @@index([reservedCode])
+  @@index([officialEmail])
+  @@index([primaryMobile])
+  @@index([createdById])
+}
+
+model EmployeeActivationRequest {
+  id             String    @id @default(cuid())
+  employeeId     String
+  companyId      String
+  requestedById  String
+  reviewedById   String?
+  status         String    @default("DRAFT") // DRAFT | PENDING | RETURNED | APPROVED | REJECTED | CANCELLED
+  version        Int       @default(1)
+  notes          String?
+  decisionReason String?
+  submittedAt    DateTime?
+  reviewedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company     Company  @relation(fields: [companyId], references: [id])
+  requestedBy User     @relation("ActivationRequester", fields: [requestedById], references: [id])
+  reviewedBy  User?    @relation("ActivationReviewer", fields: [reviewedById], references: [id])
+  invitations EmployeeActivationInvitation[]
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@index([status])
+  @@index([requestedById])
+}
+
+model EmployeeActivationInvitation {
+  id            String    @id @default(cuid())
+  employeeId    String
+  userId        String
+  companyId     String
+  requestId     String?
+  email         String
+  tokenHash     String    @unique
+  status        String    @default("PENDING") // PENDING | SENT | FAILED | EXPIRED | USED | REVOKED
+  createdById   String
+  revokedById   String?
+  expiresAt     DateTime
+  sentAt        DateTime?
+  usedAt        DateTime?
+  revokedAt     DateTime?
+  deliveryError String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  employee  Employee                   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  user      User                       @relation("ActivationTargetUser", fields: [userId], references: [id])
+  company   Company                    @relation(fields: [companyId], references: [id])
+  request   EmployeeActivationRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  createdBy User                       @relation("ActivationInviteCreator", fields: [createdById], references: [id])
+  revokedBy User?                      @relation("ActivationInviteRevoker", fields: [revokedById], references: [id])
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@index([status])
+  @@index([expiresAt])
+}
+
+model EmployeeProfileChangeRequest {
+  id             String    @id @default(cuid())
+  employeeId     String
+  companyId      String
+  requestedById  String
+  reviewedById   String?
+  section        String    // PERSONAL | CONTACT | ADDRESS
+  status         String    @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
+  proposedData   Json
+  baselineData   Json
+  version        Int       @default(1)
+  decisionReason String?
+  submittedAt    DateTime  @default(now())
+  reviewedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company     Company  @relation(fields: [companyId], references: [id])
+  requestedBy User     @relation("ProfileChangeRequester", fields: [requestedById], references: [id])
+  reviewedBy  User?    @relation("ProfileChangeReviewer", fields: [reviewedById], references: [id])
+
+  @@index([employeeId, status])
+  @@index([companyId, status])
+  @@index([requestedById])
+  @@index([status, createdAt])
+}
+
+model EmployeeProfileCorrection {
+  id            String   @id @default(cuid())
+  employeeId    String
+  actorUserId   String
+  section       String   // PERSONAL | CONTACT | ADDRESS
+  changedFields String[]
+  reason        String
+  createdAt     DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  actor    User     @relation("ProfileCorrectionActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, createdAt])
+  @@index([actorUserId])
 }
 
 // Shared employees: one person can work for multiple companies; single login
 model EmployeeCompanyAssignment {
-  id          String  @id @default(cuid())
-  employeeId  String
-  companyId   String
-  isPrimary   Boolean @default(false)
-  designation String?
+  id             String    @id @default(cuid())
+  employeeId     String
+  companyId      String
+  isPrimary      Boolean   @default(false)
+  designation    String?
+  // E03 Company-specific employment fields (additive & nullable for legacy compatibility)
+  departmentId   String?
+  designationId  String?
+  managerId      String?
+  joinedAt       DateTime?
+  employmentType String?   // PERMANENT | CONTRACT | INTERN | TRAINEE | CONSULTANT | PART_TIME | TEMPORARY
+  locationId     String?
+  workMode       String?   // WORK_FROM_OFFICE | WORK_FROM_HOME | HYBRID | CLIENT_LOCATION | FIELD_WORK
+  isActive       Boolean   @default(true)
+  endedAt        DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee          Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company           Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department        Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  designationMaster Designation?    @relation(fields: [designationId], references: [id], onDelete: SetNull)
+  location          OfficeLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  manager           Employee?       @relation("AssignmentManager", fields: [managerId], references: [id], onDelete: SetNull)
+  employmentChanges EmploymentChangeRecord[]
 
   @@unique([employeeId, companyId])
   @@index([companyId])
+  @@index([companyId, isActive])
+  @@index([departmentId])
+  @@index([designationId])
+  @@index([locationId])
+  @@index([managerId])
+}
+
+model EmploymentChangeRecord {
+  id            String    @id @default(cuid())
+  employeeId    String
+  companyId     String?
+  assignmentId  String?
+  changeType    String
+  previousValue Json?
+  newValue      Json?
+  effectiveDate DateTime
+  appliedAt     DateTime?
+  reason        String
+  actorUserId   String
+  createdAt     DateTime  @default(now())
+
+  employee   Employee                   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  assignment EmployeeCompanyAssignment? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+  actor      User                       @relation("EmploymentChangeActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, effectiveDate])
+  @@index([companyId, effectiveDate])
+  @@index([assignmentId])
+  @@index([actorUserId])
+}
+
+model EmployeeProbationHistory {
+  id                String    @id @default(cuid())
+  employeeId        String
+  action            String    // SET | UPDATE | EXTENSION | CONFIRMATION | MARK_NOT_APPLICABLE
+  previousStatus    String?
+  newStatus         String
+  previousStartDate DateTime?
+  newStartDate      DateTime?
+  previousEndDate   DateTime?
+  newEndDate        DateTime?
+  effectiveDate     DateTime
+  reason            String
+  actorUserId       String
+  createdAt         DateTime  @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  actor    User     @relation("ProbationHistoryActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, effectiveDate])
+  @@index([actorUserId])
+}
+
+model EmployeeEducation {
+  id             String   @id @default(cuid())
+  employeeId     String
+  qualification  String
+  specialization String?
+  institution    String
+  yearOfPassing  Int
+  isHighest      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+}
+
+model EmployeeWorkExperience {
+  id              String   @id @default(cuid())
+  employeeId      String
+  companyName     String
+  designation     String
+  joiningDate     DateTime @db.Date
+  lastWorkingDate DateTime @db.Date
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, joiningDate])
+}
+
+model ProbationActionRequest {
+  id                  String    @id @default(cuid())
+  employeeId          String
+  requestType         String    // EXTENSION | CONFIRMATION
+  status              String    @default("PENDING_SA") // PENDING_SA | APPROVED | REJECTED | CANCELLED
+  proposedEndDate     DateTime? @db.Date
+  proposedConfirmedAt DateTime? @db.Date
+  effectiveDate       DateTime  @db.Date
+  reason              String
+  notes               String?
+  requestedById       String
+  reviewedById        String?
+  reviewedAt          DateTime?
+  decisionReason      String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  requestedBy User     @relation("ProbationActionRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  reviewedBy  User?    @relation("ProbationActionReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, status])
+  @@index([status, createdAt])
+}
+
+model EmployeeResignationRequest {
+  id                        String    @id @default(cuid())
+  employeeId                String
+  companyIds                Json      // string[] of selected company IDs
+  resignationDate           DateTime  @db.Date
+  reason                    String
+  proposedLastWorkingDate   DateTime  @db.Date
+  noticePeriodDays          Int
+  isDuringProbation         Boolean   @default(false)
+  remarks                   String?
+  status                    String    @default("PENDING_HR") // PENDING_HR | PENDING_SA | APPROVED | REJECTED | WITHDRAWAL_REQUESTED | WITHDRAWN | COMPLETED
+  submittedById             String
+  hrReviewerId              String?
+  hrReviewedAt              DateTime?
+  hrRecommendation          String?   // RECOMMEND_APPROVE | RECOMMEND_REJECT
+  hrComments                String?
+  saApproverId              String?
+  saApprovedAt              DateTime?
+  saDecisionReason          String?
+  approvedLastWorkingDate   DateTime? @db.Date
+  actualLastWorkingDate     DateTime? @db.Date
+  noticeShortfallDays       Int?
+  noticeBuyoutRequested     Boolean   @default(false)
+  withdrawalReason          String?
+  withdrawalPreviousStatus  String?
+  withdrawalRequestedAt     DateTime?
+  withdrawalRequestedById   String?
+  withdrawalDecidedById     String?
+  withdrawalDecidedAt       DateTime?
+  withdrawalDecisionReason  String?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  employee            Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  submittedBy         User                @relation("ResignationSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  hrReviewer          User?               @relation("ResignationHrReviewer", fields: [hrReviewerId], references: [id], onDelete: Restrict)
+  saApprover          User?               @relation("ResignationSaApprover", fields: [saApproverId], references: [id], onDelete: Restrict)
+  withdrawalRequester User?               @relation("ResignationWithdrawalRequester", fields: [withdrawalRequestedById], references: [id], onDelete: Restrict)
+  withdrawalDecider   User?               @relation("ResignationWithdrawalDecider", fields: [withdrawalDecidedById], references: [id], onDelete: Restrict)
+  exitRecord          EmployeeExitRecord?
+
+  @@index([employeeId, status])
+  @@index([status, createdAt])
+}
+
+model EmployeeExitRecord {
+  id                             String    @id @default(cuid())
+  employeeId                     String
+  resignationRequestId           String?   @unique
+  exitType                       String    // RESIGNATION | TERMINATION | CONTRACT_COMPLETION | ABSCONDING | OTHER
+  status                         String    @default("SCHEDULED") // SCHEDULED | IN_CLEARANCE | COMPLETED | CANCELLED
+  companyIds                     Json      // string[] of affected company IDs
+  effectiveDate                  DateTime  @db.Date
+  actualLastWorkingDate          DateTime? @db.Date
+  appliedAt                      DateTime?
+  reason                         String
+  remarks                        String?
+  createdById                    String
+  // Clearance checklist (essential items; exit interview optional)
+  workHandoverDone               Boolean   @default(false)
+  assetReturnDone                Boolean   @default(false)
+  hrClearanceDone                Boolean   @default(false)
+  accountsClearanceDone          Boolean   @default(false)
+  itClearanceDone                Boolean   @default(false)
+  exitInterviewDone              Boolean   @default(false)
+  exitInterviewNotes             String?
+  clearanceRemarks               String?
+  // Letter issuance tracking (status/date only; PDF deferred)
+  relievingLetterStatus          String    @default("NOT_ISSUED") // NOT_ISSUED | ISSUED
+  relievingLetterIssuedAt        DateTime?
+  relievingLetterOverrideReason  String?
+  relievingLetterAuthorizedById  String?
+  experienceLetterStatus         String    @default("NOT_ISSUED") // NOT_ISSUED | ISSUED
+  experienceLetterIssuedAt       DateTime?
+  experienceLetterAuthorizedById String?
+  createdAt                      DateTime  @default(now())
+  updatedAt                      DateTime  @updatedAt
+
+  employee                     Employee                    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  resignationRequest           EmployeeResignationRequest? @relation(fields: [resignationRequestId], references: [id], onDelete: Restrict)
+  createdBy                    User                        @relation("ExitRecordCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  relievingLetterAuthorizedBy  User?                       @relation("RelievingLetterAuthorizer", fields: [relievingLetterAuthorizedById], references: [id], onDelete: Restrict)
+  experienceLetterAuthorizedBy User?                       @relation("ExperienceLetterAuthorizer", fields: [experienceLetterAuthorizedById], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, status])
+  @@index([status, effectiveDate])
 }
 
 model UserCompanyScope {
@@ -254,17 +767,21 @@ model Attendance {
 }
 
 model LeaveType {
-  id          String  @id @default(cuid())
-  companyId   String
-  name        String
-  daysPerYear Int     @default(12)
-  isUnpaid    Boolean @default(false)
+  id                     String  @id @default(cuid())
+  companyId              String
+  name                   String
+  daysPerYear            Int     @default(12)
+  isUnpaid               Boolean @default(false)
+  isActive               Boolean @default(true)
+  isCarryForwardEligible Boolean @default(false)
+  isEncashable           Boolean @default(false)
 
-  company        Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  requests       LeaveRequest[]
-  accrualRule    LeaveAccrualRule?
-  balances       LeaveBalance[]
-  accrualLedgers LeaveAccrualLedger[]
+  company            Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  requests           LeaveRequest[]
+  accrualRule        LeaveAccrualRule?
+  balances           LeaveBalance[]
+  accrualLedgers     LeaveAccrualLedger[]
+  encashmentRequests LeaveEncashmentRequest[]
 
   @@unique([companyId, name])
 }
@@ -293,6 +810,7 @@ model LeaveBalance {
   credited         Decimal  @db.Decimal(6, 2)
   used             Decimal  @default(0) @db.Decimal(6, 2)
   carriedForward   Decimal  @default(0) @db.Decimal(6, 2)
+  encashed         Decimal  @default(0) @db.Decimal(6, 2)
   lapsed           Decimal  @default(0) @db.Decimal(6, 2)
   lastAccruedMonth Int?
   createdAt        DateTime @default(now())
@@ -363,20 +881,60 @@ model LeaveRequest {
   leaveTypeId   String
   startDate     DateTime
   endDate       DateTime
-  days          Float
+  /// Total leave days deductible from the balance (working leave days + sandwich days).
+  deductibleDays Decimal @default(0) @db.Decimal(6, 2)
+  sandwichDays   Decimal @default(0) @db.Decimal(6, 2)
+  lopSandwichDays Decimal @default(0) @db.Decimal(6, 2)
+  deductionBreakdown Json?
+  mixedPolicySnapshot String?
+  sandwichAttributedDates String[] @default([])
+  reason        String
+  status        String    @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
+  reviewedById              String?
+  reviewComment             String?
+  reviewedAt                DateTime?
+  cancellationStatus        String?   // PENDING_CANCEL | CANCELLED | REJECTED_CANCEL
+  cancellationReason        String?
+  cancellationRequestedAt   DateTime?
+  cancellationReviewedById  String?
+  cancellationReviewedAt    DateTime?
+  cancellationReviewComment String?
+  createdAt                 DateTime  @default(now())
+
+  employee               Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType              LeaveType @relation(fields: [leaveTypeId], references: [id])
+  reviewedBy             User?     @relation("LeaveReviewer", fields: [reviewedById], references: [id])
+  cancellationReviewedBy User?     @relation("LeaveCancellationReviewer", fields: [cancellationReviewedById], references: [id])
+
+  @@index([employeeId])
+  @@index([status])
+  @@index([cancellationStatus])
+  @@index([leaveTypeId])
+}
+
+model LeaveEncashmentRequest {
+  id            String    @id @default(cuid())
+  companyId     String
+  employeeId    String
+  leaveTypeId   String
+  year          Int
+  days          Decimal   @db.Decimal(6, 2)
   reason        String
   status        String    @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
   reviewedById  String?
   reviewComment String?
   reviewedAt    DateTime?
+  payrollRunId  String?
   createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  leaveType  LeaveType @relation(fields: [leaveTypeId], references: [id])
-  reviewedBy User?     @relation("LeaveReviewer", fields: [reviewedById], references: [id])
+  leaveType  LeaveType @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  reviewedBy User?     @relation("LeaveEncashmentReviewer", fields: [reviewedById], references: [id])
 
-  @@index([employeeId])
-  @@index([status])
+  @@index([companyId, status])
+  @@index([employeeId, year])
   @@index([leaveTypeId])
 }
 
@@ -848,6 +1406,14 @@ model Student {
   portfolioUrl            String?
 
   status                  String    @default("ENQUIRY") // ENQUIRY | ENROLLED | IN_TRAINING | TRAINED | PLACED | DROPPED
+  dropoutReason           String?
+  droppedAt               DateTime?
+  rejoinedAt              DateTime?
+  trainingCompletedAt     DateTime?
+  earlyInterviewApproved  Boolean   @default(false)
+  earlyInterviewApprovedById String?
+  earlyInterviewApprovedAt DateTime?
+  earlyInterviewReason    String?
   archivedAt              DateTime?
   archivedById            String?
   createdById             String?
@@ -860,10 +1426,19 @@ model Student {
   archivedBy         User?                    @relation("StudentArchiver", fields: [archivedById], references: [id], onDelete: SetNull)
   createdBy          User?                    @relation("StudentCreator", fields: [createdById], references: [id], onDelete: SetNull)
   updatedBy          User?                    @relation("StudentUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  earlyInterviewApprovedBy User?              @relation("StudentEarlyInterviewApprover", fields: [earlyInterviewApprovedById], references: [id], onDelete: SetNull)
   enrollments        StudentEnrollment[]
+  batchAttendances   StudentBatchAttendance[]
   payments           FeePayment[]
+  feeAccounts        StudentFeeAccount[]
+  feeCharges         StudentFeeCharge[]
+  feeInstallments    StudentFeeInstallment[]
+  feeReminders       StudentFeeReminder[]
   results            AssessmentResult[]
   placements         Placement[]
+  placementReferrals PlacementReferral[]
+  placementInterviews PlacementInterview[]
+  placementOffers    PlacementOffer[]
   educations         StudentEducation[]
   careerPreference   StudentCareerPreference?
   skills             StudentSkill[]
@@ -1010,6 +1585,9 @@ model Course {
   company          Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   batches          Batch[]
   payments         FeePayment[]
+  feeAccounts      StudentFeeAccount[]
+  feeCharges       StudentFeeCharge[]
+  feeInstallments  StudentFeeInstallment[]
   intendedStudents Student[]    @relation("StudentIntendedCourse")
 
   @@index([companyId])
@@ -1029,25 +1607,31 @@ model Batch {
   course      Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
   enrollments StudentEnrollment[]
   assessments Assessment[]
+  attendances StudentBatchAttendance[]
 
   @@index([companyId])
   @@index([courseId])
 }
 
 model StudentEnrollment {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   companyId    String
   studentId    String
   batchId      String
-  trainingMode String?  // CLASSROOM | ONLINE | HYBRID
-  status       String   @default("ACTIVE") // ACTIVE | COMPLETED | DROPPED
-  enrolledAt   DateTime @default(now())
+  trainingMode String?   // CLASSROOM | ONLINE | HYBRID
+  status       String    @default("ACTIVE") // ACTIVE | COMPLETED | DROPPED
+  enrolledAt   DateTime  @default(now())
+  completedAt  DateTime?
+  droppedAt    DateTime?
+  dropReason   String?
+  remarks      String?
+  updatedAt    DateTime  @default(now()) @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
   batch   Batch   @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
-  @@unique([studentId, batchId])
+  @@index([studentId, batchId])
   @@index([companyId])
   @@index([batchId])
 }
@@ -1057,10 +1641,12 @@ model FeePayment {
   companyId        String
   studentId        String
   courseId         String?
+  feeAccountId     String?
+  category         String    @default("COURSE") // COURSE | EXAMINATION | CERTIFICATE | THIRD_PARTY | OTHER
   kind             String    @default("PAYMENT") // PAYMENT | REFUND
   status           String    @default("CONFIRMED") // PENDING | CONFIRMED | BOUNCED | VOID
   amount           Decimal   @db.Decimal(12, 2)
-  method           String    @default("CASH") // CASH | UPI | BANK_TRANSFER | CHEQUE | CARD (legacy)
+  method           String    @default("CASH") // CASH | UPI | BANK_TRANSFER | CHEQUE | CARD
   invoiceNo        String    @unique
   reference        String?
   referenceDisplay String?
@@ -1071,6 +1657,7 @@ model FeePayment {
   refundOfId       String?
   reason           String?
   note             String?
+  receiptSnapshot  Json?
   paidAt           DateTime  @default(now())
   receivedById     String?
   clearedAt        DateTime?
@@ -1081,21 +1668,162 @@ model FeePayment {
   voidedById       String?
   voidReason       String?
 
-  company    Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  student    Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  course     Course?      @relation(fields: [courseId], references: [id], onDelete: SetNull)
-  refundOf   FeePayment?  @relation("FeeRefund", fields: [refundOfId], references: [id], onDelete: Restrict)
-  refunds    FeePayment[] @relation("FeeRefund")
-  receivedBy User?        @relation("FeeReceiver", fields: [receivedById], references: [id])
-  clearedBy  User?        @relation("FeeClearer", fields: [clearedById], references: [id])
-  bouncedBy  User?        @relation("FeeBouncer", fields: [bouncedById], references: [id])
-  voidedBy   User?        @relation("FeeVoider", fields: [voidedById], references: [id])
+  company    Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  student    Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course     Course?            @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  feeAccount StudentFeeAccount? @relation(fields: [feeAccountId], references: [id], onDelete: SetNull)
+  refundOf   FeePayment?        @relation("FeeRefund", fields: [refundOfId], references: [id], onDelete: Restrict)
+  refunds    FeePayment[]       @relation("FeeRefund")
+  receivedBy User?              @relation("FeeReceiver", fields: [receivedById], references: [id])
+  clearedBy  User?              @relation("FeeClearer", fields: [clearedById], references: [id])
+  bouncedBy  User?              @relation("FeeBouncer", fields: [bouncedById], references: [id])
+  voidedBy   User?              @relation("FeeVoider", fields: [voidedById], references: [id])
 
   @@index([companyId])
   @@index([studentId])
   @@index([courseId])
+  @@index([feeAccountId])
   @@index([refundOfId])
   @@index([companyId, status, kind])
+  @@index([companyId, paidAt])
+}
+
+model StudentFeeAccount {
+  id                     String    @id @default(cuid())
+  companyId              String
+  studentId              String
+  courseId               String
+  baseFee                Decimal   @db.Decimal(12, 2)
+  discountType           String?   // FIXED | PERCENT
+  discountValue          Decimal   @default(0) @db.Decimal(12, 2)
+  discountAmount         Decimal   @default(0) @db.Decimal(12, 2)
+  discountReason         String?
+  taxableAmount          Decimal   @db.Decimal(12, 2)
+  gstMode                String    @default("NONE") // NONE | EXCLUSIVE | INCLUSIVE
+  gstRate                Decimal   @default(0) @db.Decimal(5, 2)
+  gstAmount              Decimal   @default(0) @db.Decimal(12, 2)
+  netAgreedFee           Decimal   @db.Decimal(12, 2)
+  paymentPlan            String    @default("FULL") // FULL | INSTALLMENT
+  status                 String    @default("ACTIVE") // ACTIVE | SETTLED | CLOSED
+  settledAt              DateTime?
+  settledById            String?
+  settlementWaivedAmount Decimal?  @db.Decimal(12, 2)
+  settlementReason       String?
+  remarks                String?
+  createdById            String?
+  updatedById            String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  company      Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  student      Student                 @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course       Course                  @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  createdBy    User?                   @relation("FeeAccountCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?                   @relation("FeeAccountUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  settledBy    User?                   @relation("FeeAccountSettler", fields: [settledById], references: [id], onDelete: SetNull)
+  charges      StudentFeeCharge[]
+  installments StudentFeeInstallment[]
+  payments     FeePayment[]
+  reminders    StudentFeeReminder[]
+
+  @@unique([studentId, courseId])
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([studentId])
+  @@index([courseId])
+}
+
+model StudentFeeCharge {
+  id           String    @id @default(cuid())
+  companyId    String
+  feeAccountId String
+  studentId    String
+  courseId     String
+  category     String    // EXAMINATION | CERTIFICATE | THIRD_PARTY | OTHER
+  label        String
+  amount       Decimal   @db.Decimal(12, 2)
+  gstMode      String    @default("NONE") // NONE | EXCLUSIVE | INCLUSIVE
+  gstRate      Decimal   @default(0) @db.Decimal(5, 2)
+  gstAmount    Decimal   @default(0) @db.Decimal(12, 2)
+  totalAmount  Decimal   @db.Decimal(12, 2)
+  note         String?
+  isVoided     Boolean   @default(false)
+  voidedAt     DateTime?
+  voidedById   String?
+  voidReason   String?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  feeAccount StudentFeeAccount @relation(fields: [feeAccountId], references: [id], onDelete: Cascade)
+  student    Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course     Course            @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  createdBy  User?             @relation("FeeChargeCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  voidedBy   User?             @relation("FeeChargeVoider", fields: [voidedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([feeAccountId])
+  @@index([studentId, courseId])
+}
+
+model StudentFeeInstallment {
+  id                String   @id @default(cuid())
+  companyId         String
+  feeAccountId      String
+  studentId         String
+  courseId          String
+  sequenceNo        Int
+  label             String?
+  amount            Decimal  @db.Decimal(12, 2)
+  dueDate           DateTime @db.Date
+  originalDueDate   DateTime @db.Date
+  rescheduleHistory Json     @default("[]")
+  status            String   @default("PENDING") // PENDING | PARTIAL | PAID | CANCELLED
+  note              String?
+  createdById       String?
+  updatedById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company    Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  feeAccount StudentFeeAccount    @relation(fields: [feeAccountId], references: [id], onDelete: Cascade)
+  student    Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course     Course               @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  createdBy  User?                @relation("FeeInstallmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy  User?                @relation("FeeInstallmentUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  reminders  StudentFeeReminder[]
+
+  @@index([companyId])
+  @@index([companyId, dueDate])
+  @@index([feeAccountId, sequenceNo])
+  @@index([studentId])
+}
+
+model StudentFeeReminder {
+  id            String    @id @default(cuid())
+  companyId     String
+  feeAccountId  String?
+  studentId     String
+  installmentId String?
+  channel       String    @default("INTERNAL") // INTERNAL | WHATSAPP_MANUAL
+  followUpDate  DateTime  @db.Date
+  message       String
+  status        String    @default("OPEN") // OPEN | DONE | DISMISSED
+  completedAt   DateTime?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  company     Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  feeAccount  StudentFeeAccount?     @relation(fields: [feeAccountId], references: [id], onDelete: SetNull)
+  student     Student                @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  installment StudentFeeInstallment? @relation(fields: [installmentId], references: [id], onDelete: SetNull)
+  createdBy   User?                  @relation("FeeReminderCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([companyId, status, followUpDate])
+  @@index([studentId])
+  @@index([feeAccountId])
 }
 
 model DocumentSequence {
@@ -1110,12 +1838,13 @@ model DocumentSequence {
 }
 
 model Assessment {
-  id        String   @id @default(cuid())
-  companyId String
-  batchId   String
-  title     String
-  date      DateTime
-  maxScore  Float    @default(100)
+  id           String   @id @default(cuid())
+  companyId    String
+  batchId      String
+  title        String
+  date         DateTime
+  maxScore     Float    @default(100)
+  passingScore Float?
 
   company Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   batch   Batch              @relation(fields: [batchId], references: [id], onDelete: Cascade)
@@ -1143,20 +1872,259 @@ model AssessmentResult {
 }
 
 model Placement {
-  id          String   @id @default(cuid())
-  companyId   String
-  studentId   String
-  companyName String
-  role        String
-  salary      Decimal? @db.Decimal(12, 2)
-  placedAt    DateTime
-  status      String   @default("PLACED") // PLACED | JOINED | WITHDRAWN
+  id                String    @id @default(cuid())
+  companyId         String
+  studentId         String
+  companyName       String
+  role              String
+  salary            Decimal?  @db.Decimal(12, 2)
+  placedAt          DateTime
+  status            String    @default("PLACED") // PLACED | JOINED | WITHDRAWN
+  actualJoiningDate DateTime?
+  confirmedBy       String?
+  archivedAt        DateTime?
+  createdById       String?
+  updatedById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@index([companyId])
+  @@index([companyId, archivedAt])
   @@index([studentId])
+}
+
+// Institute-scoped hiring companies and recruiters for placement drives.
+model HiringCompany {
+  id             String    @id @default(cuid())
+  companyId      String
+  name           String
+  normalizedName String
+  website        String?
+  location       String?
+  archivedAt     DateTime?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy   User?                @relation("HiringCompanyCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?                @relation("HiringCompanyUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  recruiters  Recruiter[]
+  referrals   PlacementReferral[]
+
+  @@unique([companyId, normalizedName])
+  @@index([companyId, archivedAt])
+}
+
+model Recruiter {
+  id              String    @id @default(cuid())
+  companyId       String
+  hiringCompanyId String
+  name            String
+  email           String?
+  phone           String?
+  archivedAt      DateTime?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  hiringCompany HiringCompany  @relation(fields: [hiringCompanyId], references: [id], onDelete: Cascade)
+  createdBy     User?          @relation("RecruiterCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  referrals     PlacementReferral[]
+
+  @@index([companyId])
+  @@index([hiringCompanyId])
+  @@index([companyId, archivedAt])
+}
+
+model PlacementFollowUp {
+  id          String    @id @default(cuid())
+  companyId   String
+  referralId  String
+  dueAt       DateTime
+  note        String?
+  completedAt DateTime?
+  remindedAt  DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company  Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  referral PlacementReferral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  createdBy User?            @relation("PlacementFollowUpCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([companyId, dueAt])
+  @@index([referralId, completedAt])
+}
+
+model StudentBatchAttendance {
+  id         String   @id @default(cuid())
+  companyId  String
+  batchId    String
+  studentId  String
+  date       DateTime @db.Date
+  status     String   @default("PRESENT") // PRESENT | ABSENT | LATE
+  remarks    String?
+  markedById String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  company  Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  batch    Batch   @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  student  Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  markedBy User?   @relation("StudentBatchAttendanceMarker", fields: [markedById], references: [id], onDelete: SetNull)
+
+  @@unique([batchId, studentId, date])
+  @@index([companyId])
+  @@index([batchId, date])
+  @@index([studentId, date])
+}
+
+model ExternalCandidate {
+  id                   String    @id @default(cuid())
+  companyId            String
+  code                 String    @unique
+  name                 String
+  email                String?
+  phone                String?
+  qualification        String?
+  experienceType       String    @default("FRESHER") // FRESHER | EXPERIENCED
+  totalExperienceYears Decimal?  @db.Decimal(4, 1)
+  skillsSummary        String?
+  source               String?
+  resumeDocumentId     String?
+  status               String    @default("ACTIVE") // ACTIVE | PLACED | INACTIVE
+  archivedAt           DateTime?
+  createdById          String?
+  updatedById          String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  company    Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy  User?                @relation("ExternalCandidateCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy  User?                @relation("ExternalCandidateUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  referrals  PlacementReferral[]
+  interviews PlacementInterview[]
+  offers     PlacementOffer[]
+
+  @@index([companyId])
+  @@index([companyId, status, archivedAt])
+}
+
+model PlacementReferral {
+  id                         String    @id @default(cuid())
+  companyId                  String
+  studentId                  String?
+  externalCandidateId        String?
+  hiringCompanyId            String?
+  recruiterId                String?
+  companyName                String
+  role                       String
+  jobLocation                String?
+  status                     String    @default("REFERRED") // REFERRED | SHORTLISTED | INTERVIEWING | SELECTED | OFFER_RECEIVED | OFFER_ACCEPTED | OFFER_DECLINED | REJECTED | WITHDRAWN | JOINED
+  referredAt                 DateTime  @default(now())
+  referredById               String?
+  rejectionReason            String?
+  withdrawnReason            String?
+  earlyInterviewApproved     Boolean   @default(false)
+  earlyInterviewApprovedById String?
+  earlyInterviewReason       String?
+  nextFollowUpAt             DateTime?
+  actualJoiningDate          DateTime?
+  confirmedBy                String?
+  remarks                    String?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  company                  Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  student                  Student?             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  externalCandidate        ExternalCandidate?   @relation(fields: [externalCandidateId], references: [id], onDelete: Cascade)
+  hiringCompany            HiringCompany?       @relation(fields: [hiringCompanyId], references: [id], onDelete: SetNull)
+  recruiter                Recruiter?           @relation(fields: [recruiterId], references: [id], onDelete: SetNull)
+  referredBy               User?                @relation("PlacementReferralCreator", fields: [referredById], references: [id], onDelete: SetNull)
+  earlyInterviewApprovedBy User?                @relation("ReferralEarlyInterviewApprover", fields: [earlyInterviewApprovedById], references: [id], onDelete: SetNull)
+  interviews               PlacementInterview[]
+  offers                   PlacementOffer[]
+  followUps                PlacementFollowUp[]
+
+  @@index([companyId])
+  @@index([studentId])
+  @@index([externalCandidateId])
+  @@index([hiringCompanyId])
+  @@index([recruiterId])
+  @@index([companyId, status])
+  @@index([companyId, nextFollowUpAt])
+  @@index([companyId, hiringCompanyId, status])
+}
+
+model PlacementInterview {
+  id                  String    @id @default(cuid())
+  companyId           String
+  referralId          String
+  studentId           String?
+  externalCandidateId String?
+  roundNumber         Int       @default(1)
+  roundName           String
+  scheduledAt         DateTime?
+  mode                String?   // IN_PERSON | VIDEO | PHONE
+  interviewerName     String?
+  status              String    @default("SCHEDULED") // SCHEDULED | COMPLETED | CANCELLED
+  result              String    @default("PENDING") // PENDING | SELECTED | REJECTED | ON_HOLD
+  outcome             String    @default("SCHEDULED") // legacy mirror: SCHEDULED | PASSED | FAILED | NO_SHOW | CANCELLED
+  feedback            String?
+  recordedById        String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  referral          PlacementReferral  @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  student           Student?           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  externalCandidate ExternalCandidate? @relation(fields: [externalCandidateId], references: [id], onDelete: Cascade)
+  recordedBy        User?              @relation("PlacementInterviewRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@unique([referralId, roundNumber])
+  @@index([companyId])
+  @@index([studentId])
+  @@index([externalCandidateId])
+}
+
+model PlacementOffer {
+  id                  String    @id @default(cuid())
+  companyId           String
+  referralId          String
+  studentId           String?
+  externalCandidateId String?
+  annualCtcInr        Decimal?  @db.Decimal(12, 2)
+  offerLetterRef      String?
+  offerDate           DateTime?
+  joiningDate         DateTime?
+  status              String    @default("OFFER_RECEIVED") // OFFER_RECEIVED | OFFER_ACCEPTED | OFFER_DECLINED | WITHDRAWN
+  acceptedAt          DateTime?
+  declinedAt          DateTime?
+  declineReason       String?
+  actualJoiningDate   DateTime?
+  confirmedBy         String?
+  remarks             String?
+  createdById         String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  referral          PlacementReferral  @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  student           Student?           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  externalCandidate ExternalCandidate? @relation(fields: [externalCandidateId], references: [id], onDelete: Cascade)
+  createdBy         User?              @relation("PlacementOfferCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([referralId])
+  @@index([studentId])
+  @@index([externalCandidateId])
+  @@index([companyId, status])
 }
 
 // ============ COMMUNICATION ============
@@ -1271,9 +2239,10 @@ model Shift {
   name          String
   startTime     String   // "HH:mm" in company local time, e.g. "09:30"
   endTime       String   // "HH:mm"; if endTime <= startTime the shift is overnight
-  breakMinutes  Int      @default(60)
-  graceMinutes  Int      @default(15)
-  isDefault     Boolean  @default(false)
+  breakMinutes            Int      @default(60)
+  graceMinutes            Int      @default(15)
+  halfDayThresholdMinutes Int      @default(240)
+  isDefault               Boolean  @default(false)
   weekoffMultiplier Decimal @default(2.00) @db.Decimal(4,2)
   createdAt     DateTime @default(now())
 

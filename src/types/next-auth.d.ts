@@ -7,12 +7,15 @@ declare module 'next-auth' {
       role: string
       employeeId: string | null
       employeeCode: string | null
+      mustChangePassword?: boolean
     } & DefaultSession['user']
   }
   interface User {
     role: string
     employeeId: string | null
     employeeCode: string | null
+    tokenVersion?: number
+    mustChangePassword?: boolean
   }
 }
 
@@ -21,5 +24,7 @@ declare module 'next-auth/jwt' {
     role?: string
     employeeId?: string | null
     employeeCode?: string | null
+    tokenVersion?: number
+    mustChangePassword?: boolean
   }
 }

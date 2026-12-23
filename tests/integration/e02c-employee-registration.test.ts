@@ -1,0 +1,659 @@
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
+import { PrismaClient } from '@prisma/client'
+import { ApiError } from '@/lib/api-auth'
+
+const authState = vi.hoisted(() => ({
+  current: {
+    userId: '',
+    role: 'SUPER_ADMIN',
+    employeeId: null as string | null,
+    email: 'admin@unihr.test',
+    name: 'Test Admin',
+  },
+}))
+
+vi.mock('@/lib/api-auth', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api-auth')>('@/lib/api-auth')
+  return {
+    ...actual,
+    requireAuth: async (allowedRoles?: string[]) => {
+      if (allowedRoles && !allowedRoles.includes(authState.current.role)) {
+        throw new actual.ApiError(403, 'Forbidden')
+      }
+      return authState.current
+    },
+  }
+})
+
+import { GET as listDrafts, POST as createDraft } from '@/app/api/employee-drafts/route'
+import {
+  GET as getDraft,
+  PATCH as patchDraft,
+  DELETE as deleteDraft,
+} from '@/app/api/employee-drafts/[id]/route'
+import { POST as submitDraft } from '@/app/api/employee-drafts/[id]/submit/route'
+import {
+  GET as previewPhoto,
+  POST as uploadPhoto,
+  DELETE as removePhoto,
+} from '@/app/api/employee-drafts/[id]/photo/route'
+import { GET as listEmployees } from '@/app/api/employees/route'
+
+const dbUrl = process.env.TEST_DATABASE_URL?.trim() || ''
+const hasIsolatedTestDb =
+  dbUrl.includes('127.0.0.1:5433/unihr_test') || dbUrl.includes('localhost:5433/unihr_test')
+
+describe.skipIf(!hasIsolatedTestDb)('E02C employee registration integration (unihr_test)', () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } })
+  const suffix = `e2c_${Date.now().toString().slice(-6)}`
+  const createdDraftIds: string[] = []
+  const createdEmployeeIds: string[] = []
+  const createdUserIds: string[] = []
+
+  let superAdminId = ''
+  let companyIds: string[] = []
+
+  function fullPayload(code: string, email: string, mobile: string) {
+    return {
+      employeeCode: code,
+      firstName: 'Test',
+      lastName: 'Hire',
+      dateOfBirth: '1994-06-15',
+      gender: 'FEMALE',
+      maritalStatus: 'SINGLE',
+      bloodGroup: 'O+',
+      primaryCompanyId: companyIds[0],
+      companyIds: companyIds.slice(0, 2),
+      officialEmail: email,
+      primaryMobile: mobile,
+      permanentAddress: {
+        line1: '10 Anna Salai',
+        city: 'Chennai',
+        district: 'Chennai',
+        state: 'Tamil Nadu',
+        postalCode: '600002',
+        country: 'India',
+      },
+      sameAsPermanent: true,
+      emergencyContacts: [
+        { name: 'Emergency Contact', relationship: 'Parent', mobile: '+919999900099' },
+      ],
+    }
+  }
+
+  beforeAll(async () => {
+    const admin = await prisma.user.create({
+      data: {
+        email: `e2c.sa.${suffix}@unihr.test`,
+        name: `E02C Super Admin ${suffix}`,
+        role: 'SUPER_ADMIN',
+        passwordHash: 'unused-test-hash',
+        isActive: true,
+      },
+    })
+    createdUserIds.push(admin.id)
+
+    const companies = await prisma.company.findMany({
+      where: { isActive: true },
+      orderBy: { createdAt: 'asc' },
+      take: 2,
+    })
+    if (companies.length === 0) {
+      throw new Error('Missing active company in unihr_test')
+    }
+    superAdminId = admin.id
+    companyIds = companies.map((c) => c.id)
+    authState.current = {
+      userId: superAdminId,
+      role: 'SUPER_ADMIN',
+      employeeId: null,
+      email: admin.email,
+      name: admin.name,
+    }
+  })
+
+  afterAll(async () => {
+    await prisma.notification.deleteMany({
+      where: { userId: { in: createdUserIds } },
+    })
+    await prisma.auditLog.deleteMany({
+      where: {
+        OR: [
+          { entityId: { in: [...createdDraftIds, ...createdEmployeeIds] } },
+          { userId: { in: createdUserIds } },
+        ],
+      },
+    })
+    await prisma.employeeRegistrationDraft.deleteMany({
+      where: {
+        OR: [
+          { id: { in: createdDraftIds } },
+          ...(superAdminId ? [{ createdById: superAdminId }, { updatedById: superAdminId }] : []),
+        ],
+      },
+    })
+    await prisma.employeeCompanyAssignment.deleteMany({
+      where: { employeeId: { in: createdEmployeeIds } },
+    })
+    await prisma.employee.deleteMany({
+      where: { id: { in: createdEmployeeIds } },
+    })
+    await prisma.user.deleteMany({
+      where: { id: { in: createdUserIds } },
+    })
+    await prisma.$disconnect()
+  })
+
+  it('denies non-SUPER_ADMIN roles and leaves DB unchanged', async () => {
+    const deniedCode = `E2C-DENY-${suffix}`.toUpperCase()
+    const deniedEmail = `denied.${suffix}@unihr.test`
+    const deniedName = `Denied_${suffix}`
+    for (const role of ['COMPANY_ADMIN', 'HR', 'EMPLOYEE']) {
+      authState.current = { ...authState.current, role }
+      const r1 = await listDrafts()
+      const r2 = await createDraft(
+        new Request('http://localhost/api/employee-drafts', {
+          method: 'POST',
+          body: JSON.stringify({
+            data: {
+              employeeCode: deniedCode,
+              officialEmail: deniedEmail,
+              firstName: deniedName,
+            },
+          }),
+        })
+      )
+      expect(r1.status).toBe(403)
+      expect(r2.status).toBe(403)
+    }
+    authState.current = { ...authState.current, role: 'SUPER_ADMIN' }
+    expect(
+      await prisma.employeeRegistrationDraft.count({
+        where: {
+          OR: [
+            { reservedCode: deniedCode },
+            { officialEmail: deniedEmail },
+            { displayName: { contains: deniedName } },
+            { createdById: superAdminId },
+          ],
+        },
+      })
+    ).toBe(0)
+  })
+
+  it('creates draft without creating User/Employee/Invite, enforces optimistic locking, and rejects forged photos', async () => {
+    const draftCode = `E2C-DRF-${suffix}`.toUpperCase()
+    const draftEmail = `drafty.${suffix}@unihr.test`
+    const draftMobile = `+9189${Date.now().toString().slice(-8)}`
+
+    const createRes = await createDraft(
+      new Request('http://localhost/api/employee-drafts', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentStep: 1,
+          data: {
+            firstName: 'Drafty',
+            employeeCode: draftCode,
+            officialEmail: draftEmail,
+            primaryMobile: draftMobile,
+          },
+        }),
+      })
+    )
+    expect(createRes.status).toBe(201)
+    const created = (await createRes.json()) as { data: { id: string; version: number } }
+    createdDraftIds.push(created.data.id)
+    expect(created.data.version).toBe(1)
+
+    expect(
+      await prisma.user.count({
+        where: { OR: [{ email: draftEmail }, { phone: draftMobile }] },
+      })
+    ).toBe(0)
+    expect(
+      await prisma.employee.count({
+        where: {
+          OR: [
+            { employeeCode: draftCode },
+            { user: { email: draftEmail } },
+            { user: { phone: draftMobile } },
+          ],
+        },
+      })
+    ).toBe(0)
+    expect(
+      await prisma.employeeActivationInvitation.count({
+        where: { OR: [{ email: draftEmail }, { createdById: superAdminId }] },
+      })
+    ).toBe(0)
+    const draftRow = await prisma.employeeRegistrationDraft.findUnique({
+      where: { id: created.data.id },
+      select: { status: true, convertedEmployeeId: true },
+    })
+    expect(draftRow?.status).toBe('DRAFT')
+    expect(draftRow?.convertedEmployeeId).toBeNull()
+
+    // Save v1 -> v2
+    const patch1 = await patchDraft(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          currentStep: 2,
+          expectedVersion: 1,
+          data: { lastName: 'Person' },
+        }),
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(patch1.status).toBe(200)
+
+    // Stale save using v1 must return 409 STALE_DRAFT
+    const stalePatch = await patchDraft(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          currentStep: 2,
+          expectedVersion: 1,
+          data: { firstName: 'ShouldNotOverwrite' },
+        }),
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(stalePatch.status).toBe(409)
+
+    // Reject forged non-image photo
+    const fd = new FormData()
+    fd.append('file', new File(['<svg>bad</svg>'], 'fake.png', { type: 'image/png' }))
+    fd.append('expectedVersion', '2')
+    const badPhoto = await uploadPhoto(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/photo`, {
+        method: 'POST',
+        body: fd,
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(badPhoto.status).toBe(400)
+
+    // Reject oversized photo (>2MB)
+    const bigBytes = new Uint8Array(2 * 1024 * 1024 + 10)
+    bigBytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const bigFd = new FormData()
+    bigFd.append('file', new File([bigBytes], 'big.png', { type: 'image/png' }))
+    bigFd.append('expectedVersion', '2')
+    const bigRes = await uploadPhoto(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/photo`, {
+        method: 'POST',
+        body: bigFd,
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(bigRes.status).toBe(413)
+
+    // Valid PNG upload (v2 -> v3), preview, stale-version conflict, replace (v3 -> v4), remove (v4 -> v5)
+    const validPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 1, 2])
+    const okFd = new FormData()
+    okFd.append('file', new File([validPng], 'ok.png', { type: 'image/png' }))
+    okFd.append('expectedVersion', '2')
+    const okPhoto = await uploadPhoto(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/photo`, {
+        method: 'POST',
+        body: okFd,
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(okPhoto.status).toBe(200)
+    const okPhotoJson = (await okPhoto.json()) as { data: { version: number; hasPhoto: boolean } }
+    expect(okPhotoJson.data.hasPhoto).toBe(true)
+    expect(okPhotoJson.data.version).toBe(3)
+
+    // Preview allowed for SUPER_ADMIN, denied for HR
+    const previewOk = await previewPhoto(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/photo`),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(previewOk.status).toBe(200)
+    expect(previewOk.headers.get('content-type')).toBe('image/png')
+
+    authState.current = { ...authState.current, role: 'HR' }
+    const previewDenied = await previewPhoto(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/photo`),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(previewDenied.status).toBe(403)
+    authState.current = { ...authState.current, role: 'SUPER_ADMIN' }
+
+    // Stale version on upload & remove must fail with 409
+    const staleFd = new FormData()
+    staleFd.append('file', new File([validPng], 'ok2.png', { type: 'image/png' }))
+    staleFd.append('expectedVersion', '2')
+    const staleUpload = await uploadPhoto(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/photo`, {
+        method: 'POST',
+        body: staleFd,
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(staleUpload.status).toBe(409)
+
+    const staleRemove = await removePhoto(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/photo?expectedVersion=2`, {
+        method: 'DELETE',
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(staleRemove.status).toBe(409)
+
+    // Replace with valid JPEG (v3 -> v4)
+    const validJpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    const repFd = new FormData()
+    repFd.append('file', new File([validJpg], 'rep.jpg', { type: 'image/jpeg' }))
+    repFd.append('expectedVersion', '3')
+    const repRes = await uploadPhoto(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/photo`, {
+        method: 'POST',
+        body: repFd,
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(repRes.status).toBe(200)
+
+    // Remove photo with current version (v4 -> v5)
+    const rmRes = await removePhoto(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/photo?expectedVersion=4`, {
+        method: 'DELETE',
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(rmRes.status).toBe(200)
+
+    // Verify GET returns merged data without overwriting
+    const resumed = await getDraft(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}`),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    const resumedJson = (await resumed.json()) as {
+      data: { payload: { firstName?: string; lastName?: string }; hasPhoto: boolean; version: number }
+    }
+    expect(resumedJson.data.payload.firstName).toBe('Drafty')
+    expect(resumedJson.data.payload.lastName).toBe('Person')
+    expect(resumedJson.data.hasPhoto).toBe(false)
+    expect(resumedJson.data.version).toBe(5)
+
+    // Discard draft with stale version -> 409, then current version -> 200
+    const staleDel = await deleteDraft(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}?expectedVersion=2`, { method: 'DELETE' }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(staleDel.status).toBe(409)
+
+    const delRes = await deleteDraft(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}?expectedVersion=5`, { method: 'DELETE' }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(delRes.status).toBe(200)
+  })
+
+  it('atomically submits registration as inactive unprovisioned EMPLOYEE with no invitation and redacts audit values', async () => {
+    const code = `E2CI-${suffix}`.toUpperCase()
+    const email = `e2ci.${suffix}@unihr.test`
+    const mobile = `+9188${Date.now().toString().slice(-8)}`
+
+    const createRes = await createDraft(
+      new Request('http://localhost/api/employee-drafts', {
+        method: 'POST',
+        body: JSON.stringify({ currentStep: 5, data: fullPayload(code, email, mobile) }),
+      })
+    )
+    const created = (await createRes.json()) as { data: { id: string; version: number } }
+    createdDraftIds.push(created.data.id)
+
+    const submitRes = await submitDraft(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion: created.data.version }),
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(submitRes.status).toBe(201)
+    const submitted = (await submitRes.json()) as {
+      data: { employeeId: string; userId: string; employeeCode: string; loginProvisioned: boolean }
+    }
+    createdEmployeeIds.push(submitted.data.employeeId)
+    createdUserIds.push(submitted.data.userId)
+
+    const user = await prisma.user.findUnique({ where: { id: submitted.data.userId } })
+    expect(user?.role).toBe('EMPLOYEE')
+    expect(user?.isActive).toBe(false)
+    expect(user?.passwordHash).toBe('')
+
+    // No automatic activation invitation
+    const invCount = await prisma.employeeActivationInvitation.count({
+      where: { employeeId: submitted.data.employeeId },
+    })
+    expect(invCount).toBe(0)
+
+    // No payroll records created
+    const payrollCount = await prisma.payroll.count({
+      where: { employeeId: submitted.data.employeeId },
+    })
+    expect(payrollCount).toBe(0)
+
+    // Audit entry exists and does NOT contain sensitive personal values
+    const audit = await prisma.auditLog.findFirst({
+      where: { action: 'EMPLOYEE_REGISTER', entityId: submitted.data.employeeId },
+    })
+    expect(audit).toBeTruthy()
+    const metaStr = JSON.stringify(audit?.meta ?? {})
+    expect(metaStr).not.toContain(email)
+    expect(metaStr).not.toContain(mobile)
+    expect(metaStr).not.toContain('1994-06-15')
+    expect(metaStr).not.toContain('Anna Salai')
+
+    // Re-submit must fail with 409
+    const dupSubmit = await submitDraft(
+      new Request(`http://localhost/api/employee-drafts/${created.data.id}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion: created.data.version + 1 }),
+      }),
+      { params: Promise.resolve({ id: created.data.id }) }
+    )
+    expect(dupSubmit.status).toBe(409)
+  })
+
+  it('prevents concurrent duplicate submissions across two drafts via advisory locks', async () => {
+    const code = `E2CR-${suffix}`.toUpperCase()
+    const email = `e2cr.${suffix}@unihr.test`
+    const mobile = `+9177${Date.now().toString().slice(-8)}`
+    const payload = fullPayload(code, email, mobile)
+
+    const [d1Res, d2Res] = await Promise.all([
+      createDraft(new Request('http://localhost/api/employee-drafts', { method: 'POST', body: JSON.stringify({ data: payload }) })),
+      createDraft(new Request('http://localhost/api/employee-drafts', { method: 'POST', body: JSON.stringify({ data: payload }) })),
+    ])
+    const d1 = (await d1Res.json()) as { data: { id: string; version: number } }
+    const d2 = (await d2Res.json()) as { data: { id: string; version: number } }
+    createdDraftIds.push(d1.data.id, d2.data.id)
+
+    const [s1, s2] = await Promise.all([
+      submitDraft(
+        new Request(`http://localhost/api/employee-drafts/${d1.data.id}/submit`, {
+          method: 'POST',
+          body: JSON.stringify({ expectedVersion: d1.data.version }),
+        }),
+        { params: Promise.resolve({ id: d1.data.id }) }
+      ),
+      submitDraft(
+        new Request(`http://localhost/api/employee-drafts/${d2.data.id}/submit`, {
+          method: 'POST',
+          body: JSON.stringify({ expectedVersion: d2.data.version }),
+        }),
+        { params: Promise.resolve({ id: d2.data.id }) }
+      ),
+    ])
+
+    const statuses = [s1.status, s2.status].sort((a, b) => a - b)
+    expect(statuses).toEqual([201, 409])
+
+    const winnerRes = s1.status === 201 ? s1 : s2
+    const winnerJson = (await winnerRes.json()) as { data: { employeeId: string; userId: string } }
+    createdEmployeeIds.push(winnerJson.data.employeeId)
+    createdUserIds.push(winnerJson.data.userId)
+    expect(ApiError).toBeDefined()
+  })
+
+  it('rejects separate duplicate code, email, and normalized mobile, handles same-draft race, rollback, and hides sensitive fields in GET /api/employees', async () => {
+    const baseCode = `E2CD-${suffix}`.toUpperCase()
+    const baseEmail = `e2cd.${suffix}@unihr.test`
+    const baseMobileRaw = `+91 76${Date.now().toString().slice(-8)}`
+    const baseMobileNorm = baseMobileRaw.replace(/\s+/g, '')
+
+    // Register base employee
+    const dBaseRes = await createDraft(
+      new Request('http://localhost/api/employee-drafts', {
+        method: 'POST',
+        body: JSON.stringify({ data: fullPayload(baseCode, baseEmail, baseMobileRaw) }),
+      })
+    )
+    const dBase = (await dBaseRes.json()) as { data: { id: string; version: number } }
+    createdDraftIds.push(dBase.data.id)
+    const sBase = await submitDraft(
+      new Request(`http://localhost/api/employee-drafts/${dBase.data.id}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion: dBase.data.version }),
+      }),
+      { params: Promise.resolve({ id: dBase.data.id }) }
+    )
+    expect(sBase.status).toBe(201)
+    const baseJson = (await sBase.json()) as { data: { employeeId: string; userId: string } }
+    createdEmployeeIds.push(baseJson.data.employeeId)
+    createdUserIds.push(baseJson.data.userId)
+
+    // 1. Separate duplicate code, email, normalized mobile
+    const dupCases = [
+      { label: 'code', p: fullPayload(baseCode, `u1.${suffix}@unihr.test`, `+9171${Date.now().toString().slice(-8)}`), key: 'employeeCode' },
+      { label: 'email', p: fullPayload(`E2CE-${suffix}`, baseEmail, `+9172${Date.now().toString().slice(-8)}`), key: 'officialEmail' },
+      { label: 'mobile', p: fullPayload(`E2CF-${suffix}`, `u3.${suffix}@unihr.test`, baseMobileNorm), key: 'primaryMobile' },
+    ]
+    for (const c of dupCases) {
+      const dr = await createDraft(
+        new Request('http://localhost/api/employee-drafts', {
+          method: 'POST',
+          body: JSON.stringify({ data: c.p }),
+        })
+      )
+      const dj = (await dr.json()) as { data: { id: string; version: number } }
+      createdDraftIds.push(dj.data.id)
+      const sr = await submitDraft(
+        new Request(`http://localhost/api/employee-drafts/${dj.data.id}/submit`, {
+          method: 'POST',
+          body: JSON.stringify({ expectedVersion: dj.data.version }),
+        }),
+        { params: Promise.resolve({ id: dj.data.id }) }
+      )
+      expect(sr.status).toBe(409)
+      const sj = (await sr.json()) as { fieldErrors?: Record<string, string> }
+      expect(sj.fieldErrors?.[c.key]).toBeTruthy()
+    }
+
+    // 2. Same-draft concurrent submit -> [201, 409]
+    const sameRes = await createDraft(
+      new Request('http://localhost/api/employee-drafts', {
+        method: 'POST',
+        body: JSON.stringify({
+          data: fullPayload(`E2CS-${suffix}`, `same.${suffix}@unihr.test`, `+9173${Date.now().toString().slice(-8)}`),
+        }),
+      })
+    )
+    const same = (await sameRes.json()) as { data: { id: string; version: number } }
+    createdDraftIds.push(same.data.id)
+    const [cs1, cs2] = await Promise.all([
+      submitDraft(
+        new Request(`http://localhost/api/employee-drafts/${same.data.id}/submit`, {
+          method: 'POST',
+          body: JSON.stringify({ expectedVersion: same.data.version }),
+        }),
+        { params: Promise.resolve({ id: same.data.id }) }
+      ),
+      submitDraft(
+        new Request(`http://localhost/api/employee-drafts/${same.data.id}/submit`, {
+          method: 'POST',
+          body: JSON.stringify({ expectedVersion: same.data.version }),
+        }),
+        { params: Promise.resolve({ id: same.data.id }) }
+      ),
+    ])
+    expect([cs1.status, cs2.status].sort((a, b) => a - b)).toEqual([201, 409])
+    const sameWinner = cs1.status === 201 ? cs1 : cs2
+    const sameWinnerJson = (await sameWinner.json()) as { data: { employeeId: string; userId: string } }
+    createdEmployeeIds.push(sameWinnerJson.data.employeeId)
+    createdUserIds.push(sameWinnerJson.data.userId)
+
+    // 3. Rollback on invalid company -> no orphaned User/Employee
+    const rbCode = `E2CX-${suffix}`.toUpperCase()
+    const rbEmail = `rb.${suffix}@unihr.test`
+    const rbMobile = `+9174${Date.now().toString().slice(-8)}`
+    const badCompRes = await createDraft(
+      new Request('http://localhost/api/employee-drafts', {
+        method: 'POST',
+        body: JSON.stringify({
+          data: {
+            ...fullPayload(rbCode, rbEmail, rbMobile),
+            primaryCompanyId: 'nonexistent-company-id',
+            companyIds: ['nonexistent-company-id'],
+          },
+        }),
+      })
+    )
+    const badComp = (await badCompRes.json()) as { data: { id: string; version: number } }
+    createdDraftIds.push(badComp.data.id)
+    const rbSubmit = await submitDraft(
+      new Request(`http://localhost/api/employee-drafts/${badComp.data.id}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion: badComp.data.version }),
+      }),
+      { params: Promise.resolve({ id: badComp.data.id }) }
+    )
+    expect(rbSubmit.status).toBe(400)
+    expect(
+      await prisma.user.count({
+        where: { OR: [{ email: rbEmail }, { phone: rbMobile }] },
+      })
+    ).toBe(0)
+    expect(
+      await prisma.employee.count({
+        where: {
+          OR: [
+            { employeeCode: rbCode },
+            { user: { email: rbEmail } },
+            { user: { phone: rbMobile } },
+          ],
+        },
+      })
+    ).toBe(0)
+    const badCompDraft = await prisma.employeeRegistrationDraft.findUnique({
+      where: { id: badComp.data.id },
+      select: { status: true, convertedEmployeeId: true },
+    })
+    expect(badCompDraft?.status).toBe('DRAFT')
+    expect(badCompDraft?.convertedEmployeeId).toBeNull()
+
+    // 4. Verify GET /api/employees does NOT leak sensitive E02C fields
+    const listRes = await listEmployees(new Request(`http://localhost/api/employees?q=${baseCode}`))
+    expect(listRes.status).toBe(200)
+    const listJson = (await listRes.json()) as { data: Array<Record<string, unknown>> }
+    const row = listJson.data.find((r) => r.employeeCode === baseCode)
+    expect(row).toBeTruthy()
+    for (const secret of [
+      'dateOfBirth',
+      'personalEmail',
+      'alternatePhone',
+      'permanentAddress',
+      'currentAddress',
+      'emergencyContacts',
+      'photoFileKey',
+      'photoMime',
+    ]) {
+      expect(row?.[secret]).toBeUndefined()
+    }
+  })
+})

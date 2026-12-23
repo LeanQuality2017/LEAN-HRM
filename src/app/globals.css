@@ -457,6 +457,26 @@
   background-color: var(--background);
 }
 
+/* Guided tutorial overlay */
+:root {
+  --tutorial-scrim: rgb(9 9 11 / 0.62);
+}
+
+@keyframes tutorial-scrim-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.tutorial-scrim {
+  animation: tutorial-scrim-in 180ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-scrim {
+    animation: none;
+  }
+}
+
 /* Prevent route-loading skeleton flash on fast transitions (< 150ms) */
 @keyframes route-loading-reveal {
   from { opacity: 0; }

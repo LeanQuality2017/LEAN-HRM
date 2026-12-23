@@ -287,9 +287,26 @@ describe.skipIf(!TEST_DB_URL)('Phase 08B.4D.4A approval integrity, templates & s
       makeReq(`http://localhost/api/salary-structures/copy-structure?companyId=${compAId}`, 'GET')
     )
     expect(sourcesRes.status).toBe(200)
-    const sourcesText = JSON.stringify((await sourcesRes.json()).data)
-    expect(sourcesText).toContain('Element Scandium')
-    expect(sourcesText).not.toMatch(/15000|6000|9000|30000|40\.0000/)
+    const sourcesData = (await sourcesRes.json()).data as Array<Record<string, unknown>>
+    const scandiumSource = sourcesData.find((s) => s.employeeName === 'Element Scandium')
+    expect(scandiumSource).toBeDefined()
+    for (const row of sourcesData) {
+      expect(Object.keys(row).sort()).toEqual(['designation', 'employeeCode', 'employeeId', 'employeeName'])
+      for (const forbiddenKey of [
+        'monthlyGross',
+        'annualCtc',
+        'basic',
+        'amount',
+        'fixedAmount',
+        'percentageValue',
+        'percentageBasis',
+        'salary',
+        'components',
+        'netPay',
+      ]) {
+        expect(row).not.toHaveProperty(forbiddenKey)
+      }
+    }
 
     const copyRes = await copyStructureRoute(
       makeReq('http://localhost/api/salary-structures/copy-structure', 'POST', {
@@ -298,9 +315,20 @@ describe.skipIf(!TEST_DB_URL)('Phase 08B.4D.4A approval integrity, templates & s
       })
     )
     expect(copyRes.status).toBe(200)
-    const copiedText = JSON.stringify((await copyRes.json()).data)
-    expect(copiedText).toContain('Special Allowance')
-    expect(copiedText).not.toMatch(/15000|6000|9000|30000|40\.0000|percentageValue|percentageBasis|fixedAmount/)
+    const copiedData = (await copyRes.json()).data as {
+      components?: Array<Record<string, unknown>>
+      [key: string]: unknown
+    }
+    const copiedComponents = Array.isArray(copiedData.components) ? copiedData.components : []
+    expect(copiedComponents.some((c) => c.displayName === 'Special Allowance')).toBe(true)
+    for (const comp of copiedComponents) {
+      for (const forbiddenKey of ['amount', 'fixedAmount', 'percentageValue', 'percentageBasis', 'monthlyAmount', 'annualAmount', 'value', 'rate']) {
+        expect(comp).not.toHaveProperty(forbiddenKey)
+        expect(comp[forbiddenKey]).toBeUndefined()
+      }
+      expect(typeof comp.displayName).toBe('string')
+      expect(comp.displayName).not.toMatch(/15000|6000|9000|30000|40\.0000/)
+    }
 
     // Archive template (non-destructive; existing SalaryStructure untouched!)
     expect((await archiveTemplateRoute(makeReq(`http://localhost/api/salary-structures/templates/${tplId}/archive`, 'POST'), { params: Promise.resolve({ id: tplId }) })).status).toBe(200)

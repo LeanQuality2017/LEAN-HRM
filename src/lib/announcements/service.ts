@@ -6,7 +6,7 @@ import {
   type AuthContext,
 } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
-import { AUDIT_ACTIONS } from '@/lib/constants'
+import { AUDIT_ACTIONS, STAFF_ROLES } from '@/lib/constants'
 import {
   ANNOUNCEMENT_LIST_INCLUDE,
   type AnnouncementListItemDTO,
@@ -40,14 +40,18 @@ export async function createAnnouncement(
     },
   })
 
-  // notify relevant staff users
+  // notify relevant active staff users only (exclude exited assignments and STUDENT accounts)
   const users = body.companyId
     ? await db.user.findMany({
-        where: { isActive: true, employee: { assignments: { some: { companyId: body.companyId } } } },
+        where: {
+          isActive: true,
+          role: { in: [...STAFF_ROLES] },
+          employee: { assignments: { some: { companyId: body.companyId, isActive: true } } },
+        },
         select: { id: true },
       })
     : await db.user.findMany({
-        where: { isActive: true },
+        where: { isActive: true, role: { in: [...STAFF_ROLES] } },
         select: { id: true },
       })
   if (users.length) {
@@ -129,13 +133,17 @@ export async function archiveAnnouncement(
   }
 
   return db.$transaction(async (tx) => {
-    const record = await tx.announcement.update({
-      where: { id },
+    const claimed = await tx.announcement.updateMany({
+      where: { id, archivedAt: null },
       data: {
         archivedAt: new Date(),
         archivedById: auth.userId,
       },
     })
+    if (claimed.count === 0) {
+      throw new ApiError(400, 'Announcement is already archived')
+    }
+    const record = await tx.announcement.findUniqueOrThrow({ where: { id } })
 
     await logAudit(tx, auth.userId, AUDIT_ACTIONS.ANNOUNCEMENT_ARCHIVE, 'Announcement', id, {
       title: existing.title,

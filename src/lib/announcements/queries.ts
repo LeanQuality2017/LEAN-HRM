@@ -44,6 +44,7 @@ export interface AnnouncementListParams {
 }
 
 export interface AnnouncementsPageQueryInput {
+  userId: string
   role: string
   employeeId: string | null | undefined
 }
@@ -127,10 +128,12 @@ export async function getDashboardAnnouncements(
 }
 
 /**
- * Loads announcements and audience companies for the /announcements page
- * while preserving its existing session-role and employment-assignment semantics.
+ * Loads announcements and audience companies for the /announcements page.
+ * Preserves separation of duties: HR/COMPANY_ADMIN use UserCompanyScope;
+ * non-admin staff use active EmployeeCompanyAssignment rows.
  */
 export async function getAnnouncementsPageData({
+  userId,
   role,
   employeeId,
 }: AnnouncementsPageQueryInput): Promise<AnnouncementsPageData> {
@@ -139,9 +142,11 @@ export async function getAnnouncementsPageData({
 
   const companyScope = isSuperAdmin
     ? null
-    : employeeId
-      ? (await db.employeeCompanyAssignment.findMany({ where: { employeeId }, select: { companyId: true } })).map((a) => a.companyId)
-      : []
+    : canPost
+      ? (await db.userCompanyScope.findMany({ where: { userId }, select: { companyId: true } })).map((s) => s.companyId)
+      : employeeId
+        ? (await db.employeeCompanyAssignment.findMany({ where: { employeeId, isActive: true }, select: { companyId: true } })).map((a) => a.companyId)
+        : []
 
   const scopeWhere: Prisma.AnnouncementWhereInput = isSuperAdmin
     ? {}

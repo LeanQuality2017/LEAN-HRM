@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { DEFAULT_TIMEZONE, normalizeDateKey } from '@/lib/shared/timezone'
+import { computeMonthlyLateMarkSummary } from '@/lib/attendance/late-marks'
 import { PayrollCalculationError } from './errors'
 import { toDecimal } from './money'
 import { DeclaredDeductionsInput } from './tds'
@@ -28,7 +29,7 @@ export interface ApprovedLeaveForSummary {
   status?: string | null
   startDate?: Date | string | null
   endDate?: Date | string | null
-  days: Prisma.Decimal | string | number
+  deductibleDays: Prisma.Decimal | string | number
   leaveType: { isUnpaid: boolean; companyId?: string | null } | null
 }
 
@@ -45,12 +46,16 @@ export interface SummarizeAttendanceOptions {
   joinedAt?: Date | string | null
   /** Optional employment exit date to avoid double-counting unworked post-exit days. */
   exitDate?: Date | string | null
+  /** L02: Apply 3-late-marks -> 0.50 LOP deduction across the period. */
+  applyLateMarkDeduction?: boolean
 }
 
 export interface AttendanceSummaryCounts {
   presentDays: Prisma.Decimal
   lopDays: Prisma.Decimal
   otHours: Prisma.Decimal
+  lateMarkCount?: number
+  lateMarkLopDays?: Prisma.Decimal
 }
 
 function toBoundaryDateKey(value: Date | string): string {
@@ -185,7 +190,7 @@ export function summarizeAttendance(
     // Defense-in-depth company isolation
     if (companyId && leave.leaveType.companyId != null && leave.leaveType.companyId !== companyId) continue
 
-    const rawLeaveDays = toDecimal(leave.days)
+    const rawLeaveDays = toDecimal(leave.deductibleDays)
     if (rawLeaveDays.lessThanOrEqualTo(ZERO)) continue
 
     if (leave.startDate != null && leave.endDate != null) {
@@ -267,10 +272,26 @@ export function summarizeAttendance(
     datedLopDays = datedLopDays.add(val)
   }
 
+  let lateMarkCount = 0
+  let lateMarkLopDays = ZERO
+  if (options?.applyLateMarkDeduction) {
+    const windowAttendances = hasEmptyWindow
+      ? []
+      : attendances.filter((att) => {
+          if (att.date == null) return true
+          return isInEffectiveWindow(normalizeDateKey(att.date, timeZone))
+        })
+    const lateSummary = computeMonthlyLateMarkSummary(windowAttendances, timeZone)
+    lateMarkCount = lateSummary.eligibleLateCount
+    lateMarkLopDays = lateSummary.lateMarkLopDays
+  }
+
   return {
     presentDays,
-    lopDays: datedLopDays.add(undatedLopDays),
+    lopDays: datedLopDays.add(undatedLopDays).add(lateMarkLopDays),
     otHours: new Prisma.Decimal(otHoursCount),
+    lateMarkCount,
+    lateMarkLopDays,
   }
 }
 
@@ -317,6 +338,7 @@ export async function loadAttendanceSummary(
     timeZone: params.timeZone ?? DEFAULT_TIMEZONE,
     joinedAt: params.joinedAt,
     exitDate: params.exitDate,
+    applyLateMarkDeduction: true,
   })
 }
 

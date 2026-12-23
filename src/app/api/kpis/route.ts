@@ -18,7 +18,7 @@ export async function GET(req: Request) {
     } else if (employeeId) {
       const emp = await db.employee.findUnique({
         where: { id: employeeId },
-        include: { assignments: true },
+        include: { assignments: { where: { isActive: true } } },
       })
       if (!emp) throw new ApiError(404, 'Employee not found')
       if (scopedIds) {
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
       }
       where.employeeId = employeeId
     } else if (scopedIds) {
-      where.employee = { assignments: { some: { companyId: { in: scopedIds } } } }
+      where.employee = { assignments: { some: { companyId: { in: scopedIds }, isActive: true } } }
     }
 
     const data = await db.kPI.findMany({
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
 
     const emp = await db.employee.findUnique({
       where: { id: body.employeeId },
-      include: { assignments: true },
+      include: { assignments: { where: { isActive: true } } },
     })
     if (!emp) throw new ApiError(404, 'Employee not found')
 
@@ -86,7 +86,7 @@ export async function PATCH(req: Request) {
 
     const kpi = await db.kPI.findUnique({
       where: { id },
-      include: { employee: { include: { assignments: true } } },
+      include: { employee: { include: { assignments: { where: { isActive: true } } } } },
     })
     if (!kpi) throw new ApiError(404, 'KPI not found')
 

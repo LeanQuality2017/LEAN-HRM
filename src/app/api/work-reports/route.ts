@@ -5,58 +5,88 @@ import { MANAGEMENT_ROLES, REPORT_STATUS } from '@/lib/constants'
 import { validateBody, workReportCreateSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
+import { dateKeyToUtcDate, DEFAULT_TIMEZONE, normalizeDateKey } from '@/lib/shared/timezone'
 
 // POST /api/work-reports - submit daily EOD report
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
     if (!auth.employeeId) throw new ApiError(400, 'Not an employee account')
+    const employeeId = auth.employeeId
     const body = validateBody(workReportCreateSchema, await req.json())
 
-    const date = new Date(body.date)
-    date.setHours(0, 0, 0, 0)
-
-    // Resolve primary/earliest company assignment
+    // Resolve primary/earliest active company assignment
     let companyId: string
     try {
-      companyId = await resolveAttendanceCompanyId(auth.employeeId)
+      companyId = await resolveAttendanceCompanyId(employeeId)
     } catch (err) {
       console.error('[attendance-scope]', err)
       throw new ApiError(400, 'No company assignment found')
     }
 
-    const existing = await db.dailyWorkReport.findUnique({
-      where: {
-        employeeId_companyId_date: {
-          employeeId: auth.employeeId,
-          companyId,
-          date,
-        },
-      },
+    const company = await db.company.findUnique({
+      where: { id: companyId },
+      select: { timezone: true },
     })
-    if (existing && existing.status === REPORT_STATUS.REVIEWED) {
-      throw new ApiError(400, 'Reviewed work reports are immutable and cannot be re-submitted')
+    const tz = company?.timezone || DEFAULT_TIMEZONE
+    const trimmedDate = body.date.trim()
+    let date: Date
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate)) {
+      date = dateKeyToUtcDate(trimmedDate)
+    } else {
+      const parsed = new Date(trimmedDate)
+      if (!Number.isFinite(parsed.getTime())) {
+        throw new ApiError(400, 'Invalid date')
+      }
+      date = dateKeyToUtcDate(normalizeDateKey(parsed, tz))
     }
 
-    const report = await db.dailyWorkReport.upsert({
-      where: {
-        employeeId_companyId_date: {
-          employeeId: auth.employeeId,
+    const { report, existed } = await db.$transaction(async (tx) => {
+      const existing = await tx.dailyWorkReport.findUnique({
+        where: {
+          employeeId_companyId_date: {
+            employeeId,
+            companyId,
+            date,
+          },
+        },
+      })
+      if (existing) {
+        if (existing.status === REPORT_STATUS.REVIEWED) {
+          throw new ApiError(400, 'Reviewed work reports are immutable and cannot be re-submitted')
+        }
+        const updated = await tx.dailyWorkReport.updateMany({
+          where: { id: existing.id, status: { not: REPORT_STATUS.REVIEWED } },
+          data: {
+            tasks: body.tasks,
+            hoursWorked: body.hoursWorked ?? 8,
+            blockers: body.blockers ?? null,
+            status: REPORT_STATUS.SUBMITTED,
+          },
+        })
+        if (updated.count === 0) {
+          throw new ApiError(409, 'Reviewed work reports are immutable and cannot be re-submitted')
+        }
+        return {
+          report: await tx.dailyWorkReport.findUniqueOrThrow({ where: { id: existing.id } }),
+          existed: true,
+        }
+      }
+
+      const created = await tx.dailyWorkReport.create({
+        data: {
+          employeeId,
           companyId,
           date,
+          tasks: body.tasks,
+          hoursWorked: body.hoursWorked ?? 8,
+          blockers: body.blockers ?? null,
         },
-      },
-      update: { tasks: body.tasks, hoursWorked: body.hoursWorked ?? 8, blockers: body.blockers ?? null, status: REPORT_STATUS.SUBMITTED },
-      create: {
-        employeeId: auth.employeeId,
-        companyId,
-        date,
-        tasks: body.tasks,
-        hoursWorked: body.hoursWorked ?? 8,
-        blockers: body.blockers ?? null,
-      },
+      })
+      return { report: created, existed: false }
     })
-    return Response.json({ ok: true, data: report }, { status: existing ? 200 : 201 })
+
+    return Response.json({ ok: true, data: report }, { status: existed ? 200 : 201 })
   })
 }
 

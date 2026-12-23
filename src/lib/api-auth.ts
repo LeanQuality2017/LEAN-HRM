@@ -8,9 +8,9 @@ import { verifyPassword } from '@/lib/password'
 import { redactErrorForLog } from '@/lib/log-safe'
 import {
   buildRateLimitKey,
-  isLoginRateLimited,
-  recordFailedLogin,
-  resetLoginRateLimit,
+  isLoginRateLimitedDb,
+  recordFailedLoginDb,
+  resetLoginRateLimitDb,
   getClientIp,
 } from '@/lib/rate-limit'
 import { Prisma, type User } from '@prisma/client'
@@ -20,6 +20,7 @@ export interface AuthContext {
   role: string
   employeeId: string | null
   name: string
+  mustChangePassword?: boolean
 }
 
 // Request-scoped session & user lookups for React Server Components (falls back to direct invocation in Route Handlers)
@@ -33,6 +34,7 @@ export const getLiveUser = cache(async (userId: string) => {
       name: true,
       role: true,
       isActive: true,
+      mustChangePassword: true,
       employee: {
         select: {
           id: true,
@@ -57,15 +59,24 @@ export async function getAuth(): Promise<AuthContext | null> {
     role: liveUser.role,
     employeeId: liveUser.employee?.id ?? null,
     name: liveUser.name ?? '',
+    mustChangePassword: Boolean(liveUser.mustChangePassword),
   }
 }
 
 // Guard: returns auth or throws a Response
-export async function requireAuth(roles?: string[]): Promise<AuthContext> {
+export async function requireAuth(
+  roles?: string[],
+  options?: { allowPasswordChangePending?: boolean }
+): Promise<AuthContext> {
   const auth = await getAuth()
   if (!auth) throw new ApiError(401, 'Unauthorized')
   if (roles && roles.length > 0 && !roles.includes(auth.role)) {
     throw new ApiError(403, 'Forbidden: insufficient permissions')
+  }
+  if (auth.mustChangePassword && !options?.allowPasswordChangePending) {
+    throw new ApiError(403, 'Password change required before accessing this resource', {
+      code: 'PASSWORD_CHANGE_REQUIRED',
+    })
   }
   return auth
 }
@@ -147,7 +158,7 @@ export async function getAdministeredCompanyIds(
 
 const getCachedEmployedCompanyIdsByEmployee = cache(async (employeeId: string): Promise<string[]> => {
   const assignments = await db.employeeCompanyAssignment.findMany({
-    where: { employeeId },
+    where: { employeeId, isActive: true },
     select: { companyId: true },
   })
   return assignments.map((a) => a.companyId)
@@ -234,7 +245,7 @@ export async function verifySuperadminStepUp(
     throw new ApiError(403, 'Forbidden: superadmin credential authorization required')
   }
 
-  if (isLoginRateLimited(rateLimitKey)) {
+  if (await isLoginRateLimitedDb(rateLimitKey)) {
     await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
       reason: 'Rate limited',
       email: cleanEmail,
@@ -244,7 +255,7 @@ export async function verifySuperadminStepUp(
   }
 
   if (!cleanEmail || !password) {
-    recordFailedLogin(rateLimitKey)
+    await recordFailedLoginDb(rateLimitKey)
     await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
       reason: 'Missing credentials',
       ip,
@@ -257,7 +268,7 @@ export async function verifySuperadminStepUp(
   })
 
   if (!user || !user.isActive || user.role !== ROLES.SUPER_ADMIN || user.id !== auth.userId) {
-    recordFailedLogin(rateLimitKey)
+    await recordFailedLoginDb(rateLimitKey)
     await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
       reason: 'User mismatch or inactive',
       email: cleanEmail,
@@ -268,7 +279,7 @@ export async function verifySuperadminStepUp(
 
   const valid = verifyPassword(password, user.passwordHash)
   if (!valid) {
-    recordFailedLogin(rateLimitKey)
+    await recordFailedLoginDb(rateLimitKey)
     await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
       reason: 'Invalid password',
       email: cleanEmail,
@@ -277,7 +288,7 @@ export async function verifySuperadminStepUp(
     throw new ApiError(401, 'Invalid credentials')
   }
 
-  resetLoginRateLimit(rateLimitKey)
+  await resetLoginRateLimitDb(rateLimitKey)
   await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_SUCCESS, 'Security', auth.userId, {
     email: cleanEmail,
     ip,
