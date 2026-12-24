@@ -67,6 +67,29 @@ describe('TUT-06 first-login onboarding experience', () => {
     expect(mission?.startRoute).toBe('/companies')
   })
 
+  it('personalizes the first-login welcome with timezone greeting and display name', () => {
+    const personalized = getOnboardingContent({
+      role: 'SUPER_ADMIN',
+      hasInstituteScope: true,
+      companyCount: 3,
+      displayName: 'குமார்',
+      greeting: 'Good Morning',
+    })
+    expect(personalized.title).toBe('Good Morning, குமார்!')
+    expect(personalized.subtitle).toContain('Welcome to LEAN CUBE!')
+    expect(personalized.subtitle).toContain("Let's set up your organization together.")
+    expect(personalized.recommendedMissionId).toBe(SUPER_ADMIN_FRESH_START_MISSION_ID)
+
+    const employee = getOnboardingContent({
+      role: 'EMPLOYEE',
+      companyCount: 1,
+      displayName: 'Asha',
+      greeting: 'Welcome back',
+    })
+    expect(employee.title).toBe('Welcome back, Asha!')
+    expect(employee.subtitle).toContain('Welcome to LEAN CUBE!')
+  })
+
   it('provides personalized welcome messages and direct tour launch for all other roles', () => {
     const companyAdmin = getOnboardingContent({ role: 'COMPANY_ADMIN', companyCount: 1 })
     const hr = getOnboardingContent({ role: 'HR', hasInstituteScope: false, companyCount: 1 })

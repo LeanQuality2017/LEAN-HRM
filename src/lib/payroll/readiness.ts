@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import { isPayrollEnabled } from '@/lib/feature-gates'
 import { PT_CONFIG } from './statutory-config'
@@ -752,7 +753,7 @@ export async function getCompanyPayrollReadiness(
     client.employeeCompanyAssignment.findMany({
       where: {
         companyId,
-        employee: { status: 'ACTIVE' },
+        employee: { status: 'ACTIVE', ...EXCLUDE_OWNER_EMPLOYEE_WHERE },
       },
       select: {
         employee: {

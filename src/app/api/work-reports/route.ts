@@ -1,3 +1,4 @@
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
@@ -11,6 +12,9 @@ import { dateKeyToUtcDate, DEFAULT_TIMEZONE, normalizeDateKey } from '@/lib/shar
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
+    if (isOwnerRole(auth.role)) {
+      throw new ApiError(403, 'Forbidden: business owner accounts are excluded from personal daily work reports')
+    }
     if (!auth.employeeId) throw new ApiError(400, 'Not an employee account')
     const employeeId = auth.employeeId
     const body = validateBody(workReportCreateSchema, await req.json())

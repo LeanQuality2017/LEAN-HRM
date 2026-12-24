@@ -1,0 +1,175 @@
+# Super Admin Owner PR Plan (SA-02 through SA-07)
+
+**Branch:** `feat/super-admin-owner` (based on `chore/demo-tooling-and-docs @ 2d29476`; PR #57 fixes from `db6a0f2` reconciled locally)
+**Status:** Uncommitted — DO NOT commit or push without explicit Owner approval.
+**Migration impact:** 1 additive migration (`prisma/migrations/20261224120000_sa05_company_mail_owner_support/migration.sql`) applied to `unihr_test:5433` only (`55` total migrations). Not yet applied to dev/demo/production.
+
+## Dependencies
+- Base PR #57 (`chore/demo-tooling-and-docs @ db6a0f2`) should be reviewed/merged first (or rebased cleanly onto `main`).
+- Zero new npm dependencies added in SA-07.
+- Feature gates remain OFF by default in production (`ENABLE_COMPANY_MAIL=false`, `ENABLE_PAYROLL=false`, `ENABLE_INSTITUTE=false`).
+
+## Verification Evidence (2026-12-24, `unihr_test:5433`, `EMAIL_ENABLED=false`, mocked Zoho)
+- `npx prisma generate` & `npx prisma validate`: **PASS** (`6.19.3`).
+- `npx vitest run`: **246/246 files, 1,538/1,538 tests PASS** (`78.88s`).
+- `npx tsc --noEmit`: **PASS**.
+- `npx eslint .`: **PASS**.
+- `git diff --check`: **PASS**.
+- `npx playwright test --workers=1 --reporter=list`: **152 passed, 0 failed, 0 skipped, 0 flaky (`32.6m`)**.
+- `npx next build`: **PASS** (`103/103` static pages generated, exit `0`).
+
+## Outstanding Risks & Blockers
+- `gh` CLI is not installed locally, so PR #57 remote GitHub Actions status could not be checked.
+- Live Zoho OAuth, live send/sync, and production migration deployment are NOT tested/executed here.
+
+## Exact Changed Files (Modified: 99, Untracked: 47)
+
+### Modified Files (99)
+- `.env.example`
+- `AGENTS.md`
+- `CLAUDE.md`
+- `docs/HRMS-TRACKER.md`
+- `e2e/auth.setup.ts`
+- `e2e/e02c-employee-registration.spec.ts`
+- `e2e/e04-education-work-experience.spec.ts`
+- `e2e/phase2-dashboard.spec.ts`
+- `e2e/play01-payroll-visual.spec.ts`
+- `e2e/tut06-onboarding.spec.ts`
+- `e2e/tut07-dual-modes.spec.ts`
+- `playwright.config.ts`
+- `prisma/schema.prisma`
+- `scripts/seed-demo.ts`
+- `src/app/(app)/accounts/accounts-table-columns.tsx`
+- `src/app/(app)/accounts/actions.tsx`
+- `src/app/(app)/accounts/page.tsx`
+- `src/app/(app)/company-mail/company-mail-client.tsx`
+- `src/app/(app)/dashboard/page.tsx`
+- `src/app/(app)/layout.tsx`
+- `src/app/(app)/profile/page.tsx`
+- `src/app/(app)/profile/profile-forms.tsx`
+- `src/app/(app)/settings/shifts/page.tsx`
+- `src/app/api/attendance/late-marks/route.ts`
+- `src/app/api/attendance/regularisation/route.ts`
+- `src/app/api/attendance/sync/route.ts`
+- `src/app/api/company-mail/callback/route.ts`
+- `src/app/api/company-mail/connect/route.ts`
+- `src/app/api/company-mail/disconnect/route.ts`
+- `src/app/api/company-mail/messages/[id]/route.ts`
+- `src/app/api/company-mail/messages/route.ts`
+- `src/app/api/company-mail/send/route.ts`
+- `src/app/api/company-mail/status/route.ts`
+- `src/app/api/company-mail/sync/route.ts`
+- `src/app/api/employees/[id]/lifecycle/exits/route.ts`
+- `src/app/api/employees/[id]/lifecycle/probation/route.ts`
+- `src/app/api/employees/[id]/lifecycle/resignations/route.ts`
+- `src/app/api/employees/managers/route.ts`
+- `src/app/api/employees/route.ts`
+- `src/app/api/export/[type]/route.ts`
+- `src/app/api/leave/accrual/route.ts`
+- `src/app/api/leave/encashment/route.ts`
+- `src/app/api/leaves/[id]/cancel/route.ts`
+- `src/app/api/leaves/[id]/route.ts`
+- `src/app/api/leaves/balance/route.ts`
+- `src/app/api/leaves/route.ts`
+- `src/app/api/payroll/route.ts`
+- `src/app/api/payroll/settlement/route.ts`
+- `src/app/api/reviews/route.ts`
+- `src/app/api/shift-assignments/route.ts`
+- `src/app/api/users/route.ts`
+- `src/app/api/work-reports/[id]/route.ts`
+- `src/app/api/work-reports/route.ts`
+- `src/app/globals.css`
+- `src/app/login/page.tsx`
+- `src/components/app-shell.tsx`
+- `src/components/employees/profile/work-history-tab.tsx`
+- `src/components/tutorial/tutorial-provider.tsx`
+- `src/lib/announcements/service.ts`
+- `src/lib/api-auth.ts`
+- `src/lib/assets/queries.ts`
+- `src/lib/company-mail/authz.ts`
+- `src/lib/company-mail/sync.ts`
+- `src/lib/company-mail/zoho.ts`
+- `src/lib/employees/directory.ts`
+- `src/lib/leave/accrual-runner.ts`
+- `src/lib/leave/carry-forward-runner.ts`
+- `src/lib/nav.ts`
+- `src/lib/payroll/exceptions.ts`
+- `src/lib/payroll/readiness.ts`
+- `src/lib/payroll/salary-directory.ts`
+- `src/lib/payroll/salary-export.ts`
+- `src/lib/payroll/salary-zone.ts`
+- `src/lib/payroll/salary-zone-notifications.ts`
+- `src/lib/training/queries.ts`
+- `src/lib/training/service.ts`
+- `src/lib/tutorial/definitions/module-tours.ts`
+- `src/lib/tutorial/definitions/role-dashboards.ts`
+- `src/lib/tutorial/definitions/super-admin-dashboard.ts`
+- `src/lib/tutorial/missions/role-missions.ts`
+- `src/lib/tutorial/missions/super-admin-fresh-start.ts`
+- `src/lib/tutorial/onboarding.ts`
+- `src/lib/tutorial/registry.ts`
+- `src/lib/tutorial/types.ts`
+- `src/lib/validation.ts`
+- `src/proxy.ts`
+- `tests/app/api/leaves-balance.test.ts`
+- `tests/app/dashboard/company-filter.test.ts`
+- `tests/app/dashboard/settlement-count.test.ts`
+- `tests/integration/api-contract.test.ts`
+- `tests/integration/company-mail.test.ts`
+- `tests/integration/salary-zone-phase08b4d4c.test.ts`
+- `tests/lib/announcements/service.test.ts`
+- `tests/lib/assets/service.test.ts`
+- `tests/lib/authz-matrix-manifest.data.ts`
+- `tests/lib/tutorial/coverage.test.ts`
+- `tests/lib/tutorial/registry.test.ts`
+- `tests/lib/tutorial/tut06-onboarding.test.ts`
+- `tests/lib/tutorial/tut07-dual-modes.test.ts`
+
+### Untracked Files (47)
+- `docs/COMPANY-MAIL-PRODUCTION-CONFIG.md`
+- `docs/context/AUTH.md`
+- `docs/context/COMPANY-MAIL.md`
+- `docs/context/CURRENT-TASK.md`
+- `docs/context/EMPLOYEES.md`
+- `docs/context/INSTITUTE.md`
+- `docs/context/LEAVE-ATTENDANCE.md`
+- `docs/context/OPERATIONS.md`
+- `docs/context/PAYROLL.md`
+- `docs/context/PROJECT-MAP.md`
+- `docs/context/TUTORIALS.md`
+- `docs/SA-02-OWNER-TRANSITION-AND-MAIL.md`
+- `e2e/sa02-super-admin-owner.spec.ts`
+- `e2e/sa03-owner-exclusions.spec.ts`
+- `e2e/sa04-1-display-name.spec.ts`
+- `e2e/sa04-owner-dashboard.spec.ts`
+- `e2e/sa05-company-mail.spec.ts`
+- `prisma/migrations/20261224120000_sa05_company_mail_owner_support/migration.sql`
+- `src/app/(app)/dashboard/owner-charts.tsx`
+- `src/app/(app)/dashboard/owner-charts-loader.tsx`
+- `src/app/(app)/dashboard/owner-dashboard.tsx`
+- `src/app/(app)/dashboard/owner-financial-context.tsx`
+- `src/app/api/dashboard/owner-financials/route.ts`
+- `src/app/api/users/[id]/status/route.ts`
+- `src/app/api/users/super-admins/route.ts`
+- `src/instrumentation.ts`
+- `src/lib/company-mail/background-sync.ts`
+- `src/lib/company-mail/domain-policy.ts`
+- `src/lib/company-mail/sync-schedule.ts`
+- `src/lib/dashboard/owner-metrics.ts`
+- `src/lib/dashboard/owner-queries.ts`
+- `src/lib/display-name.ts`
+- `src/lib/employees/owner-eligibility.ts`
+- `src/lib/greeting.ts`
+- `tests/integration/sa02-super-admin-owner.test.ts`
+- `tests/integration/sa03-1-closure.test.ts`
+- `tests/integration/sa03-owner-exclusions.test.ts`
+- `tests/integration/sa04-1-display-name.test.ts`
+- `tests/integration/sa04-owner-dashboard.test.ts`
+- `tests/integration/sa05-company-mail-owner.test.ts`
+- `tests/lib/company-mail-domain-policy.test.ts`
+- `tests/lib/company-mail-sync-schedule.test.ts`
+- `tests/lib/dashboard/owner-metrics.test.ts`
+- `tests/lib/display-name.test.ts`
+- `tests/lib/greeting.test.ts`
+- `tests/lib/sa02-last-active-guard.test.ts`
+- `tests/lib/tutorial/sa06-owner-tutorials.test.ts`

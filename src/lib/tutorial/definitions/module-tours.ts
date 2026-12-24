@@ -1,6 +1,7 @@
 import type { TutorialDefinition } from '../types'
 
 const ALL_STAFF = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE']
+const NON_OWNER_STAFF = ['COMPANY_ADMIN', 'HR', 'EMPLOYEE']
 const HR_ROLES = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR']
 const ADMIN_ROLES = ['SUPER_ADMIN', 'COMPANY_ADMIN']
 
@@ -115,24 +116,24 @@ export const moduleSpotlightTutorials: TutorialDefinition[] = [
   pageTour({
     id: 'attendance-tour',
     title: 'Attendance & regularisation',
-    description: 'Punch in/out, check daily records, late marks, half-days, and regularisation requests.',
+    description: 'Monitor daily attendance records, late marks, half-days, and regularisation requests.',
     roles: ALL_STAFF,
     route: '/attendance',
     category: 'attendance-leave',
     contextualTags: ['manager', 'shared-employee'],
-    emptyStateNote: 'Works with zero attendance rows. Punch controls appear for eligible employees.',
+    emptyStateNote: 'Works with zero attendance rows. Punch controls appear for eligible employees only.',
     introTitle: 'Attendance Workspace',
     introBody:
-      'Record daily punch-in and punch-out and inspect your monthly status, late marks, and half-day indicators.',
+      'Review daily attendance status, late marks, and half-day indicators. Eligible employees can also punch in and out.',
     actionTitle: 'Regularisation requests',
     actionBody:
-      'If a punch was missed or incorrect, submit a regularisation request within the company regularisation window for review.',
+      'Missed or incorrect punches are submitted by employees within the company window and reviewed by authorized admins.',
   }),
   pageTour({
     id: 'leaves-tour',
     title: 'Leave balances, requests & sandwich rule',
     description: 'View balances, apply for leave, cancel requests, carry-forward, and encashment.',
-    roles: ALL_STAFF,
+    roles: NON_OWNER_STAFF,
     route: '/leaves',
     category: 'attendance-leave',
     contextualTags: ['shared-employee'],
@@ -156,7 +157,7 @@ export const moduleSpotlightTutorials: TutorialDefinition[] = [
     emptyStateNote: 'Empty when no leave or cancellation requests are waiting.',
     introTitle: 'Leave Approvals Queue',
     introBody:
-      'Available to Super Admin and Company Admin only. HR cannot approve or reject leaves.',
+      'Available to Super Admin and Company Admin only. HR cannot approve or reject leaves. Emergency on-behalf leave for owners requires an explicit eligible employee and mandatory reason.',
     actionTitle: 'Atomic review decisions',
     actionBody:
       'Every approve or reject decision updates balances transactionally. Check dates and remaining balance carefully before confirming.',
@@ -198,7 +199,7 @@ export const moduleSpotlightTutorials: TutorialDefinition[] = [
     id: 'salary-zone-tour',
     title: 'SalaryZone (personal salary view)',
     description: 'Self-service access to your own salary summary and printable payslips.',
-    roles: ALL_STAFF,
+    roles: NON_OWNER_STAFF,
     route: '/salary-zone',
     category: 'payroll',
     emptyStateNote: 'Shows an empty state until a salary record or payslip is released for your account.',
@@ -412,15 +413,15 @@ export const moduleSpotlightTutorials: TutorialDefinition[] = [
   pageTour({
     id: 'work-reports-tour',
     title: 'Daily work reports (EOD)',
-    description: 'Submit daily work reports and review direct-report submissions.',
+    description: 'Review employee daily work reports or submit EOD reports when assigned.',
     roles: ALL_STAFF,
     route: '/work-reports',
     category: 'operations',
     contextualTags: ['manager', 'shared-employee'],
-    emptyStateNote: 'Submit your first daily report to start your activity log.',
+    emptyStateNote: 'Empty until employees submit their daily work reports.',
     introTitle: 'Daily Work Reports',
     introBody:
-      'Record completed tasks and blockers each working day. Dates follow your company timezone.',
+      'Track completed tasks and blockers by company timezone. Eligible staff submit daily reports here.',
     actionTitle: 'Independent review',
     actionBody:
       'Managers and admins review submitted reports and add feedback. Users cannot review their own report.',
@@ -443,18 +444,18 @@ export const moduleSpotlightTutorials: TutorialDefinition[] = [
   pageTour({
     id: 'company-mail-tour',
     title: 'Company mail',
-    description: 'Send and review authorized company mailbox messages when enabled.',
+    description: 'Connect approved official Zoho company mailboxes, send from your own mailbox, and monitor company mail (Super Admin).',
     roles: ALL_STAFF,
     route: '/company-mail',
     category: 'operations',
     moduleFlag: 'companyMail',
-    emptyStateNote: 'Requires Company Mail feature flag and an active company assignment.',
+    emptyStateNote: 'Requires ENABLE_COMPANY_MAIL and configured company-specific approved mail domains.',
     introTitle: 'Company Mail',
     introBody:
-      'Only authorized mailbox participants can read messages and attachments.',
-    actionTitle: 'Active assignment guard',
+      'Independent Super Admin owners connect official mailboxes without an Employee record and have read-only monitoring across connected company mailboxes. Staff require an active company assignment.',
+    actionTitle: 'Domain, ownership & unread protection',
     actionBody:
-      'Sending requires an active assignment in the mailbox company and records metadata-only audit entries.',
+      'Only approved exact company domains can connect. Sending, syncing, and disconnecting remain restricted to the mailbox owner. Monitoring never clears another owner’s unread indicator.',
   }),
 
   // --- Account, Admin & Settings ---
@@ -475,18 +476,18 @@ export const moduleSpotlightTutorials: TutorialDefinition[] = [
   }),
   pageTour({
     id: 'accounts-tour',
-    title: 'Accounts & delegated scope',
-    description: 'Provision Company Admin and HR accounts and manage delegated UserCompanyScope.',
+    title: 'Accounts, independent owners & delegated scope',
+    description: 'Create independent Super Admin owners, provision Company Admin/HR accounts, and manage enable/disable controls.',
     roles: ['SUPER_ADMIN'],
     route: '/accounts',
     category: 'account-admin',
     prerequisites: ['At least one active Company record.'],
-    introTitle: 'User Accounts',
+    introTitle: 'User Accounts & Owner Control',
     introBody:
-      'Super Admin provisions Company Admin/HR logins and manages delegated company administration scope.',
-    actionTitle: 'Scope vs employment',
+      'Use Add Super Admin to create User-only owner accounts (no Employee record) with current-password reconfirmation, and provision delegated Company Admin or HR logins.',
+    actionTitle: 'Scope separation & last-active protection',
     actionBody:
-      'Administrative scope (UserCompanyScope) is strictly separate from employment assignment (EmployeeCompanyAssignment).',
+      'Administrative scope (UserCompanyScope) is strictly separate from employment assignment (EmployeeCompanyAssignment). The system prevents disabling the last active Super Admin.',
   }),
   pageTour({
     id: 'settings-employment-tour',
@@ -594,16 +595,16 @@ export const moduleSpotlightTutorials: TutorialDefinition[] = [
   }),
   pageTour({
     id: 'profile-tour',
-    title: 'My Profile, documents & password',
-    description: 'View your profile, manage personal details/documents, and change your password.',
+    title: 'Account & security settings',
+    description: 'Manage your account details and password security.',
     roles: ALL_STAFF,
     route: '/profile',
     category: 'account-admin',
     contextualTags: ['shared-employee'],
-    introTitle: 'My Profile',
+    introTitle: 'Account & Profile',
     introBody:
-      'Review your Overview, Personal details, Employment summary, Documents, and Password tabs.',
-    actionTitle: 'Safe self-service updates',
+      'Super Admins manage owner account details and password security here. Employees also see Employment and Documents tabs.',
+    actionTitle: 'Safe account updates',
     actionBody:
       'Certain identity corrections require approval. Passwords are never displayed or stored in tutorial progress.',
   }),

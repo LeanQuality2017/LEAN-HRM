@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import {
   requireAuth,
@@ -42,6 +43,7 @@ export async function GET(req: Request) {
     const candidates = await db.employee.findMany({
       where: {
         status: 'ACTIVE',
+        ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
         ...(excludeEmployeeId ? { id: { not: excludeEmployeeId } } : {}),
         assignments: { some: assignmentScope },
         ...(q

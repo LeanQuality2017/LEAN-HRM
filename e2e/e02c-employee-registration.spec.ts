@@ -300,7 +300,7 @@ for (const vp of VIEWPORTS) {
         await page.locator('#email').fill('superadmin@unihr.test')
         await page.locator('#password').fill(ROLE_PASSWORD)
         await page.getByRole('button', { name: 'Sign in' }).click()
-        await page.waitForURL((u) => u.pathname === '/companies', { timeout: 30_000 })
+        await page.waitForURL((u) => u.pathname === '/dashboard', { timeout: 30_000 })
 
         await page.goto(`/employees/register?draftId=${encodeURIComponent(draftId)}`, {
           waitUntil: 'networkidle',

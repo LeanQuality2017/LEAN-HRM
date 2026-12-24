@@ -13,7 +13,8 @@ import {
   serializeEmployeeProfile,
 } from '@/lib/employees/profile-policy'
 import { calculateEmployeeProfileCompletion } from '@/lib/employees/profile-completion'
-import { PROFILE_CHANGE_REQUEST_STATUS, ROLE_LABELS, fmtDate } from '@/lib/constants'
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
+import { PROFILE_CHANGE_REQUEST_STATUS, ROLE_LABELS, ROLES, fmtDate } from '@/lib/constants'
 
 export default async function ProfilePage() {
   const session = await getServerSession(authOptions)
@@ -36,8 +37,8 @@ export default async function ProfilePage() {
 
   if (!user) redirect('/login')
 
-  // Employee self-service profile experience (E02D shared workspace)
-  if (user.employee) {
+  // Employee self-service profile experience (E02D shared workspace) — never for SUPER_ADMIN owners
+  if (user.employee && !isOwnerRole(user.role)) {
     const profile = serializeEmployeeProfile(user.employee, null, { isSelf: true })
     if (profile) {
       const completion = calculateEmployeeProfileCompletion({
@@ -83,7 +84,7 @@ export default async function ProfilePage() {
             passwordSlot={
               <div className="max-w-md space-y-3">
                 <h3 className="text-sm font-semibold text-foreground">Password</h3>
-                <ChangePasswordForm />
+                <ChangePasswordForm isSuperAdmin={user.role === ROLES.SUPER_ADMIN} />
               </div>
             }
           />
@@ -116,7 +117,7 @@ export default async function ProfilePage() {
         </CardContent>
       </Card>
 
-      <ProfileForms name={user.name} phone={user.phone ?? ''} email={user.email} />
+      <ProfileForms name={user.name} phone={user.phone ?? ''} email={user.email} isSuperAdmin={user.role === ROLES.SUPER_ADMIN} />
     </div>
   )
 }

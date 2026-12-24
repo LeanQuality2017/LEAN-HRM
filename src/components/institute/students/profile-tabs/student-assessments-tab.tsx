@@ -43,7 +43,7 @@ export function StudentAssessmentsTab({
         data?: StudentAssessmentsResponseData
         error?: string
       }
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || abortRef.current !== controller) return
       if (!res.ok || !json.data) {
         setError(json.error || 'Could not load student assessments.')
         setData(null)
@@ -51,11 +51,11 @@ export function StudentAssessmentsTab({
       }
       setData(json.data)
     } catch (err: unknown) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || abortRef.current !== controller) return
       setError(err instanceof Error ? err.message : 'Network error loading assessments.')
       setData(null)
     } finally {
-      if (!controller.signal.aborted) {
+      if (abortRef.current === controller) {
         setLoading(false)
       }
     }

@@ -134,6 +134,8 @@ export function TutorialProvider({
   enabledModules,
   hasInstituteScope = false,
   companyCount = 1,
+  displayName,
+  greeting,
   children,
 }: {
   role: string
@@ -142,6 +144,8 @@ export function TutorialProvider({
   enabledModules?: TutorialFeatureContext['enabledModules']
   hasInstituteScope?: boolean
   companyCount?: number
+  displayName?: string
+  greeting?: string
   children: React.ReactNode
 }) {
   const pathname = usePathname() || '/'
@@ -186,8 +190,8 @@ export function TutorialProvider({
   )
 
   const onboardingContent = useMemo(
-    () => getOnboardingContent({ role, hasInstituteScope, companyCount }),
-    [role, hasInstituteScope, companyCount]
+    () => getOnboardingContent({ role, hasInstituteScope, companyCount, displayName, greeting }),
+    [role, hasInstituteScope, companyCount, displayName, greeting]
   )
 
   const onboardingKey = useMemo(
@@ -388,12 +392,17 @@ export function TutorialProvider({
     (tutorialId: string): TutorialSessionState | null => {
       const definition = getTutorial(tutorialId)
       if (!definition) return null
-      const resolved = resolveTutorialSteps(definition, { role, pathname })
+      const resolved = resolveTutorialSteps(definition, {
+        role,
+        pathname,
+        displayName,
+        greeting,
+      })
       const steps = resolved.filter((step) => hasVisibleTutorialTarget(step))
       if (steps.length === 0) return null
       return { tutorial: definition, steps, index: 0, pathname }
     },
-    [pathname, role]
+    [pathname, role, displayName, greeting]
   )
 
   const startTutorial = useCallback(
@@ -1235,10 +1244,10 @@ export function TutorialProvider({
           data-module-guide-prompt=""
           role="region"
           aria-label={`Guide available for ${routeModuleTour.title}`}
-          className="fixed bottom-3 left-3 md:left-20 sm:bottom-4 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-xl border border-border bg-card/95 px-3 py-1.5 text-card-foreground shadow-md backdrop-blur"
+          className="fixed bottom-3 left-3 right-3 sm:right-auto md:left-20 sm:bottom-4 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-xl border border-border bg-card/95 px-3 py-1.5 text-card-foreground shadow-md backdrop-blur transition-[left] duration-200 ease-linear motion-reduce:transition-none"
         >
           <CircleHelp className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <span className="truncate text-xs font-medium text-foreground max-w-[180px] sm:max-w-[220px]">
+          <span className="min-w-0 flex-1 sm:flex-initial truncate text-xs font-medium text-foreground sm:max-w-[220px]">
             {routeModuleTour.title}
           </span>
           <Button

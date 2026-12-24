@@ -12,7 +12,7 @@ export const roleDashboardTutorials: TutorialDefinition[] = [
     steps: [
       {
         id: 'ca-welcome',
-        title: 'Your scoped dashboard',
+        title: '{{greeting}}, {{displayName}} · Your scoped dashboard',
         description:
           'Everything here is restricted to your assigned companies. Use the company filter when administering more than one company.',
         target: 'dashboard-welcome',
@@ -70,7 +70,7 @@ export const roleDashboardTutorials: TutorialDefinition[] = [
     steps: [
       {
         id: 'hr-welcome',
-        title: 'HR operations hub',
+        title: '{{greeting}}, {{displayName}} · HR operations hub',
         description:
           'Your view covers only the companies delegated to you. HR cannot approve leave or modify admin-only account settings.',
         target: 'dashboard-welcome',
@@ -129,7 +129,7 @@ export const roleDashboardTutorials: TutorialDefinition[] = [
     steps: [
       {
         id: 'emp-welcome',
-        title: 'Your personal workspace',
+        title: '{{greeting}}, {{displayName}} · Your personal workspace',
         description:
           'Track daily attendance, leave balances, work reports, performance, and your own salary records from one place.',
         target: 'dashboard-welcome',

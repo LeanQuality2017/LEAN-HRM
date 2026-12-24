@@ -26,6 +26,7 @@ import {
 import { executeApprovedLeaveCancellationReconciliation } from '@/lib/leave/cancellation-runner'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
+import { resolveDisplayName } from '@/lib/display-name'
 
 // PATCH /api/leaves/:id - approve/reject/cancel (COMPANY_ADMIN or SUPER_ADMIN only; HR cannot approve/reject)
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -137,6 +138,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (freshLeave.status === LEAVE_STATUS.APPROVED && status === LEAVE_STATUS.APPROVED) {
         throw new ApiError(409, 'Already processed')
       }
+
+      const requesterDisplayName = resolveDisplayName({
+        preferredName: freshLeave.employee.preferredName,
+        firstName: freshLeave.employee.firstName,
+        name: freshLeave.employee.user?.name ?? null,
+        email: freshLeave.employee.user?.email ?? null,
+      })
 
       const year = getLeaveYear(freshLeave.startDate)
       const isUnpaid = freshLeave.leaveType?.isUnpaid ?? false
@@ -491,7 +499,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           data: {
             userId: freshLeave.employee.userId,
             title: 'Leave approved',
-            message: `Your leave (${finalDeductibleDays.toFixed(2)} day(s)) was approved.`,
+            message: `${requesterDisplayName}, your leave (${finalDeductibleDays.toFixed(2)} day(s)) was approved.`,
             link: '/leaves',
           },
         })
@@ -500,7 +508,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           data: {
             userId: freshLeave.employee.userId,
             title: 'Leave rejected',
-            message: body.comment || 'Your leave request was rejected.',
+            message: body.comment
+              ? `${requesterDisplayName}, ${body.comment}`
+              : `${requesterDisplayName}, your leave request was rejected.`,
             link: '/leaves',
           },
         })

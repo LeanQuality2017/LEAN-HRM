@@ -434,7 +434,7 @@ test.describe.serial('PLAY-01 Complete Payroll Visual Walkthrough', () => {
     try {
       // ── 01. Super Admin login and payroll dashboard ──
       logStep('01', 'SUPER_ADMIN', 'Super Admin login and payroll dashboard')
-      await loginViaUI(page, 'superadmin@unihr.test', /\/companies/)
+      await loginViaUI(page, 'superadmin@unihr.test', /\/dashboard/)
       await pauseToObserve(page, 1000)
       await page.goto('/payroll', { waitUntil: 'networkidle' })
       await expect(page.getByRole('heading', { level: 1, name: 'Payroll' })).toBeVisible()

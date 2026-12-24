@@ -136,8 +136,14 @@ export async function POST(req: Request) {
     // COMPANY_ADMIN may create only HR/EMPLOYEE within own scope.
     // Any attempt by HR or lower to specify role -> 403.
     const targetRole = body.role ?? 'EMPLOYEE'
+    if (targetRole === ROLES.SUPER_ADMIN) {
+      throw new ApiError(
+        403,
+        'Forbidden: Super Admin owner accounts are independent of employee records. Use Accounts > Add Super Admin.'
+      )
+    }
     if (auth.role === 'SUPER_ADMIN') {
-      // Allowed
+      // Allowed (HR, COMPANY_ADMIN, EMPLOYEE)
     } else if (auth.role === 'COMPANY_ADMIN') {
       if (!['HR', 'EMPLOYEE'].includes(targetRole)) {
         throw new ApiError(403, 'Forbidden: Company Admin may create only HR or Employee roles')
@@ -328,9 +334,11 @@ export async function PATCH(req: Request) {
         }
       }
 
-      // Correction C: Complete NEW-01 Self-Edit Restrictions (HR + COMPANY_ADMIN)
-      // HR and COMPANY_ADMIN users must not edit their own sensitive employee fields through administrative management endpoints
+      // Correction C: Complete NEW-01 Self-Edit Restrictions (ALL roles including SUPER_ADMIN for baseSalary)
       const isSelf = auth.userId === employee.userId || (auth.employeeId && auth.employeeId === employee.id)
+      if (isSelf && body.baseSalary !== undefined) {
+        throw new ApiError(403, `Forbidden: ${auth.role} cannot self-modify sensitive field 'baseSalary'`)
+      }
       if (isSelf && auth.role !== 'SUPER_ADMIN') {
         const forbiddenSelfFields = [
           'baseSalary',
@@ -395,6 +403,12 @@ export async function PATCH(req: Request) {
       let syncAdminScopes: string[] | null = null
 
       if (newRole !== undefined && newRole !== currentRole) {
+        if (newRole === ROLES.SUPER_ADMIN && currentRole !== ROLES.SUPER_ADMIN) {
+          throw new ApiError(
+            403,
+            'Forbidden: ordinary employees cannot be converted into Super Admin owner accounts.'
+          )
+        }
         if (auth.role === 'SUPER_ADMIN') {
           // Allowed
         } else if (auth.role === 'COMPANY_ADMIN') {

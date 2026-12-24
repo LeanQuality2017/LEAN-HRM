@@ -515,7 +515,10 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
         where: {
           isActive: true,
           role: { in: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'] },
-          employee: { assignments: { some: { companyId: 'comp_a', isActive: true } } },
+          OR: [
+            { role: 'SUPER_ADMIN' },
+            { employee: { assignments: { some: { companyId: 'comp_a', isActive: true } } } },
+          ],
         },
         select: { id: true },
       })

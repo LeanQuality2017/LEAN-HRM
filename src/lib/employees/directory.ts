@@ -1,3 +1,4 @@
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { ApiError, assertCompanyInScope, getAdministeredCompanyIds, type AuthContext } from '@/lib/api-auth'
@@ -213,7 +214,7 @@ export async function buildEmployeeDirectoryWhere(
     assertCompanyInScope(query.companyId, administeredIds)
   }
 
-  const andClauses: Prisma.EmployeeWhereInput[] = []
+  const andClauses: Prisma.EmployeeWhereInput[] = [EXCLUDE_OWNER_EMPLOYEE_WHERE]
 
   // Status filter (defaults to ACTIVE)
   if (query.status !== 'ALL') {

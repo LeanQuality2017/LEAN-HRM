@@ -9,7 +9,17 @@ import { Label } from '@/components/ui/label'
 import { toast } from '@/hooks/use-toast'
 import { Loader2, Save } from 'lucide-react'
 
-export function ProfileForms({ name, phone, email }: { name: string; phone: string; email: string }) {
+export function ProfileForms({
+  name,
+  phone,
+  email,
+  isSuperAdmin = false,
+}: {
+  name: string
+  phone: string
+  email: string
+  isSuperAdmin?: boolean
+}) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [infoError, setInfoError] = useState<string | null>(null)
@@ -63,14 +73,14 @@ export function ProfileForms({ name, phone, email }: { name: string; phone: stri
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-sm">Password</CardTitle></CardHeader>
         <CardContent>
-          <ChangePasswordForm />
+          <ChangePasswordForm isSuperAdmin={isSuperAdmin} />
         </CardContent>
       </Card>
     </div>
   )
 }
 
-export function ChangePasswordForm() {
+export function ChangePasswordForm({ isSuperAdmin = false }: { isSuperAdmin?: boolean } = {}) {
   const router = useRouter()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -170,7 +180,9 @@ export function ChangePasswordForm() {
         />
       </div>
       <p className="text-xs text-muted-foreground">
-        Forgot your password? Contact the Super Admin to request an administrative reset.
+        {isSuperAdmin
+          ? 'Use another active Super Admin account or the authorized recovery procedure if you lose access.'
+          : 'Forgot your password? Contact the Super Admin to request an administrative reset.'}
       </p>
       <Button type="submit" disabled={saving} className="min-h-11">
         {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />} Change Password

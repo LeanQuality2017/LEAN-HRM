@@ -6,6 +6,12 @@ import { isCompanyMailEnabled } from '@/lib/feature-gates'
 export const COMPANY_MAIL_DISCLOSURE_TEXT =
   'This mailbox connection is for work email only. By connecting your company Zoho Mail account, you acknowledge that SUPER_ADMIN may search and view message metadata, message content, and attachments within authorized company scope.'
 
+export interface CompanyMailActor {
+  auth: AuthContext
+  employeeId: string | null
+  isIndependentOwner: boolean
+}
+
 export function requireCompanyMailEnabled(): void {
   if (!isCompanyMailEnabled()) {
     throw new ApiError(404, 'Company Mail module is disabled')
@@ -25,6 +31,33 @@ export async function requireCompanyMailActor(): Promise<AuthContext> {
   }
 
   return auth
+}
+
+/**
+ * Resolves the mailbox actor identity without requiring an Employee record for
+ * independent SUPER_ADMIN owners. Ordinary staff still require an ACTIVE
+ * Employee and an active company assignment for connection/send flows.
+ */
+export async function resolveCompanyMailActor(): Promise<CompanyMailActor> {
+  const auth = await requireCompanyMailActor()
+
+  if (auth.employeeId) {
+    const employeeId = await requireActiveEmployeeId(auth)
+    return { auth, employeeId, isIndependentOwner: false }
+  }
+
+  if (auth.role === ROLES.SUPER_ADMIN) {
+    const user = await db.user.findUnique({
+      where: { id: auth.userId },
+      select: { isActive: true, role: true },
+    })
+    if (!user || !user.isActive || user.role !== ROLES.SUPER_ADMIN) {
+      throw new ApiError(403, 'Forbidden: active SUPER_ADMIN account is required for Company Mail')
+    }
+    return { auth, employeeId: null, isIndependentOwner: true }
+  }
+
+  throw new ApiError(403, 'Forbidden: active employee record is required for Company Mail')
 }
 
 export async function requireActiveEmployeeId(auth: AuthContext): Promise<string> {
@@ -66,6 +99,53 @@ export async function assertEmployeeAssignedToCompany(employeeId: string, compan
   }
 }
 
+export async function assertCompanyMailCompanyAuthorized(
+  actor: CompanyMailActor,
+  companyId: string
+): Promise<void> {
+  if (actor.employeeId) {
+    await assertEmployeeAssignedToCompany(actor.employeeId, companyId)
+    return
+  }
+
+  // Independent SUPER_ADMIN has global administrative scope, limited to active companies.
+  const company = await db.company.findUnique({
+    where: { id: companyId },
+    select: { isActive: true },
+  })
+  if (!company || !company.isActive) {
+    throw new ApiError(403, 'Forbidden: company is not active or out of scope')
+  }
+}
+
+export function isMailboxOwnedByActor(
+  actor: CompanyMailActor,
+  account: { userId: string; employeeId: string | null }
+): boolean {
+  if (actor.employeeId) {
+    return account.employeeId === actor.employeeId
+  }
+  return (
+    actor.isIndependentOwner &&
+    account.employeeId === null &&
+    account.userId === actor.auth.userId
+  )
+}
+
+export function isMailboxOwnedByAuth(
+  auth: AuthContext,
+  account: { userId: string; employeeId: string | null }
+): boolean {
+  if (auth.employeeId) {
+    return account.employeeId === auth.employeeId
+  }
+  return (
+    auth.role === ROLES.SUPER_ADMIN &&
+    account.employeeId === null &&
+    account.userId === auth.userId
+  )
+}
+
 export function isMailboxParticipant(
   message: {
     fromAddress: string
@@ -86,13 +166,14 @@ export async function canAccessMailMessage(
   auth: AuthContext,
   message: {
     companyId: string
-    employeeId: string
+    employeeId: string | null
     fromAddress: string
     toAddresses: string[]
     ccAddresses: string[]
     mailAccount: {
-      employeeId: string
+      employeeId: string | null
       mailboxEmail: string
+      userId?: string
     }
   }
 ): Promise<boolean> {
@@ -101,6 +182,7 @@ export async function canAccessMailMessage(
   }
 
   if (auth.role === ROLES.SUPER_ADMIN) {
+    // Global monitoring across connected official company mailboxes, scoped by company.
     const adminCompanyIds = await getAdministeredCompanyIds(auth)
     if (adminCompanyIds === null) return true
     return adminCompanyIds.includes(message.companyId)

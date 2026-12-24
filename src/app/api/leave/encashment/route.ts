@@ -13,6 +13,7 @@ import {
   LEAVE_ENCASHMENT_STATUS,
   LEAVE_STATUS,
 } from '@/lib/constants'
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { logAudit } from '@/lib/audit'
 import { validateBody, leaveEncashmentCreateSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
@@ -92,12 +93,28 @@ export async function POST(req: Request) {
     const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
     const body = validateBody(leaveEncashmentCreateSchema, await req.json())
 
-    let targetEmployeeId = auth.employeeId
+    let targetEmployeeId = isOwnerRole(auth.role) ? null : auth.employeeId
     if (HR_ROLES.includes(auth.role) && body.employeeId) {
       targetEmployeeId = body.employeeId
     }
     if (!targetEmployeeId) {
-      throw new ApiError(400, 'Not an employee account')
+      throw new ApiError(
+        isOwnerRole(auth.role) ? 403 : 400,
+        isOwnerRole(auth.role)
+          ? 'Forbidden: business owner accounts are excluded from personal leave encashment'
+          : 'Not an employee account'
+      )
+    }
+
+    const encashmentTarget = await db.employee.findUnique({
+      where: { id: targetEmployeeId },
+      select: { id: true, user: { select: { role: true } } },
+    })
+    if (!encashmentTarget) {
+      throw new ApiError(404, 'Employee not found')
+    }
+    if (isOwnerRole(encashmentTarget.user.role)) {
+      throw new ApiError(403, 'Forbidden: business owner accounts are excluded from leave encashment')
     }
 
     const requestedDays = toDecimal(body.days)

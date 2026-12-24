@@ -2469,7 +2469,7 @@ model CompanyMailOAuthState {
   id                   String    @id @default(cuid())
   stateHash            String    @unique
   userId               String
-  employeeId           String
+  employeeId           String?
   companyId            String
   zohoRegion           String
   disclosureAcceptedAt DateTime
@@ -2477,9 +2477,9 @@ model CompanyMailOAuthState {
   consumedAt           DateTime?
   createdAt            DateTime  @default(now())
 
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
   @@index([expiresAt])
@@ -2488,7 +2488,7 @@ model CompanyMailOAuthState {
 model CompanyMailAccount {
   id                   String    @id @default(cuid())
   companyId            String
-  employeeId           String
+  employeeId           String?
   userId               String
   zohoAccountId        String
   zohoRegion           String
@@ -2503,26 +2503,30 @@ model CompanyMailAccount {
   lastSyncedAt         DateTime?
   lastSyncStatus       String    @default("IDLE") // IDLE | SUCCESS | FAILED
   lastSyncError        String?
+  syncLockToken        String?
+  syncLockedAt         DateTime?
   disconnectedAt       DateTime?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
   company  Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee Employee?            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages CompanyMailMessage[]
 
   @@unique([employeeId, companyId])
+  @@unique([userId, companyId])
   @@index([companyId, status])
   @@index([userId])
   @@index([mailboxEmail])
+  @@index([status, lastSyncedAt])
 }
 
 model CompanyMailMessage {
   id             String   @id @default(cuid())
   mailAccountId  String
   companyId      String
-  employeeId     String
+  employeeId     String?
   zohoMessageId  String
   zohoFolderId   String
   folder         String   // INBOX | SENT
@@ -2531,6 +2535,7 @@ model CompanyMailMessage {
   ccAddresses    String[] @default([])
   subject        String
   hasAttachments Boolean  @default(false)
+  isRead         Boolean  @default(true)
   messageDate    DateTime
   syncStatus     String   @default("SYNCED") // SYNCED | SENT_VIA_HRMS
   createdAt      DateTime @default(now())
@@ -2538,12 +2543,13 @@ model CompanyMailMessage {
 
   mailAccount CompanyMailAccount @relation(fields: [mailAccountId], references: [id], onDelete: Cascade)
   company     Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee    Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employee    Employee?          @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([mailAccountId, zohoMessageId])
   @@index([companyId, messageDate])
   @@index([employeeId, messageDate])
   @@index([mailAccountId, folder, messageDate])
+  @@index([mailAccountId, isRead])
 }
 
 // ============ ASSET REGISTER ============

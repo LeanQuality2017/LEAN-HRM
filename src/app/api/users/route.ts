@@ -28,6 +28,12 @@ export async function POST(req: Request) {
     if (!isProvisionableRole(role)) {
       throw new ApiError(403, 'Forbidden: student login accounts are disabled')
     }
+    if (role === ROLES.SUPER_ADMIN && employee.user.role !== ROLES.SUPER_ADMIN) {
+      throw new ApiError(
+        403,
+        'Forbidden: Super Admin owner accounts must be created via the dedicated independent owner workflow'
+      )
+    }
 
     const adminScopes = Array.from(new Set(body.administeredCompanyIds ?? []))
     for (const cid of adminScopes) {

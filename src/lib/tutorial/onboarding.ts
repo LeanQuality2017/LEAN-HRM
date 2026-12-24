@@ -111,9 +111,23 @@ export function getOnboardingContent(params: {
   role: string
   hasInstituteScope?: boolean
   companyCount?: number
+  displayName?: string | null
+  greeting?: string | null
 }): OnboardingContent {
-  const { role, hasInstituteScope = false, companyCount = 1 } = params
+  const {
+    role,
+    hasInstituteScope = false,
+    companyCount = 1,
+    displayName = null,
+    greeting = null,
+  } = params
   const contextualNotes: string[] = []
+  const safeDisplayName = typeof displayName === 'string' ? displayName.trim() : ''
+  const safeGreeting = typeof greeting === 'string' && greeting.trim() ? greeting.trim() : 'Welcome back'
+  const personalized = safeDisplayName.length > 0
+  const title = personalized ? `${safeGreeting}, ${safeDisplayName}!` : 'Welcome to LEAN CUBE!'
+  const withBrand = (subtitle: string) =>
+    personalized ? `Welcome to LEAN CUBE! ${subtitle}` : subtitle
 
   if (companyCount > 1 && role === 'EMPLOYEE') {
     contextualNotes.push(
@@ -127,26 +141,31 @@ export function getOnboardingContent(params: {
         : 'YBW Institute access: you can manage the full student, course, batch, fee, assessment, and placement pipeline.'
     )
   }
-  if (role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN') {
+  if (role === 'COMPANY_ADMIN') {
     contextualNotes.push(
       'Reporting managers review direct-report work reports and receive leave notifications within authorized company scope.'
+    )
+  }
+  if (role === 'SUPER_ADMIN') {
+    contextualNotes.push(
+      'Owner workspace: no personal attendance, leave, salary, or EOD report duties apply. Financial amounts stay masked until you click Reveal amounts.'
     )
   }
 
   switch (role) {
     case 'SUPER_ADMIN':
       return {
-        title: 'Welcome to LEAN CUBE!',
-        subtitle: "Let's set up your organization together.",
+        title,
+        subtitle: withBrand("Let's set up your organization together."),
         primaryActionLabel: 'Start Guided Setup',
         launchMode: 'mission',
         responsibilities: [
-          'Review preserved companies, departments, designations, shifts, holidays, and week-off policies.',
-          'Register employees, provision Company Admin and HR accounts, and approve lifecycle requests.',
-          'Verify leave approvals, payroll policy readiness, and audit history.',
+          'Monitor consolidated KPIs, company comparison, analytics charts, and pending approvals from the Owner Dashboard.',
+          'Register employees, create independent Super Admin or delegated Company Admin/HR accounts, and manage approvals including emergency on-behalf leave.',
+          'Review administrative settings, official Company Mail monitoring, payroll readiness, and audit history.',
         ],
         firstActions: [
-          'Start Guided Setup walks through your organization checklist step by step.',
+          'Start Guided Setup walks through your organization checklist step by step (Explore or Practice mode).',
           'Use the Learn button in the header anytime to resume or replay guides.',
         ],
         recommendedTutorialId: 'super-admin-dashboard',
@@ -155,8 +174,8 @@ export function getOnboardingContent(params: {
       }
     case 'COMPANY_ADMIN':
       return {
-        title: 'Welcome to LEAN CUBE!',
-        subtitle: "Let's orient your Company Admin workspace.",
+        title,
+        subtitle: withBrand("Let's orient your Company Admin workspace."),
         primaryActionLabel: 'Start Guided Tour',
         launchMode: 'tutorial',
         responsibilities: [
@@ -174,8 +193,8 @@ export function getOnboardingContent(params: {
       }
     case 'HR':
       return {
-        title: 'Welcome to LEAN CUBE!',
-        subtitle: "Let's walk through your HR operations workspace.",
+        title,
+        subtitle: withBrand("Let's walk through your HR operations workspace."),
         primaryActionLabel: 'Start Guided Tour',
         launchMode: 'tutorial',
         responsibilities: [
@@ -193,8 +212,8 @@ export function getOnboardingContent(params: {
       }
     default:
       return {
-        title: 'Welcome to LEAN CUBE!',
-        subtitle: "Let's explore your employee self-service workspace.",
+        title,
+        subtitle: withBrand("Let's explore your employee self-service workspace."),
         primaryActionLabel: 'Start Guided Tour',
         launchMode: 'tutorial',
         responsibilities: [

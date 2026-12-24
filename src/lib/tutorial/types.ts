@@ -30,6 +30,8 @@ export interface TutorialFeatureContext {
 export interface TutorialContext {
   role: string
   pathname: string
+  displayName?: string
+  greeting?: string
 }
 
 export interface TutorialStep {

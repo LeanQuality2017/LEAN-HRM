@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import { ApiError } from '@/lib/api-auth'
 import { getWorkingDaysInRange } from '@/lib/calendar'
@@ -52,12 +53,13 @@ export async function getUnresolvedAttendanceExceptions(
     return []
   }
 
-  // Active employees assigned to this company (or custom test list)
+  // Active employees assigned to this company (exclude SUPER_ADMIN owners; preserve custom test list)
   const employees: EmployeeExceptionFilterInput[] =
     customEmployees ||
     (await client.employee.findMany({
       where: {
         assignments: { some: { companyId } },
+        ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
         OR: [
           { status: 'ACTIVE' },
           { exitDate: { gte: monthStart } },

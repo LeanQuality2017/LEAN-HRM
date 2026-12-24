@@ -1,3 +1,4 @@
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { ApiError, assertCompanyInScope } from '@/lib/api-auth'
@@ -301,6 +302,7 @@ export async function getAssetsPageData(
       ? db.employee.findMany({
           where: {
             status: 'ACTIVE',
+            ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
             assignments: { some: { companyId: { in: allowedCompanyIds } } },
           },
           orderBy: { employeeCode: 'asc' },

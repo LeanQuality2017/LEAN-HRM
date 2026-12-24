@@ -8,6 +8,8 @@ import { isInstituteModuleVisible } from '@/lib/nav'
 import { assertPageAccess } from '@/lib/page-guard'
 import { AppShell } from '@/components/app-shell'
 import { TutorialProvider } from '@/components/tutorial/tutorial-provider'
+import { resolveDisplayName } from '@/lib/display-name'
+import { getTimeZoneGreeting } from '@/lib/greeting'
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -30,10 +32,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   // SUPER_ADMIN sees every company; others see their assigned/scoped ones
-  const loadCompanies = async (): Promise<{ id: string; name: string; code: string; type: string }[]> => {
+  const loadCompanies = async (): Promise<
+    { id: string; name: string; code: string; type: string; timezone: string }[]
+  > => {
     if (live.role === 'SUPER_ADMIN') {
       return db.company.findMany({
-        select: { id: true, name: true, code: true, type: true },
+        select: { id: true, name: true, code: true, type: true, timezone: true },
         orderBy: { createdAt: 'asc' },
       })
     }
@@ -45,7 +49,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (scopedIds && scopedIds.length > 0) {
       return db.company.findMany({
         where: { id: { in: scopedIds } },
-        select: { id: true, name: true, code: true, type: true },
+        select: { id: true, name: true, code: true, type: true, timezone: true },
         orderBy: { createdAt: 'asc' },
       })
     }
@@ -63,6 +67,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     companyMail: isCompanyMailEnabled(),
   }
 
+  const displayName = resolveDisplayName({
+    preferredName: live.employee?.preferredName ?? null,
+    firstName: live.employee?.firstName ?? null,
+    name: live.name ?? '',
+    email: session.user.email ?? live.email ?? '',
+  })
+  const greeting = getTimeZoneGreeting(companies[0]?.timezone ?? null)
+
   return (
     <TutorialProvider
       role={live.role}
@@ -71,12 +83,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       enabledModules={enabledModules}
       hasInstituteScope={enabledModules.institute}
       companyCount={companies.length}
+      displayName={displayName}
+      greeting={greeting}
     >
       <AppShell
         user={{
           id: live.id,
           name: live.name ?? '',
-          email: session.user.email ?? '',
+          displayName,
+          email: session.user.email ?? live.email ?? '',
           role: live.role,
           employeeCode: session.user.employeeCode,
         }}

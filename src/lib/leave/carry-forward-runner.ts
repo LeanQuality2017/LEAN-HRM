@@ -1,3 +1,4 @@
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { AUDIT_ACTIONS, LEAVE_ACCRUAL_ENTRY_TYPE, LEAVE_STATUS } from '@/lib/constants'
@@ -46,6 +47,7 @@ export async function runMonthlyCarryForward(
       where: {
         status: 'ACTIVE',
         assignments: { some: { companyId, isActive: true } },
+        ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
       },
       select: { id: true },
     }),

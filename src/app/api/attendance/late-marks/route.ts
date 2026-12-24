@@ -9,6 +9,7 @@ import {
 import { HR_ROLES, ROLES } from '@/lib/constants'
 import { computeMonthlyLateMarkSummary, resolveAttendanceCompanyId } from '@/lib/attendance'
 import { DEFAULT_TIMEZONE, toZonedParts } from '@/lib/shared/timezone'
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 
 // GET /api/attendance/late-marks?companyId=&year=&month=&employeeId=
 export async function GET(req: Request) {
@@ -17,9 +18,10 @@ export async function GET(req: Request) {
     const url = new URL(req.url)
     const isHr = HR_ROLES.includes(auth.role)
 
-    let targetEmployeeId = auth.employeeId
-    if (isHr && url.searchParams.get('employeeId')) {
-      targetEmployeeId = url.searchParams.get('employeeId')!.trim()
+    const explicitEmployeeId = url.searchParams.get('employeeId')?.trim() || ''
+    let targetEmployeeId = isOwnerRole(auth.role) ? null : auth.employeeId
+    if (isHr && explicitEmployeeId) {
+      targetEmployeeId = explicitEmployeeId
     }
     if (!targetEmployeeId) {
       return Response.json({

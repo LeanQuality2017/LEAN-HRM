@@ -1,3 +1,4 @@
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import {
   ApiError,
@@ -60,6 +61,7 @@ export async function createTrainingRecord(
         id: true,
         employeeCode: true,
         status: true,
+        user: { select: { role: true } },
         assignments: {
           where: { companyId: body.companyId, isActive: true },
           select: { id: true },
@@ -73,6 +75,9 @@ export async function createTrainingRecord(
   }
   if (!employee) {
     throw new ApiError(404, 'Employee not found')
+  }
+  if (isOwnerRole(employee.user?.role)) {
+    throw new ApiError(403, 'Forbidden: business owner accounts are excluded from employee training assignments')
   }
   if (employee.status !== 'ACTIVE') {
     throw new ApiError(409, 'Cannot assign training to an inactive employee')

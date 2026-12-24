@@ -1,3 +1,4 @@
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import {
   requireAuth,
@@ -51,6 +52,7 @@ export async function POST(
         select: {
           id: true,
           userId: true,
+          user: { select: { role: true } },
           employeeCode: true,
           probationStatus: true,
           probationStartDate: true,
@@ -58,6 +60,9 @@ export async function POST(
         },
       })
       if (!employee) throw new ApiError(404, 'Employee not found')
+      if (isOwnerRole(employee.user.role)) {
+        throw new ApiError(403, 'Forbidden: business owner accounts are excluded from probation workflows')
+      }
 
       if (auth.userId === employee.userId || auth.employeeId === employee.id) {
         throw new ApiError(403, 'Forbidden: cannot recommend your own probation action')

@@ -67,6 +67,10 @@ describe('Company Mail (Zoho OAuth, Metadata-Only, RBAC & Isolation)', () => {
     })
     companyAId = cA.id
     companyBId = cB.id
+    process.env.COMPANY_MAIL_ALLOWED_DOMAINS = JSON.stringify({
+      [cA.code]: ['company-a.example'],
+      [cB.code]: ['company-b.example'],
+    })
 
     const sa = await db.user.create({
       data: {
@@ -309,6 +313,26 @@ describe('Company Mail (Zoho OAuth, Metadata-Only, RBAC & Isolation)', () => {
     expect(storedAccount!.refreshTokenEnc).not.toContain('zoho-refresh-tok-1')
 
     // Shared mailbox prevention: emp2 tries to connect same Zoho accountId -> 409
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/oauth/v2/token')) {
+          return Response.json({
+            access_token: 'zoho-access-tok-2',
+            refresh_token: 'zoho-refresh-tok-2',
+            expires_in: 3600,
+            scope: ZOHO_MAIL_SCOPES.join(','),
+          })
+        }
+        if (url.includes('/api/accounts')) {
+          return Response.json({
+            data: [{ accountId: 'zoho-acc-emp1', primaryEmailAddress: `emp2-${runId}@company-b.example` }],
+          })
+        }
+        return new Response('Not found', { status: 404 })
+      })
+    )
     currentSessionUserId = emp2UserId
     const e2Connect = await connectPOST(
       new Request('http://localhost:3001/api/company-mail/connect', {

@@ -19,13 +19,24 @@ const {
     notification: { findMany: vi.fn() },
     announcement: { findMany: vi.fn() },
     employee: { count: vi.fn() },
-    attendance: { count: vi.fn(), findUnique: vi.fn(), groupBy: vi.fn() },
-    leaveRequest: { count: vi.fn() },
+    employeeCompanyAssignment: { findMany: vi.fn() },
+    employeeExitRecord: { findMany: vi.fn() },
+    employeeResignationRequest: { findMany: vi.fn() },
+    employeeActivationRequest: { count: vi.fn() },
+    probationActionRequest: { count: vi.fn() },
+    employeeProfileChangeRequest: { count: vi.fn() },
+    salaryStructureProposal: { count: vi.fn() },
+    payrollRun: { findMany: vi.fn() },
+    auditLog: { findMany: vi.fn() },
+    attendance: { count: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), groupBy: vi.fn() },
+    leaveRequest: { count: vi.fn(), findMany: vi.fn() },
     dailyWorkReport: { count: vi.fn(), findMany: vi.fn() },
     jobOpening: { count: vi.fn() },
     jobApplication: { count: vi.fn() },
     fullAndFinalCase: { count: vi.fn() },
     student: { count: vi.fn() },
+    studentEnrollment: { count: vi.fn() },
+    placementInterview: { count: vi.fn() },
     company: { count: vi.fn(), findUnique: vi.fn(), findMany: vi.fn() },
     kPI: { findMany: vi.fn() },
   }
@@ -113,19 +124,35 @@ function setupBaseCounts() {
   mockDb.notification.findMany.mockResolvedValue([])
   mockDb.announcement.findMany.mockResolvedValue([])
   mockDb.employee.count.mockResolvedValue(5)
+  mockDb.employeeCompanyAssignment.findMany.mockResolvedValue([])
+  mockDb.employeeExitRecord.findMany.mockResolvedValue([])
+  mockDb.employeeResignationRequest.findMany.mockResolvedValue([])
+  mockDb.employeeActivationRequest.count.mockResolvedValue(0)
+  mockDb.probationActionRequest.count.mockResolvedValue(0)
+  mockDb.employeeProfileChangeRequest.count.mockResolvedValue(0)
+  mockDb.salaryStructureProposal.count.mockResolvedValue(0)
+  mockDb.payrollRun.findMany.mockResolvedValue([])
+  mockDb.auditLog.findMany.mockResolvedValue([])
   mockDb.attendance.count.mockResolvedValue(3)
   mockDb.attendance.findUnique.mockResolvedValue(null)
+  mockDb.attendance.findMany.mockResolvedValue([])
   mockDb.attendance.groupBy.mockResolvedValue([])
   mockDb.leaveRequest.count.mockResolvedValue(1)
+  mockDb.leaveRequest.findMany.mockResolvedValue([])
   mockDb.dailyWorkReport.count.mockResolvedValue(0)
   mockDb.dailyWorkReport.findMany.mockResolvedValue([])
   mockDb.jobOpening.count.mockResolvedValue(2)
   mockDb.jobApplication.count.mockResolvedValue(4)
   mockDb.company.count.mockResolvedValue(0)
   mockDb.company.findUnique.mockResolvedValue({ timezone: 'Asia/Kolkata' })
-  mockDb.company.findMany.mockResolvedValue([])
+  mockDb.company.findMany.mockResolvedValue([
+    { id: 'comp_a', code: 'A', name: 'Company A', type: 'NORMAL', timezone: 'Asia/Kolkata', _count: { assignments: 0 } },
+  ])
   mockDb.kPI.findMany.mockResolvedValue([])
   mockDb.fullAndFinalCase.count.mockResolvedValue(0)
+  mockDb.student.count.mockResolvedValue(0)
+  mockDb.studentEnrollment.count.mockResolvedValue(0)
+  mockDb.placementInterview.count.mockResolvedValue(0)
 }
 
 describe('DashboardPage — Open exit / F&F cases count', () => {
@@ -176,9 +203,9 @@ describe('DashboardPage — Open exit / F&F cases count', () => {
 
     expect(mockDb.fullAndFinalCase.count).toHaveBeenCalledTimes(1)
     expect(mockDb.fullAndFinalCase.count).toHaveBeenCalledWith({
-      where: { status: { not: 'PAID' } },
+      where: { status: { not: 'PAID' }, companyId: { in: ['comp_a'] } },
     })
-    expect(html).toContain('Open exit / F&amp;F cases')
+    expect(html).toContain('Full &amp; Final cases')
     expect(html).toContain('href="/payroll/settlement"')
     expect(html).toContain('>7<')
     expect(html).not.toContain('₹')

@@ -32,6 +32,19 @@ Follow this precedence order without exception:
 
 ## Efficiency & Behavioral Principles
 
+### Permanent Context Management (`docs/context/`) — Codex, Antigravity & OpenCode
+Shared lightweight Markdown knowledge files live under `docs/context/` (`PROJECT-MAP.md`, `CURRENT-TASK.md`, `AUTH.md`, `EMPLOYEES.md`, `LEAVE-ATTENDANCE.md`, `PAYROLL.md`, `INSTITUTE.md`, `COMPANY-MAIL.md`, `TUTORIALS.md`, `OPERATIONS.md`). Use them across every worktree:
+1. Read `docs/context/PROJECT-MAP.md` and `docs/context/CURRENT-TASK.md` first at task start.
+2. Load only the relevant module context file(s) and required source files.
+3. Inspect additional dependencies only when justified by the active task.
+4. Never repeatedly scan unrelated modules or reload unchanged context.
+5. Treat summaries as navigation aids only; live source code, `prisma/schema.prisma`, and latest owner decisions remain authoritative.
+6. Run targeted checks during implementation and appropriate consolidated verification after final changes.
+7. Update only affected `docs/context/*.md` files (and `CURRENT-TASK.md`) after each verified task.
+8. Keep reports concise — no repeated history, raw log dumps, or unnecessary explanations.
+9. Apply available prompt-engineering and token-optimization guidance (structured concise briefs, targeted reads, no redundant restatements) without skipping safety checks.
+10. Preserve all engineering, authorization, tenant-scoping, financial-privacy, and safety requirements below.
+
 ### Efficiency Guidelines
 - **Token-Efficient Execution**: Be concise and targeted. Focus on what directly serves the task.
 - **Appropriate Reading Scope**: Read files necessary and appropriate to the task scope. Do not enforce arbitrary read caps that compromise context or safety.

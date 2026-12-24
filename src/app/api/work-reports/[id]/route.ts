@@ -3,6 +3,7 @@ import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScop
 import { MANAGEMENT_ROLES, REPORT_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, workReportReviewSchema } from '@/lib/validation'
+import { resolveDisplayName } from '@/lib/display-name'
 
 // PATCH /api/work-reports/:id - manager review comment (marks REVIEWED)
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -12,7 +13,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!id) throw new ApiError(400, 'id required')
     const body = validateBody(workReportReviewSchema, await req.json())
 
-    const report = await db.dailyWorkReport.findUnique({ where: { id }, include: { employee: true } })
+    const report = await db.dailyWorkReport.findUnique({
+      where: { id },
+      include: { employee: { include: { user: { select: { name: true, email: true } } } } },
+    })
     if (!report) throw new ApiError(404, 'Report not found')
 
     if (report.employee.userId === auth.userId) {
@@ -23,6 +27,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     assertCompanyInScope(report.companyId, scopedIds)
 
 
+
+    const displayName = resolveDisplayName({
+      preferredName: report.employee.preferredName,
+      firstName: report.employee.firstName,
+      name: report.employee.user?.name ?? null,
+      email: report.employee.user?.email ?? null,
+    })
 
     const { updated, comment } = await db.$transaction(async (tx) => {
       const comm = await tx.workReportComment.create({
@@ -36,7 +47,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         data: {
           userId: report.employee.userId,
           title: 'Work report reviewed',
-          message: body.comment,
+          message: `${displayName}, your work report was reviewed: ${body.comment}`,
           link: '/work-reports',
         },
       })

@@ -5,9 +5,8 @@ import { validateBody } from '@/lib/validation'
 import { logAudit } from '@/lib/audit'
 import { AUDIT_ACTIONS } from '@/lib/constants'
 import {
-  assertEmployeeAssignedToCompany,
-  requireActiveEmployeeId,
-  requireCompanyMailActor,
+  assertCompanyMailCompanyAuthorized,
+  resolveCompanyMailActor,
 } from '@/lib/company-mail/authz'
 import { generateOAuthStateToken, hashOAuthState } from '@/lib/company-mail/crypto'
 import { buildZohoAuthUrl, getZohoRegion } from '@/lib/company-mail/zoho'
@@ -23,14 +22,13 @@ const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
 
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireCompanyMailActor()
-    const employeeId = await requireActiveEmployeeId(auth)
+    const actor = await resolveCompanyMailActor()
     const raw = await req.json().catch(() => {
       throw new ApiError(400, 'Invalid JSON body')
     })
     const body = validateBody(connectSchema, raw)
 
-    await assertEmployeeAssignedToCompany(employeeId, body.companyId)
+    await assertCompanyMailCompanyAuthorized(actor, body.companyId)
 
     const region = getZohoRegion()
     const rawState = generateOAuthStateToken()
@@ -41,8 +39,8 @@ export async function POST(req: Request) {
     await db.companyMailOAuthState.create({
       data: {
         stateHash,
-        userId: auth.userId,
-        employeeId,
+        userId: actor.auth.userId,
+        employeeId: actor.employeeId,
         companyId: body.companyId,
         zohoRegion: region,
         disclosureAcceptedAt: now,
@@ -52,11 +50,19 @@ export async function POST(req: Request) {
 
     const authUrl = buildZohoAuthUrl(rawState, region)
 
-    await logAudit(db, auth.userId, AUDIT_ACTIONS.COMPANY_MAIL_CONNECT_INITIATED, 'CompanyMailAccount', null, {
-      companyId: body.companyId,
-      employeeId,
-      zohoRegion: region,
-    })
+    await logAudit(
+      db,
+      actor.auth.userId,
+      AUDIT_ACTIONS.COMPANY_MAIL_CONNECT_INITIATED,
+      'CompanyMailAccount',
+      null,
+      {
+        companyId: body.companyId,
+        employeeId: actor.employeeId,
+        mailboxOwnerType: actor.employeeId ? 'EMPLOYEE' : 'INDEPENDENT_SUPER_ADMIN',
+        zohoRegion: region,
+      }
+    )
 
     return Response.json({ ok: true, data: { authUrl } })
   })

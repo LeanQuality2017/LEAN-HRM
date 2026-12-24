@@ -13,6 +13,7 @@ Follow this precedence order without exception:
 4. **Current Verified Repository Evidence**: Source code, Prisma schemas, and live test results take precedence over historical documentation.
 
 **Detailed Roadmap**: See [`docs/ROADMAP.md`](docs/ROADMAP.md) for active phase milestones, completed work orders, and backlog priorities.
+**Shared Context System**: Read [`docs/context/PROJECT-MAP.md`](docs/context/PROJECT-MAP.md) and [`docs/context/CURRENT-TASK.md`](docs/context/CURRENT-TASK.md) first, then load only the relevant `docs/context/*.md` module file(s). Update only affected context files after each task. Summaries are navigation aids; live source code and owner decisions remain authoritative.
 
 ---
 

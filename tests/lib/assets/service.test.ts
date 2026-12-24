@@ -468,6 +468,7 @@ describe('Assets module (non-DB unit & route contract tests)', () => {
         expect.objectContaining({
           where: {
             status: 'ACTIVE',
+            user: { role: { not: 'SUPER_ADMIN' } },
             assignments: { some: { companyId: { in: ['comp_a', 'comp_b'] } } },
           },
         })

@@ -84,7 +84,7 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   },
   '/api/attendance/regularisation': {
     GET: STAFF_ROLES,
-    POST: STAFF_ROLES,
+    POST: [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.EMPLOYEE],
   },
   '/api/attendance/regularisation/[id]': {
     GET: STAFF_ROLES,
@@ -192,6 +192,9 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   },
   '/api/documents': {
     GET: 'SESSION_ONLY',
+  },
+  '/api/dashboard/owner-financials': {
+    GET: [ROLES.SUPER_ADMIN],
   },
   '/api/documents/[id]/download': {
     GET: 'SESSION_ONLY',
@@ -765,12 +768,18 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   '/api/users': {
     POST: [ROLES.SUPER_ADMIN],
   },
+  '/api/users/[id]/status': {
+    PATCH: [ROLES.SUPER_ADMIN],
+  },
   '/api/users/reset-password': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/users/super-admins': {
     POST: [ROLES.SUPER_ADMIN],
   },
   '/api/work-reports': {
     GET: 'SESSION_ONLY',
-    POST: STAFF_ROLES,
+    POST: [ROLES.COMPANY_ADMIN, ROLES.HR, ROLES.EMPLOYEE],
   },
   '/api/work-reports/[id]': {
     PATCH: MANAGEMENT_ROLES,

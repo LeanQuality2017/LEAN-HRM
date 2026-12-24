@@ -121,6 +121,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
     mockDb.$transaction.mockImplementation(async (cb: any) => cb(mockDb))
     mockDb.employeeCompanyAssignment.findMany.mockResolvedValue([{ companyId: 'company_alpha' }])
     mockDb.userCompanyScope.findMany.mockResolvedValue([{ companyId: 'company_alpha' }])
+    mockDb.employee.findUnique.mockResolvedValue({ id: 'emp_test_id', user: { role: ROLES.EMPLOYEE } })
     // L01: working-calendar lookups used by the shared leave calculation engine
     mockDb.calendarOverride.findMany.mockResolvedValue([])
     mockDb.holiday.findMany.mockResolvedValue([])

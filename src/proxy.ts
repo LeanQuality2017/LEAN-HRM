@@ -24,20 +24,12 @@ export async function proxy(req: NextRequest) {
   const hasSession = !!token && staffRoles.includes(String(token.role || ''))
 
   if (pathname === '/login' && hasSession) {
-    const target = token?.mustChangePassword
-      ? '/change-password'
-      : token?.role === 'SUPER_ADMIN'
-        ? '/companies'
-        : '/dashboard'
+    const target = token?.mustChangePassword ? '/change-password' : '/dashboard'
     return NextResponse.redirect(new URL(target, req.url))
   }
 
   if (pathname === '/' && hasSession) {
-    const target = token?.mustChangePassword
-      ? '/change-password'
-      : token?.role === 'SUPER_ADMIN'
-        ? '/companies'
-        : '/dashboard'
+    const target = token?.mustChangePassword ? '/change-password' : '/dashboard'
     return NextResponse.redirect(new URL(target, req.url))
   }
 

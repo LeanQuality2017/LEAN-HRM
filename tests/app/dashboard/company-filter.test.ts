@@ -22,13 +22,24 @@ const {
     notification: { findMany: vi.fn() },
     announcement: { findMany: vi.fn() },
     employee: { count: vi.fn() },
-    attendance: { count: vi.fn(), findUnique: vi.fn(), groupBy: vi.fn() },
-    leaveRequest: { count: vi.fn() },
+    employeeCompanyAssignment: { findMany: vi.fn() },
+    employeeExitRecord: { findMany: vi.fn() },
+    employeeResignationRequest: { findMany: vi.fn() },
+    employeeActivationRequest: { count: vi.fn() },
+    probationActionRequest: { count: vi.fn() },
+    employeeProfileChangeRequest: { count: vi.fn() },
+    salaryStructureProposal: { count: vi.fn() },
+    payrollRun: { findMany: vi.fn() },
+    auditLog: { findMany: vi.fn() },
+    attendance: { count: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), groupBy: vi.fn() },
+    leaveRequest: { count: vi.fn(), findMany: vi.fn() },
     dailyWorkReport: { count: vi.fn(), findMany: vi.fn() },
     jobOpening: { count: vi.fn() },
     jobApplication: { count: vi.fn() },
     fullAndFinalCase: { count: vi.fn() },
     student: { count: vi.fn() },
+    studentEnrollment: { count: vi.fn() },
+    placementInterview: { count: vi.fn() },
     company: { count: vi.fn(), findUnique: vi.fn(), findMany: vi.fn() },
     kPI: { findMany: vi.fn() },
   }
@@ -132,16 +143,29 @@ function setupMocks(availableCompanies = COMPANIES) {
   mockDb.notification.findMany.mockResolvedValue([])
   mockDb.announcement.findMany.mockResolvedValue([])
   mockDb.employee.count.mockResolvedValue(12)
+  mockDb.employeeCompanyAssignment.findMany.mockResolvedValue([])
+  mockDb.employeeExitRecord.findMany.mockResolvedValue([])
+  mockDb.employeeResignationRequest.findMany.mockResolvedValue([])
+  mockDb.employeeActivationRequest.count.mockResolvedValue(0)
+  mockDb.probationActionRequest.count.mockResolvedValue(0)
+  mockDb.employeeProfileChangeRequest.count.mockResolvedValue(0)
+  mockDb.salaryStructureProposal.count.mockResolvedValue(0)
+  mockDb.payrollRun.findMany.mockResolvedValue([])
+  mockDb.auditLog.findMany.mockResolvedValue([])
   mockDb.attendance.count.mockResolvedValue(8)
   mockDb.attendance.findUnique.mockResolvedValue(null)
+  mockDb.attendance.findMany.mockResolvedValue([])
   mockDb.attendance.groupBy.mockResolvedValue([])
   mockDb.leaveRequest.count.mockResolvedValue(2)
+  mockDb.leaveRequest.findMany.mockResolvedValue([])
   mockDb.dailyWorkReport.count.mockResolvedValue(1)
   mockDb.dailyWorkReport.findMany.mockResolvedValue([])
   mockDb.jobOpening.count.mockResolvedValue(3)
   mockDb.jobApplication.count.mockResolvedValue(5)
   mockDb.fullAndFinalCase.count.mockResolvedValue(0)
   mockDb.student.count.mockResolvedValue(18)
+  mockDb.studentEnrollment.count.mockResolvedValue(0)
+  mockDb.placementInterview.count.mockResolvedValue(0)
   mockDb.company.count.mockResolvedValue(0)
   mockDb.company.findUnique.mockResolvedValue({ timezone: 'Asia/Kolkata' })
   mockDb.company.findMany.mockImplementation(async (args?: { where?: { id?: { in?: string[] } } }) => {
@@ -205,15 +229,16 @@ describe('DashboardPage — company filter scoping', () => {
     const html = renderToStaticMarkup(await DashboardPage())
 
     expect(html).toContain('id="dashboard-company-filter"')
-    expect(html).toContain('Group overview across 3 companies')
-    expect(html).not.toContain('View all companies')
+    expect(html).toContain('All 3 companies consolidated')
+    expect(html).not.toContain('href="/dashboard"')
 
-    expect(mockDb.employee.count).toHaveBeenCalledWith({
-      where: { status: 'ACTIVE' },
-    })
-    expect(mockDb.attendance.count).toHaveBeenCalledWith(
+    expect(mockDb.employeeCompanyAssignment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ checkIn: { not: null } }),
+        where: expect.objectContaining({
+          companyId: { in: ['comp_lke', 'comp_lqs', 'comp_ybw'] },
+          isActive: true,
+          employee: { status: 'ACTIVE', user: { role: { not: 'SUPER_ADMIN' } } },
+        }),
       })
     )
     expect(mockDb.announcement.findMany).toHaveBeenCalledWith(
@@ -238,15 +263,18 @@ describe('DashboardPage — company filter scoping', () => {
     )
 
     expect(html).toContain('YBW · Ybroworlld Institute')
-    expect(html).toContain('View all companies')
+    expect(html).toContain('href="/dashboard"')
 
-    expect(mockDb.employee.count).toHaveBeenCalledWith({
-      where: {
-        status: 'ACTIVE',
-        assignments: { some: { companyId: { in: ['comp_ybw'] } } },
-      },
-    })
-    expect(mockDb.attendance.count).toHaveBeenCalledWith(
+    expect(mockDb.employeeCompanyAssignment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          companyId: { in: ['comp_ybw'] },
+          isActive: true,
+          employee: { status: 'ACTIVE', user: { role: { not: 'SUPER_ADMIN' } } },
+        }),
+      })
+    )
+    expect(mockDb.attendance.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ companyId: { in: ['comp_ybw'] } }),
       })
@@ -256,28 +284,9 @@ describe('DashboardPage — company filter scoping', () => {
         where: expect.objectContaining({
           status: 'PENDING',
           employee: expect.objectContaining({
-            assignments: { some: { companyId: { in: ['comp_ybw'] } } },
+            assignments: { some: { companyId: { in: ['comp_ybw'] }, isActive: true } },
           }),
         }),
-      })
-    )
-    expect(mockDb.dailyWorkReport.count).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ companyId: { in: ['comp_ybw'] } }),
-      })
-    )
-    expect(mockDb.jobOpening.count).toHaveBeenCalledWith({
-      where: { status: 'OPEN', companyId: { in: ['comp_ybw'] } },
-    })
-    expect(mockDb.jobApplication.count).toHaveBeenCalledWith({
-      where: {
-        status: { in: ['NEW', 'SCREENING'] },
-        jobOpening: { companyId: { in: ['comp_ybw'] } },
-      },
-    })
-    expect(mockDb.attendance.groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ companyId: { in: ['comp_ybw'] } }),
       })
     )
     expect(mockDb.announcement.findMany).toHaveBeenCalledWith(
@@ -288,9 +297,11 @@ describe('DashboardPage — company filter scoping', () => {
         },
       })
     )
-    expect(mockDb.student.count).toHaveBeenCalledWith({
-      where: { companyId: { in: ['comp_ybw'] }, archivedAt: null },
-    })
+    expect(mockDb.student.count).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ companyId: 'comp_ybw', archivedAt: null }),
+      })
+    )
   })
 
   it('restricts COMPANY_ADMIN and HR to their administered companies and allows filtering within them', async () => {
@@ -308,6 +319,7 @@ describe('DashboardPage — company filter scoping', () => {
     expect(mockDb.employee.count).toHaveBeenCalledWith({
       where: {
         status: 'ACTIVE',
+        user: { role: { not: 'SUPER_ADMIN' } },
         assignments: { some: { companyId: { in: ['comp_lke', 'comp_lqs'] } } },
       },
     })
@@ -323,6 +335,7 @@ describe('DashboardPage — company filter scoping', () => {
     expect(mockDb.employee.count).toHaveBeenCalledWith({
       where: {
         status: 'ACTIVE',
+        user: { role: { not: 'SUPER_ADMIN' } },
         assignments: { some: { companyId: { in: ['comp_lqs'] } } },
       },
     })
@@ -347,6 +360,7 @@ describe('DashboardPage — company filter scoping', () => {
     expect(mockDb.employee.count).toHaveBeenCalledWith({
       where: {
         status: 'ACTIVE',
+        user: { role: { not: 'SUPER_ADMIN' } },
         assignments: { some: { companyId: { in: ['comp_lke', 'comp_lqs'] } } },
       },
     })
@@ -371,11 +385,14 @@ describe('DashboardPage — company filter scoping', () => {
     const saHtml = renderToStaticMarkup(
       await DashboardPage({ searchParams: Promise.resolve({ companyId: 'nonexistent_id' }) })
     )
-    expect(saHtml).toContain('Group overview across 3 companies')
-    expect(saHtml).not.toContain('View all companies')
-    expect(mockDb.employee.count).toHaveBeenCalledWith({
-      where: { status: 'ACTIVE' },
-    })
+    expect(saHtml).toContain('All 3 companies consolidated')
+    expect(mockDb.employeeCompanyAssignment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          companyId: { in: ['comp_lke', 'comp_lqs', 'comp_ybw'] },
+        }),
+      })
+    )
   })
 
   it('hides the company selector for single-company HR/COMPANY_ADMIN and for MANAGER/EMPLOYEE', async () => {

@@ -8,6 +8,7 @@ import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 import { normalizeDateKey, dateKeyToUtcDate } from '@/lib/shared/timezone'
 import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
 import { resolveCompanyPayRuleForPeriod, resolveRegularisationWindowDays } from '@/lib/payroll/policy'
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 
 // GET /api/attendance/regularisation - list regularisation requests
 export async function GET(req: Request) {
@@ -84,6 +85,10 @@ export async function POST(req: Request) {
     // Anchor role gate (DP-18 verbatim pattern)
     if (!STAFF_ROLES.includes(auth.role)) {
       throw new ApiError(403, 'Forbidden: insufficient permissions')
+    }
+
+    if (isOwnerRole(auth.role)) {
+      throw new ApiError(403, 'Forbidden: business owner accounts are excluded from personal attendance regularisation')
     }
 
     if (!auth.employeeId) {

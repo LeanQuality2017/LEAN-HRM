@@ -129,6 +129,7 @@ describe('TUT-03 tutorial and mission registry integrity', () => {
     expect(freshStart).toBeDefined()
     expect(freshStart?.roles).toEqual(['SUPER_ADMIN'])
     expect(freshStart?.steps.map((s) => s.route)).toEqual([
+      '/dashboard',
       '/companies',
       '/settings/employment',
       '/settings/shifts',

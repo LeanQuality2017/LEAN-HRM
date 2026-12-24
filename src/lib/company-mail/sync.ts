@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { db } from '@/lib/db'
 import { ApiError } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
@@ -7,8 +8,10 @@ import {
   COMPANY_MAIL_MESSAGE_SYNC_STATUS,
   COMPANY_MAIL_STATUS,
   COMPANY_MAIL_SYNC_STATUS,
+  ROLES,
 } from '@/lib/constants'
 import { decryptMailToken, encryptMailToken } from '@/lib/company-mail/crypto'
+import { assertMailboxEmailDomainAllowed } from '@/lib/company-mail/domain-policy'
 import {
   fetchZohoFolderMessages,
   fetchZohoInboxAndSentFolders,
@@ -16,8 +19,28 @@ import {
   sanitizeProviderError,
   type ZohoRegion,
 } from '@/lib/company-mail/zoho'
+import { COMPANY_MAIL_SYNC_LOCK_TTL_MS } from '@/lib/company-mail/sync-schedule'
 
 const TOKEN_REFRESH_BUFFER_MS = 60_000
+
+function revalidateMailboxDomainPolicy(account: {
+  mailboxEmail: string
+  company: { code: string; isActive: boolean }
+}): void {
+  if (!account.company.isActive) {
+    throw new ApiError(403, 'Forbidden: company is not active or out of scope', {
+      domainPolicyBlocked: true,
+    })
+  }
+  try {
+    assertMailboxEmailDomainAllowed(account.mailboxEmail, account.company.code)
+  } catch (err) {
+    if (err instanceof ApiError) {
+      throw new ApiError(err.status, err.message, { domainPolicyBlocked: true })
+    }
+    throw err
+  }
+}
 
 export async function ensureValidZohoAccessToken(mailAccountId: string): Promise<{
   accessToken: string
@@ -28,7 +51,8 @@ export async function ensureValidZohoAccessToken(mailAccountId: string): Promise
   const account = await db.companyMailAccount.findUnique({
     where: { id: mailAccountId },
     include: {
-      user: { select: { isActive: true } },
+      company: { select: { code: true, isActive: true } },
+      user: { select: { isActive: true, role: true } },
       employee: { select: { status: true } },
     },
   })
@@ -36,12 +60,22 @@ export async function ensureValidZohoAccessToken(mailAccountId: string): Promise
   if (!account) {
     throw new ApiError(404, 'Company Mail account not found')
   }
-  if (!account.user.isActive || account.employee.status !== 'ACTIVE') {
+  if (!account.user.isActive) {
+    throw new ApiError(403, 'Mailbox owner account is inactive')
+  }
+  if (account.employeeId) {
+    if (!account.employee || account.employee.status !== 'ACTIVE') {
+      throw new ApiError(403, 'Mailbox owner account is inactive')
+    }
+  } else if (account.user.role !== ROLES.SUPER_ADMIN) {
     throw new ApiError(403, 'Mailbox owner account is inactive')
   }
   if (account.status !== COMPANY_MAIL_STATUS.CONNECTED || !account.accessTokenEnc) {
     throw new ApiError(409, 'Mailbox is disconnected or requires re-authentication')
   }
+
+  // Revalidate official domain policy before returning cached tokens or refreshing.
+  revalidateMailboxDomainPolicy(account)
 
   const region = account.zohoRegion as ZohoRegion
   const expiresAtMs = account.tokenExpiresAt ? account.tokenExpiresAt.getTime() : 0
@@ -106,7 +140,8 @@ export async function ensureValidZohoAccessToken(mailAccountId: string): Promise
 
 export async function syncCompanyMailAccount(
   mailAccountId: string,
-  actorUserId: string
+  actorUserId: string,
+  options?: { trigger?: 'manual' | 'background' }
 ): Promise<{ syncedCount: number; skippedHistoricCount: number }> {
   const account = await db.companyMailAccount.findUnique({
     where: { id: mailAccountId },
@@ -114,13 +149,57 @@ export async function syncCompanyMailAccount(
       id: true,
       companyId: true,
       employeeId: true,
+      mailboxEmail: true,
       connectedAt: true,
       status: true,
+      company: { select: { code: true, isActive: true } },
     },
   })
 
   if (!account) {
     throw new ApiError(404, 'Company Mail account not found')
+  }
+  if (account.status !== COMPANY_MAIL_STATUS.CONNECTED) {
+    throw new ApiError(409, 'Mailbox is disconnected or requires re-authentication')
+  }
+
+  // Revalidate official domain policy before acquiring a sync lock or calling Zoho.
+  try {
+    revalidateMailboxDomainPolicy(account)
+  } catch (err) {
+    await db.companyMailAccount
+      .update({
+        where: { id: account.id },
+        data: {
+          lastSyncStatus: COMPANY_MAIL_SYNC_STATUS.FAILED,
+          lastSyncError: 'domain_policy_rejected',
+        },
+      })
+      .catch(() => {})
+    throw err
+  }
+
+  // Atomic per-mailbox lease prevents overlapping manual/background sync jobs.
+  const lockToken = crypto.randomUUID()
+  const now = new Date()
+  const staleBefore = new Date(now.getTime() - COMPANY_MAIL_SYNC_LOCK_TTL_MS)
+  const claimed = await db.companyMailAccount.updateMany({
+    where: {
+      id: account.id,
+      status: COMPANY_MAIL_STATUS.CONNECTED,
+      OR: [
+        { syncLockToken: null },
+        { syncLockedAt: null },
+        { syncLockedAt: { lt: staleBefore } },
+      ],
+    },
+    data: {
+      syncLockToken: lockToken,
+      syncLockedAt: now,
+    },
+  })
+  if (claimed.count !== 1) {
+    throw new ApiError(409, 'Mailbox sync is already in progress')
   }
 
   try {
@@ -154,6 +233,8 @@ export async function syncCompanyMailAccount(
           continue
         }
 
+        const isRead = target.folder === COMPANY_MAIL_FOLDER.SENT ? true : msg.isRead
+
         await db.companyMailMessage.upsert({
           where: {
             mailAccountId_zohoMessageId: {
@@ -173,6 +254,7 @@ export async function syncCompanyMailAccount(
             ccAddresses: msg.ccAddresses,
             subject: msg.subject,
             hasAttachments: msg.hasAttachments,
+            isRead,
             messageDate: msg.messageDate,
             syncStatus: COMPANY_MAIL_MESSAGE_SYNC_STATUS.SYNCED,
           },
@@ -204,11 +286,15 @@ export async function syncCompanyMailAccount(
       companyId: account.companyId,
       syncedCount,
       skippedHistoricCount,
+      trigger: options?.trigger ?? 'manual',
     })
 
     return { syncedCount, skippedHistoricCount }
   } catch (err) {
-    const safeError = sanitizeProviderError(err)
+    const safeError =
+      err instanceof ApiError && err.details?.domainPolicyBlocked
+        ? 'domain_policy_rejected'
+        : sanitizeProviderError(err)
     await db.companyMailAccount
       .update({
         where: { id: account.id },
@@ -219,5 +305,12 @@ export async function syncCompanyMailAccount(
       })
       .catch(() => {})
     throw err
+  } finally {
+    await db.companyMailAccount
+      .updateMany({
+        where: { id: account.id, syncLockToken: lockToken },
+        data: { syncLockToken: null, syncLockedAt: null },
+      })
+      .catch(() => {})
   }
 }

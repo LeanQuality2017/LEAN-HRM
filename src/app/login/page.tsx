@@ -40,8 +40,8 @@ function LoginForm() {
     } else {
       clearOnboardingSnoozeKeys(typeof window !== 'undefined' ? window.sessionStorage : null)
       const session = await getSession()
-      const destination = session?.user?.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'
-      router.push(destination)
+      void session
+      router.push('/dashboard')
       router.refresh()
     }
   }

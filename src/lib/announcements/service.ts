@@ -6,7 +6,7 @@ import {
   type AuthContext,
 } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
-import { AUDIT_ACTIONS, STAFF_ROLES } from '@/lib/constants'
+import { AUDIT_ACTIONS, ROLES, STAFF_ROLES } from '@/lib/constants'
 import {
   ANNOUNCEMENT_LIST_INCLUDE,
   type AnnouncementListItemDTO,
@@ -40,13 +40,16 @@ export async function createAnnouncement(
     },
   })
 
-  // notify relevant active staff users only (exclude exited assignments and STUDENT accounts)
+  // notify relevant active staff users + global SUPER_ADMIN owners (exclude exited assignments and STUDENT accounts)
   const users = body.companyId
     ? await db.user.findMany({
         where: {
           isActive: true,
           role: { in: [...STAFF_ROLES] },
-          employee: { assignments: { some: { companyId: body.companyId, isActive: true } } },
+          OR: [
+            { role: ROLES.SUPER_ADMIN },
+            { employee: { assignments: { some: { companyId: body.companyId, isActive: true } } } },
+          ],
         },
         select: { id: true },
       })

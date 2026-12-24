@@ -2,7 +2,8 @@
 
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
-import { ProvisionLoginButton, ResetPasswordButton } from './actions'
+import { ProvisionLoginButton, ResetPasswordButton, ToggleAccountStatusButton } from './actions'
+import { ROLES } from '@/lib/constants'
 
 export interface AccountCompanyOption {
   id: string
@@ -51,11 +52,13 @@ export function AccountsTable({
         <>
           <div className="font-medium">{row.name}</div>
           <div className="text-xs text-muted-foreground">
-            {row.employee && (
+            {row.employee ? (
               <>
                 <span className="font-mono">{row.employee.employeeCode}</span> ·{' '}
               </>
-            )}
+            ) : row.role === ROLES.SUPER_ADMIN ? (
+              <>Owner (no employee record) · </>
+            ) : null}
             {row.email}
           </div>
         </>
@@ -83,6 +86,8 @@ export function AccountsTable({
           ))
         ) : row.administeredCompanyCodes.length > 0 ? (
           row.administeredCompanyCodes.join(', ')
+        ) : row.role === ROLES.SUPER_ADMIN ? (
+          <span className="font-sans text-muted-foreground">Global</span>
         ) : (
           <span className="text-muted-foreground">-</span>
         ),
@@ -110,14 +115,26 @@ export function AccountsTable({
             companies={companies}
           />
         ) : row.loginProvisioned ? (
-          <ResetPasswordButton
-            user={{
-              id: row.id,
-              name: row.name,
-              email: row.email,
-              isSelf: row.isSelf,
-            }}
-          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <ResetPasswordButton
+              user={{
+                id: row.id,
+                name: row.name,
+                email: row.email,
+                isSelf: row.isSelf,
+              }}
+            />
+            {!row.isSelf && (
+              <ToggleAccountStatusButton
+                user={{
+                  id: row.id,
+                  name: row.name,
+                  email: row.email,
+                  isActive: row.isActive,
+                }}
+              />
+            )}
+          </div>
         ) : (
           <span className="text-xs text-muted-foreground">No employee profile</span>
         ),
