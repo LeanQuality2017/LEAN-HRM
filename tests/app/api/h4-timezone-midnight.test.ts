@@ -58,6 +58,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'aud_1' }),
     },
+    $queryRaw: vi.fn().mockResolvedValue([{ id: 'u_super' }]),
     notification: {
       create: vi.fn(),
     },

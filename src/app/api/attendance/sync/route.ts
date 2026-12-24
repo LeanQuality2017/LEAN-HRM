@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
-import { ADMIN_ROLES, ATTENDANCE_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
+import { ADMIN_ROLES, ATTENDANCE_STATUS, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { biometricSyncSchema } from '@/lib/validation'
 import {
@@ -312,20 +312,29 @@ export async function POST(req: Request) {
     }
   }
 
-  // Single logAudit row per sync call recording summary counts only
-  const systemUser = await db.user.findFirst({
-    where: { role: 'SUPER_ADMIN' },
-    select: { id: true },
+  // Single logAudit row per sync call recording summary counts only.
+  // Lock the selected SUPER_ADMIN row FOR KEY SHARE inside the same transaction
+  // so concurrent deletion of that user cannot cause AuditLog_userId_fkey (P2003).
+  await db.$transaction(async (tx) => {
+    const systemUsers = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id
+      FROM "User"
+      WHERE role = ${ROLES.SUPER_ADMIN}
+      ORDER BY "isActive" DESC, "createdAt" ASC, id ASC
+      LIMIT 1
+      FOR KEY SHARE
+    `
+    const systemUser = systemUsers[0]
+    if (systemUser) {
+      await logAudit(tx, systemUser.id, AUDIT_ACTIONS.ATTENDANCE_SYNC, 'Attendance', null, {
+        total: punches.length,
+        created,
+        updated,
+        skipped,
+        errorCount: errors.length,
+      })
+    }
   })
-  if (systemUser) {
-    await logAudit(db, systemUser.id, AUDIT_ACTIONS.ATTENDANCE_SYNC, 'Attendance', null, {
-      total: punches.length,
-      created,
-      updated,
-      skipped,
-      errorCount: errors.length,
-    })
-  }
 
   return Response.json({
     created,
