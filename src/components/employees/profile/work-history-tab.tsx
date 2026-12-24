@@ -302,8 +302,10 @@ export function WorkHistoryTab({ employeeId }: { employeeId: string }) {
   const [editingRecord, setEditingRecord] = useState<WorkExperienceRecordDTO | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) {
+      setLoading(true)
+    }
     setError(null)
     try {
       const res = await fetch(`/api/employees/${employeeId}/work-experience`, { cache: 'no-store' })
@@ -338,7 +340,7 @@ export function WorkHistoryTab({ employeeId }: { employeeId: string }) {
         return
       }
       setNotice(`Experience type set to ${EMPLOYEE_EXPERIENCE_TYPE_LABELS[nextType]}.`)
-      await load()
+      await load({ silent: true })
     } catch {
       setError('Network error while updating experience type.')
     } finally {
@@ -363,7 +365,7 @@ export function WorkHistoryTab({ employeeId }: { employeeId: string }) {
         return
       }
       setNotice('Work experience record removed.')
-      await load()
+      await load({ silent: true })
     } catch {
       setError('Network error while deleting work experience record.')
     } finally {
@@ -591,7 +593,7 @@ export function WorkHistoryTab({ employeeId }: { employeeId: string }) {
         record={editingRecord}
         onSaved={(msg) => {
           setNotice(msg)
-          void load()
+          void load({ silent: true })
         }}
       />
     </div>

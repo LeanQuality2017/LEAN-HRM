@@ -136,7 +136,9 @@ test.describe('E04 Education & Work History tabs (1440px & 390px)', () => {
 
       // Switch to Work History tab & test overlap calculation
       await page.getByRole('tab', { name: 'Work History' }).click()
-      await page.getByRole('button', { name: 'Experienced', exact: true }).click()
+      const experiencedButton = page.getByRole('button', { name: 'Experienced', exact: true })
+      await experiencedButton.click()
+      await expect(experiencedButton).toHaveAttribute('aria-pressed', 'true')
       await page.getByRole('button', { name: 'Add Experience' }).click()
       await page.locator('#work-company').fill('Alpha Systems')
       await page.locator('#work-designation').fill('Software Engineer')

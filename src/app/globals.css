@@ -530,3 +530,11 @@
 body:has([data-slot="sheet-content"][data-state="open"]) [data-toast-viewport] {
   z-index: 40;
 }
+
+/* Reserve bottom clearance and scroll padding while the floating module guide prompt is visible */
+html:has([data-module-guide-prompt]) {
+  scroll-padding-bottom: 5.5rem;
+}
+html:has([data-module-guide-prompt]) [data-tour="main-content"] {
+  padding-bottom: 5.5rem;
+}
