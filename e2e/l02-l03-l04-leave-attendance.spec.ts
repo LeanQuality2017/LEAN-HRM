@@ -148,7 +148,7 @@ for (const viewport of [
         })
         createdLeaveIds.push(lApprove.id, lReject.id)
 
-        await empPage.goto('/leaves', { waitUntil: 'domcontentloaded' })
+        await empPage.goto('/leaves', { waitUntil: 'networkidle' })
         await assertNoOverflow(empPage)
 
         const approveCancelReason = `E2E approved cancel reason ${suffix}`
@@ -158,17 +158,40 @@ for (const viewport of [
         const row1 = empPage.locator('tr', { hasText: `E2E AppCancel ${suffix}` })
         await expect(row1).toBeVisible()
         await row1.getByRole('button', { name: 'Request Cancel' }).click()
-        await empPage.getByLabel('Cancellation reason').fill(approveCancelReason)
-        await empPage.getByRole('button', { name: 'Confirm Cancellation' }).click()
+        const cancelDialog1 = empPage.getByRole('dialog')
+        await expect(cancelDialog1).toBeVisible()
+        await cancelDialog1.getByLabel('Cancellation reason').fill(approveCancelReason)
+        const [reqCancel1Res] = await Promise.all([
+          empPage.waitForResponse(
+            (r) =>
+              r.url().includes(`/api/leaves/${lApprove.id}/cancel`) &&
+              r.request().method() === 'POST'
+          ),
+          cancelDialog1.getByRole('button', { name: 'Confirm Cancellation' }).click(),
+        ])
+        expect(reqCancel1Res.status()).toBe(200)
+        await expect(cancelDialog1).toBeHidden()
         await expect(empPage.locator('tr', { hasText: `E2E AppCancel ${suffix}` })).toContainText(
           'Cancel Pending'
         )
 
         // Request cancel on lReject
         const row2 = empPage.locator('tr', { hasText: `E2E RejCancel ${suffix}` })
+        await expect(row2).toBeVisible()
         await row2.getByRole('button', { name: 'Request Cancel' }).click()
-        await empPage.getByLabel('Cancellation reason').fill(rejectCancelReason)
-        await empPage.getByRole('button', { name: 'Confirm Cancellation' }).click()
+        const cancelDialog2 = empPage.getByRole('dialog')
+        await expect(cancelDialog2).toBeVisible()
+        await cancelDialog2.getByLabel('Cancellation reason').fill(rejectCancelReason)
+        const [reqCancel2Res] = await Promise.all([
+          empPage.waitForResponse(
+            (r) =>
+              r.url().includes(`/api/leaves/${lReject.id}/cancel`) &&
+              r.request().method() === 'POST'
+          ),
+          cancelDialog2.getByRole('button', { name: 'Confirm Cancellation' }).click(),
+        ])
+        expect(reqCancel2Res.status()).toBe(200)
+        await expect(cancelDialog2).toBeHidden()
         await expect(empPage.locator('tr', { hasText: `E2E RejCancel ${suffix}` })).toContainText(
           'Cancel Pending'
         )
@@ -215,11 +238,20 @@ for (const viewport of [
         expect(bal?.used.toFixed(2)).toBe('1.00')
 
         // ===== 4. L04: Carry-forward execution & repeat protection =====
-        await saPage.goto('/settings/leave-accrual', { waitUntil: 'domcontentloaded' })
+        await saPage.goto('/settings/leave-accrual', { waitUntil: 'networkidle' })
         await assertNoOverflow(saPage)
 
         const runCfBtn = saPage.getByRole('button', { name: 'Run Carry Forward' }).first()
-        await runCfBtn.click()
+        await expect(runCfBtn).toBeVisible()
+        const [cfRes] = await Promise.all([
+          saPage.waitForResponse(
+            (r) =>
+              new URL(r.url()).pathname === '/api/leave/carry-forward' &&
+              r.request().method() === 'POST'
+          ),
+          runCfBtn.click(),
+        ])
+        expect(cfRes.status(), await cfRes.text()).toBe(200)
         await expect
           .poll(async () => {
             const b = await prisma.leaveBalance.findUnique({
@@ -238,24 +270,45 @@ for (const viewport of [
         expect(bal?.carriedForward.toFixed(2)).toBe('1.00')
 
         // ===== 5. L04: Encashment request, approval & rejection =====
-        await empPage.goto('/leaves', { waitUntil: 'domcontentloaded' })
-        await empPage.getByRole('button', { name: 'Request Encashment' }).click()
-        await empPage.getByLabel('Leave type').click()
+        await empPage.goto('/leaves', { waitUntil: 'networkidle' })
+        const encashBtn = empPage.getByRole('button', { name: 'Request Encashment' })
+        await expect(encashBtn).toBeVisible()
+        await encashBtn.click()
+        const encashDialog1 = empPage.getByRole('dialog')
+        await expect(encashDialog1).toBeVisible()
+        await encashDialog1.getByLabel('Leave type').click()
         await empPage.getByRole('option', { name: new RegExp(`E2E Earn ${suffix}`) }).click()
-        await empPage.getByLabel('Days to encash').fill('1')
-        await empPage.getByLabel('Reason').fill(`E2E Encash App ${suffix}`)
-        await empPage.getByRole('button', { name: 'Submit Request' }).click()
+        await encashDialog1.getByLabel('Days to encash').fill('1')
+        await encashDialog1.getByLabel('Reason').fill(`E2E Encash App ${suffix}`)
+        const [encReq1Res] = await Promise.all([
+          empPage.waitForResponse(
+            (r) => r.url().includes('/api/leave/encashment') && r.request().method() === 'POST'
+          ),
+          encashDialog1.getByRole('button', { name: 'Submit Request' }).click(),
+        ])
+        expect(encReq1Res.status()).toBe(201)
+        await expect(encashDialog1).toBeHidden()
         await expect(empPage.locator('tr', { hasText: `E2E Encash App ${suffix}` })).toContainText(
           'PENDING'
         )
 
         // Second encashment request to reject
-        await empPage.getByRole('button', { name: 'Request Encashment' }).click()
-        await empPage.getByLabel('Leave type').click()
+        await expect(encashBtn).toBeVisible()
+        await encashBtn.click()
+        const encashDialog2 = empPage.getByRole('dialog')
+        await expect(encashDialog2).toBeVisible()
+        await encashDialog2.getByLabel('Leave type').click()
         await empPage.getByRole('option', { name: new RegExp(`E2E Earn ${suffix}`) }).click()
-        await empPage.getByLabel('Days to encash').fill('1')
-        await empPage.getByLabel('Reason').fill(`E2E Encash Rej ${suffix}`)
-        await empPage.getByRole('button', { name: 'Submit Request' }).click()
+        await encashDialog2.getByLabel('Days to encash').fill('1')
+        await encashDialog2.getByLabel('Reason').fill(`E2E Encash Rej ${suffix}`)
+        const [encReq2Res] = await Promise.all([
+          empPage.waitForResponse(
+            (r) => r.url().includes('/api/leave/encashment') && r.request().method() === 'POST'
+          ),
+          encashDialog2.getByRole('button', { name: 'Submit Request' }).click(),
+        ])
+        expect(encReq2Res.status()).toBe(201)
+        await expect(encashDialog2).toBeHidden()
         await expect(empPage.locator('tr', { hasText: `E2E Encash Rej ${suffix}` })).toContainText(
           'PENDING'
         )

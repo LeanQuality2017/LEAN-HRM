@@ -21,10 +21,16 @@ test.describe('Public routes & authentication', () => {
   })
 
   test('submitting an invalid password shows error feedback without crashing', async ({ page }) => {
-    await page.goto('/login')
+    await page.goto('/login', { waitUntil: 'networkidle' })
     await page.locator('#email').fill('superadmin@unihr.test')
     await page.locator('#password').fill('WrongPassword!999')
-    await page.getByRole('button', { name: 'Sign in' }).click()
+    const [authRes] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().includes('/api/auth/callback/credentials') && r.request().method() === 'POST'
+      ),
+      page.getByRole('button', { name: 'Sign in' }).click(),
+    ])
+    expect(authRes.status()).toBe(401)
 
     await expect(page.getByRole('alert').getByText('Invalid email or password.')).toBeVisible()
   })
