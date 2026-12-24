@@ -58,7 +58,7 @@ export default async function CompaniesPage() {
         </div>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div data-tour="companies-grid" className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {companies.map((c) => (
           <Card key={c.id} className={c.isActive ? '' : 'opacity-60'}>
             <CardHeader className="pb-2 flex-row items-start justify-between space-y-0">

@@ -7,6 +7,8 @@
 
 ## 🚦 Active Priorities & Next Tasks
 
+**2026-12-20** Follow the [owner-approved HRMS tracker](HRMS-TRACKER.md) for current sequencing. Phases 09A–09C reviewed. See the [business gap audit](audits/PHASE-09C-BUSINESS-GAP-ANALYSIS.md) for release gates and proposed priorities. Earlier priorities below are historical where they differ.
+
 ### Current Phase Focus: P7 — Front-End Portals & Workflows
 The backend engines for authentication, biometric sync, payroll v2, and attendance classification are fully operational. The current priority is delivering clean, accessible front-end screens and workflows.
 

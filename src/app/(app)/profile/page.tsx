@@ -1,11 +1,19 @@
+export const dynamic = 'force-dynamic'
+
 import { redirect } from 'next/navigation'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { ProfileForms } from './profile-forms'
-import { EmployeeDocumentsPanel } from '@/components/employee-documents'
-import { ROLE_LABELS, fmtDate } from '@/lib/constants'
+import { PageHeader } from '@/components/page-header'
+import { EmployeeProfileWorkspace } from '@/components/employees/profile/employee-profile-workspace'
+import { ProfileForms, ChangePasswordForm } from './profile-forms'
+import {
+  EMPLOYEE_PROFILE_SELECT,
+  serializeEmployeeProfile,
+} from '@/lib/employees/profile-policy'
+import { calculateEmployeeProfileCompletion } from '@/lib/employees/profile-completion'
+import { PROFILE_CHANGE_REQUEST_STATUS, ROLE_LABELS, fmtDate } from '@/lib/constants'
 
 export default async function ProfilePage() {
   const session = await getServerSession(authOptions)
@@ -21,20 +29,70 @@ export default async function ProfilePage() {
       role: true,
       createdAt: true,
       employee: {
-        select: {
-          id: true,
-          employeeCode: true,
-          designation: true,
-          joinedAt: true,
-          assignments: { select: { id: true, isPrimary: true, company: { select: { name: true, code: true } } }, orderBy: { isPrimary: 'desc' } },
-          manager: { select: { user: { select: { name: true } } } },
-        },
+        select: EMPLOYEE_PROFILE_SELECT,
       },
     },
   })
 
   if (!user) redirect('/login')
 
+  // Employee self-service profile experience (E02D shared workspace)
+  if (user.employee) {
+    const profile = serializeEmployeeProfile(user.employee, null, { isSelf: true })
+    if (profile) {
+      const completion = calculateEmployeeProfileCompletion({
+        employeeCode: profile.employeeCode,
+        firstName: profile.firstName,
+        lastName: profile.lastName,
+        dateOfBirth: profile.dateOfBirth,
+        gender: profile.gender,
+        officialEmail: profile.officialEmail,
+        primaryMobile: profile.primaryMobile,
+        permanentAddress: profile.permanentAddress,
+        currentAddress: profile.currentAddress,
+        sameAsPermanent: profile.sameAsPermanent,
+        emergencyContacts: profile.emergencyContacts,
+      })
+
+      const pendingCount = await db.employeeProfileChangeRequest.count({
+        where: {
+          employeeId: profile.id,
+          status: PROFILE_CHANGE_REQUEST_STATUS.PENDING,
+        },
+      })
+
+      return (
+        <div className="space-y-6">
+          <PageHeader
+            title="My Profile"
+            description="Self-service portal: manage contact details and request profile updates."
+          />
+
+          <EmployeeProfileWorkspace
+            initialProfile={profile}
+            initialCompletion={completion}
+            initialPendingCount={pendingCount}
+            currentUserId={user.id}
+            isSelf={true}
+            canViewHistory={false}
+            canEditSelfFields={true}
+            canRequestChanges={true}
+            canReviewRequests={false}
+            canDirectCorrect={false}
+            documentsReadOnly={false}
+            passwordSlot={
+              <div className="max-w-md space-y-3">
+                <h3 className="text-sm font-semibold text-foreground">Password</h3>
+                <ChangePasswordForm />
+              </div>
+            }
+          />
+        </div>
+      )
+    }
+  }
+
+  // Non-employee staff profile preserved intact
   return (
     <div className="space-y-4">
       <div>
@@ -50,24 +108,6 @@ export default async function ProfilePage() {
               <span className="text-xs text-muted-foreground">Role</span>
               <span className="font-medium text-foreground">{ROLE_LABELS[user.role]}</span>
             </div>
-            {user.employee && (
-              <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs text-muted-foreground">Employee Code</span>
-                <span className="font-mono text-xs font-medium">{user.employee.employeeCode}</span>
-              </div>
-            )}
-            {user.employee && user.employee.assignments.length > 0 && (
-              <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs text-muted-foreground">Companies</span>
-                <span className="text-xs space-x-2">
-                  {user.employee.assignments.map((a) => (
-                    <span key={a.id} className={a.isPrimary ? 'font-mono font-medium text-foreground' : 'font-mono text-muted-foreground'}>
-                      {a.company.code}{a.isPrimary ? ' (primary)' : ''}
-                    </span>
-                  ))}
-                </span>
-              </div>
-            )}
             <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs text-muted-foreground">Member Since</span>
               <span className="text-xs text-muted-foreground tabular-nums">{fmtDate(user.createdAt)}</span>
@@ -76,31 +116,7 @@ export default async function ProfilePage() {
         </CardContent>
       </Card>
 
-      {user.employee && (
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Employment Details</CardTitle></CardHeader>
-          <CardContent className="grid gap-3 text-sm sm:grid-cols-3">
-            <div><span className="text-muted-foreground text-xs block">Designation</span>{user.employee.designation}</div>
-            <div><span className="text-muted-foreground text-xs block">Joined</span><span className="tabular-nums">{fmtDate(user.employee.joinedAt)}</span></div>
-            <div><span className="text-muted-foreground text-xs block">Reporting Manager</span>{user.employee.manager?.user.name ?? '-'}</div>
-          </CardContent>
-        </Card>
-      )}
-
       <ProfileForms name={user.name} phone={user.phone ?? ''} email={user.email} />
-
-      {user.employee && (
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">My Documents</CardTitle></CardHeader>
-          <CardContent>
-            <EmployeeDocumentsPanel
-              employeeId={user.employee.id}
-              employeeName={user.name}
-              employeeCode={user.employee.employeeCode}
-            />
-          </CardContent>
-        </Card>
-      )}
     </div>
   )
 }

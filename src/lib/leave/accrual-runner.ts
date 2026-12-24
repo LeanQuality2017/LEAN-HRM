@@ -639,7 +639,10 @@ function assertReconcileModels(client: unknown): void {
 }
 
 /**
- * Verifies that every LeaveBalance.credited matches SUM(LeaveAccrualLedger.deltaDays).
+ * Verifies that every LeaveBalance.credited matches the signed sum of credit-bucket
+ * ledger deltas (ACCRUAL + OPENING_LEGACY + CARRY_FORWARD). CARRY_FORWARD entries are
+ * negative reclassifications from credited to carriedForward; ENCASHMENT entries are
+ * debits tracked by LeaveBalance.encashed and therefore excluded from credited.
  */
 export async function reconcileLeaveBalanceLedger({
   companyId,
@@ -676,6 +679,7 @@ export async function reconcileLeaveBalanceLedger({
               SELECT "employeeId", "leaveTypeId", "year", COALESCE(SUM("deltaDays"), 0) AS "ledgerSum"
               FROM "LeaveAccrualLedger"
               WHERE "companyId" = ${companyId} AND "year" = ${year}
+                AND "entryType" <> ${LEAVE_ACCRUAL_ENTRY_TYPE.ENCASHMENT}
               GROUP BY "employeeId", "leaveTypeId", "year"
             )
             SELECT
@@ -702,6 +706,7 @@ export async function reconcileLeaveBalanceLedger({
               SELECT "employeeId", "leaveTypeId", "year", COALESCE(SUM("deltaDays"), 0) AS "ledgerSum"
               FROM "LeaveAccrualLedger"
               WHERE "companyId" = ${companyId}
+                AND "entryType" <> ${LEAVE_ACCRUAL_ENTRY_TYPE.ENCASHMENT}
               GROUP BY "employeeId", "leaveTypeId", "year"
             )
             SELECT
@@ -774,6 +779,7 @@ export async function reconcileLeaveBalanceLedger({
       by: ['employeeId', 'leaveTypeId', 'year'],
       where: {
         companyId,
+        entryType: { not: LEAVE_ACCRUAL_ENTRY_TYPE.ENCASHMENT },
         ...(year !== undefined ? { year } : {}),
       },
       _sum: { deltaDays: true },

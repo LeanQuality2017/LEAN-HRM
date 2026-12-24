@@ -76,23 +76,45 @@ export default async function StudentProfilePage({
     )
   }
 
-  const [docs, courses] = await Promise.all([
+  const [docs, courses, batches] = await Promise.all([
     listOwnedDocumentsMetadata('STUDENT', id, db),
     db.course.findMany({
       where: { companyId: student.companyId },
       orderBy: { name: 'asc' },
-      select: { id: true, code: true, name: true, durationWeeks: true },
+      select: { id: true, code: true, name: true, durationWeeks: true, fee: true },
+    }),
+    db.batch.findMany({
+      where: { companyId: student.companyId },
+      orderBy: { startDate: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        startDate: true,
+        endDate: true,
+        capacity: true,
+        status: true,
+        course: { select: { id: true, code: true, name: true } },
+      },
     }),
   ])
 
   const serialized = serializeStudentProfile(student, docs) as unknown as StudentProfileDetail
 
+  const serializedCourses = courses.map((c) => ({
+    ...c,
+    fee: c.fee.toFixed(2),
+  }))
+
   return (
     <StudentProfileOverviewClient
       initialStudent={serialized}
-      courses={courses}
+      courses={serializedCourses}
+      batches={batches}
       canCorrectStudentId={auth.role === ROLES.SUPER_ADMIN}
       canViewFees={canViewFees}
+      canManageFees={auth.role === ROLES.SUPER_ADMIN || auth.role === ROLES.COMPANY_ADMIN}
+      canSettleFees={auth.role === ROLES.SUPER_ADMIN}
+      instituteName={student.company?.name ?? 'Ybroworlld Placement Institute'}
       canViewAssessments={canViewAssessments}
       canViewHistory={canViewHistory}
       backHref={backHref}

@@ -13,6 +13,7 @@ export default async function AnnouncementsPage() {
   if (!session?.user?.id) redirect('/login')
 
   const { isSuperAdmin, canPost, announcements, companies } = await getAnnouncementsPageData({
+    userId: session.user.id,
     role: session.user.role,
     employeeId: session.user.employeeId,
   })

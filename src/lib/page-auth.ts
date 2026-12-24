@@ -20,6 +20,9 @@ export async function requirePageAuth(allowedRoles?: string[]): Promise<PageAuth
   if (!live || !live.isActive) {
     redirect('/api/auth/clear-session')
   }
+  if (live.mustChangePassword) {
+    redirect('/change-password')
+  }
 
   const role = live.role
   if (allowedRoles && !allowedRoles.includes(role)) {

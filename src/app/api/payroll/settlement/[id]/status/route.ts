@@ -120,7 +120,13 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
         }
       }
 
-      await tx.fullAndFinalCase.update({ where: { id: row.id }, data })
+      const claimed = await tx.fullAndFinalCase.updateMany({
+        where: { id: row.id, status: row.status },
+        data,
+      })
+      if (claimed.count === 0) {
+        throw new ApiError(409, 'Settlement case status changed concurrently. Refresh and try again.')
+      }
 
       await logAudit(
         tx,

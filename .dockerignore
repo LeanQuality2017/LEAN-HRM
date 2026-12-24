@@ -41,6 +41,7 @@ tsconfig.tsbuildinfo
 *.log
 *.md
 playwright.config.ts
+playwright.payroll-visual.config.ts
 vitest.config.ts
 
 # Explicitly ensure build essentials are included

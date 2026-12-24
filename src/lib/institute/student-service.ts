@@ -101,9 +101,12 @@ export async function resolveCourseAndBatchSelection(
   }
 
   if (input.batchId) {
+    if (options.checkCapacity) {
+      await client.$queryRaw`SELECT id FROM "Batch" WHERE id = ${input.batchId} FOR UPDATE`
+    }
     const batch = await client.batch.findUnique({
       where: { id: input.batchId },
-      select: { id: true, companyId: true, courseId: true, capacity: true },
+      select: { id: true, companyId: true, courseId: true, capacity: true, status: true },
     })
     if (!batch) {
       throw new ApiError(400, 'Batch not found', { field: 'batchId' })
@@ -117,6 +120,9 @@ export async function resolveCourseAndBatchSelection(
       throw new ApiError(400, 'Selected batch does not belong to the selected course', {
         field: 'batchId',
       })
+    }
+    if (options.checkCapacity && batch.status === 'COMPLETED') {
+      throw new ApiError(409, 'Cannot enroll in a completed batch')
     }
     if (options.checkCapacity && typeof batch.capacity === 'number') {
       const activeCount = await client.studentEnrollment.count({
@@ -305,6 +311,9 @@ export async function createStudentWithProfileTx(
     ? deriveQualificationSummary(input.qualification, input.educations)
     : (input.qualification ?? null)
 
+  if (input.status === 'PLACED' || input.status === 'DROPPED') {
+    throw new ApiError(400, 'Use the training or joining workflow for this status')
+  }
   const initialStatus = input.status ?? STUDENT_STATUS.ENQUIRY
 
   const createdStudent = await tx.student.create({
@@ -478,6 +487,13 @@ export async function updateStudentProfileTx(
 ) {
   const { existing, actorUserId, actorRole, input } = params
 
+  if (input.status !== undefined) {
+    const current = await tx.student.findUniqueOrThrow({where:{id:existing.id},select:{status:true}})
+    if (current.status !== input.status && (
+      ['PLACED', 'DROPPED', 'TRAINED'].includes(input.status) ||
+      ['PLACED', 'DROPPED'].includes(current.status)
+    )) throw new ApiError(409, 'Use the training or joining workflow for status changes')
+  }
   assertStudentCodeChangeLocked(actorRole, existing.code, input.code)
 
   if (input.expectedUpdatedAt && existing.updatedAt) {
@@ -575,7 +591,7 @@ export async function updateStudentProfileTx(
       linkedinUrl: input.linkedinUrl === undefined ? undefined : input.linkedinUrl,
       githubUrl: input.githubUrl === undefined ? undefined : input.githubUrl,
       portfolioUrl: input.portfolioUrl === undefined ? undefined : input.portfolioUrl,
-      status: input.status ?? undefined,
+      status: input.status,
       updatedById: actorUserId,
     },
   })

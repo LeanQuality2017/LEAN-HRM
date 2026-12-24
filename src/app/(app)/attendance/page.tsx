@@ -14,7 +14,7 @@ import { RegularisationPanel } from './regularisation-panel'
 import { fmtDate, fmtTime, HR_ROLES } from '@/lib/constants'
 import { Download, Search } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
-import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
+import { computeMonthlyLateMarkSummary, resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 import { computeEligibleRegularisationWindow } from '@/lib/payroll/policy'
 
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<{ date?: string; companyId?: string; page?: string; tab?: string }> }) {
@@ -112,7 +112,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     }
   }
 
-  const [pendingLatePunchesCount, companies, total, records, latePunchTotal, latePunches, myToday] = await Promise.all([
+  const [pendingLatePunchesCount, companies, total, records, latePunchTotal, latePunches, myToday, myMonthLateRows] = await Promise.all([
     canManageLatePunches
       ? db.latePunchQueue.count({
           where: isSuperAdmin
@@ -166,7 +166,26 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           }
         })()
       : Promise.resolve(null),
+    employeeId && regCompanyId
+      ? (() => {
+          const [y, m] = regTodayDateKey.split('-').map(Number)
+          const monthStart = new Date(Date.UTC(y, m - 1, 1, 0, 0, 0, 0))
+          const monthEnd = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999))
+          return db.attendance.findMany({
+            where: {
+              employeeId,
+              companyId: regCompanyId,
+              date: { gte: monthStart, lte: monthEnd },
+            },
+            select: { date: true, status: true, lateMinutes: true, isLop: true },
+          })
+        })()
+      : Promise.resolve([]),
   ])
+
+  const lateMarkSummary = employeeId
+    ? computeMonthlyLateMarkSummary(myMonthLateRows, regTz)
+    : null
 
   const exportFrom = sp.date || new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)
   const exportTo = sp.date || new Date().toISOString().slice(0, 10)
@@ -213,6 +232,34 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           ) : undefined
         }
       />
+
+      {employeeId && lateMarkSummary && !isLatePunchTab && (
+        <div
+          aria-label="Monthly late mark summary"
+          className="rounded-lg border bg-card px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <p className="font-medium text-foreground">
+              Monthly Late Marks ({regTodayDateKey.slice(0, 7)})
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Every 3 eligible late marks triggers 1 half-day (0.50 LOP) deduction. Half-days (worked &lt; 4 hrs) are excluded from late-mark penalties.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 tabular-nums text-xs sm:text-sm">
+            <span>
+              Late marks: <strong>{lateMarkSummary.eligibleLateCount}</strong>
+            </span>
+            <span>
+              Half-day deductions: <strong>{lateMarkSummary.halfDayDeductionsCount}</strong>{' '}
+              ({lateMarkSummary.lateMarkLopDays.toFixed(2)} LOP)
+            </span>
+            <span className="text-muted-foreground">
+              Next deduction in: {lateMarkSummary.remainingToNextDeduction}
+            </span>
+          </div>
+        </div>
+      )}
 
       {canManageLatePunches && (
         <div className="flex flex-wrap border-b text-sm">

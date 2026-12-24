@@ -28,6 +28,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     leaveRequest: {
       findUnique: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
+      update: vi.fn(),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     attendance: {
@@ -45,6 +46,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     employeeCompanyAssignment: {
       findMany: vi.fn().mockResolvedValue([{ companyId: 'comp_1', isPrimary: true }]),
     },
+    userCompanyScope: {
+      findMany: vi.fn().mockResolvedValue([{ companyId: 'comp_1' }]),
+    },
     user: {
       findFirst: vi.fn().mockResolvedValue({ id: 'u_super' }),
     },
@@ -54,6 +58,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'aud_1' }),
     },
+    $queryRaw: vi.fn().mockResolvedValue([{ id: 'u_super' }]),
     notification: {
       create: vi.fn(),
     },
@@ -65,6 +70,16 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     holiday: {
       findFirst: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
+    },
+    leaveType: {
+      findUnique: vi.fn().mockResolvedValue({
+        id: 'lt_1',
+        name: 'Paid Leave',
+        companyId: 'comp_1',
+        isUnpaid: false,
+      }),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
     },
     $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn(async (cb: any) => cb(db)),
@@ -115,12 +130,21 @@ describe('H4: Attendance/Leave Dates Normalization to UTC Midnight in Company Ti
     })
     mockDb.payrollRun.findFirst.mockResolvedValue(null) // Not locked
 
+    // L01: 1 March 2026 is a Sunday, so the owner has configured it as a working day.
+    mockDb.calendarOverride.findMany.mockResolvedValue([
+      {
+        companyId: 'comp_1',
+        date: new Date('2026-03-01T00:00:00.000Z'),
+        type: 'WORKING_DAY',
+      },
+    ])
+
     mockDb.leaveRequest.findUnique.mockResolvedValue({
       id: 'leave_1',
       status: LEAVE_STATUS.PENDING,
       startDate: new Date('2026-03-01T00:00:00.000Z'),
       endDate: new Date('2026-03-01T00:00:00.000Z'),
-      days: new Prisma.Decimal(1),
+      deductibleDays: new Prisma.Decimal(1),
       employeeId: 'emp_1',
       leaveTypeId: 'lt_1',
       employee: {

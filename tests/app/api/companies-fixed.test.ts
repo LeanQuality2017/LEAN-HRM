@@ -41,6 +41,10 @@ const { mockDb, getAuthContext, setAuthContext, resetCompanyStore } = vi.hoisted
     employeeCompanyAssignment: {
       findMany: vi.fn(),
     },
+    auditLog: {
+      create: vi.fn(async () => ({ id: 'audit_1' })),
+    },
+    $transaction: vi.fn(async <T>(cb: (tx: typeof db) => Promise<T>): Promise<T> => cb(db)),
   }
 
   return {

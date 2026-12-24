@@ -63,12 +63,118 @@ export function ProfileForms({ name, phone, email }: { name: string; phone: stri
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-sm">Password</CardTitle></CardHeader>
         <CardContent>
-          <p className="text-sm text-muted-foreground">
-            Password changes are managed by the Super Admin. Contact the Super Admin if you need your
-            password set or reset.
-          </p>
+          <ChangePasswordForm />
         </CardContent>
       </Card>
     </div>
+  )
+}
+
+export function ChangePasswordForm() {
+  const router = useRouter()
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setSuccess(null)
+
+    if (!currentPassword) {
+      setError('Enter your current password.')
+      return
+    }
+    if (newPassword.length < 8) {
+      setError('New password must be 8+ characters with at least one letter and one digit.')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New password and confirmation do not match.')
+      return
+    }
+
+    setSaving(true)
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const msg = json.error || 'Failed to change password.'
+        setError(msg)
+        toast({ title: 'Error', description: msg, variant: 'destructive' })
+        return
+      }
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setSuccess(json.message || 'Password changed successfully. Please sign in again.')
+      toast({ title: 'Password updated', description: 'Please sign in again with your new password.' })
+      router.refresh()
+    } catch {
+      setError('Network error while changing password.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="space-y-3" onSubmit={onSubmit}>
+      {error && (
+        <p role="alert" aria-live="polite" className="text-xs text-destructive border border-destructive/30 bg-destructive/5 rounded-md px-3 py-2">
+          {error}
+        </p>
+      )}
+      {success && (
+        <p role="status" aria-live="polite" className="text-xs text-success border border-success/30 bg-success/5 rounded-md px-3 py-2">
+          {success}
+        </p>
+      )}
+      <div className="space-y-1.5">
+        <Label htmlFor="current-password">Current Password</Label>
+        <Input
+          id="current-password"
+          type="password"
+          autoComplete="current-password"
+          className="min-h-11"
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="new-password">New Password</Label>
+        <Input
+          id="new-password"
+          type="password"
+          autoComplete="new-password"
+          className="min-h-11"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="confirm-password">Confirm New Password</Label>
+        <Input
+          id="confirm-password"
+          type="password"
+          autoComplete="new-password"
+          className="min-h-11"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Forgot your password? Contact the Super Admin to request an administrative reset.
+      </p>
+      <Button type="submit" disabled={saving} className="min-h-11">
+        {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />} Change Password
+      </Button>
+    </form>
   )
 }

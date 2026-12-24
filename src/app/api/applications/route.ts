@@ -69,6 +69,9 @@ export async function POST(req: Request) {
 
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(job.companyId, scopedIds)
+    if (job.status !== 'OPEN') {
+      throw new ApiError(409, 'Applications can only be added to OPEN job openings')
+    }
 
     const app = await db.jobApplication.create({
       data: {
@@ -105,11 +108,12 @@ export async function PATCH(req: Request) {
     const body = validateBody(applicationUpdateSchema, await req.json())
 
     // Validate status transition
+    const isStatusChange = body.status !== undefined && body.status !== app.status
     if (body.status !== undefined) {
       if (!APP_STATUSES.includes(body.status as (typeof APP_STATUSES)[number])) {
         throw new ApiError(400, `Invalid application status: ${body.status}`)
       }
-      if (app.status !== body.status) {
+      if (isStatusChange) {
         const allowedTransitions = VALID_NEXT_APP_STATUS[app.status] || []
         if (!allowedTransitions.includes(body.status)) {
           throw new ApiError(400, `Invalid status transition: cannot move from ${app.status} to ${body.status}`)
@@ -117,10 +121,21 @@ export async function PATCH(req: Request) {
       }
     }
 
-    const updated = await db.jobApplication.update({
-      where: { id },
-      data: { status: body.status ?? undefined, notes: body.notes ?? undefined },
-    })
+    const updated = isStatusChange
+      ? await db.$transaction(async (tx) => {
+          const claimed = await tx.jobApplication.updateMany({
+            where: { id, status: app.status },
+            data: { status: body.status, notes: body.notes ?? undefined },
+          })
+          if (claimed.count === 0) {
+            throw new ApiError(409, 'Application status changed concurrently. Please refresh.')
+          }
+          return tx.jobApplication.findUniqueOrThrow({ where: { id } })
+        })
+      : await db.jobApplication.update({
+          where: { id },
+          data: { notes: body.notes ?? undefined },
+        })
     return Response.json({ ok: true, data: updated })
   })
 }

@@ -8,7 +8,7 @@ import {
 } from '@/lib/api-auth'
 import { getInstituteScope, assertRecordInInstituteScope } from '@/lib/institute/scope'
 import { isInstituteEnabled } from '@/lib/feature-gates'
-import { ROLES } from '@/lib/constants'
+import { HR_ROLES, ROLES } from '@/lib/constants'
 import { parsePaginationParams } from '@/lib/pagination'
 import type { Prisma } from '@prisma/client'
 
@@ -48,7 +48,7 @@ export async function GET(req: Request) {
           const administeredIds = await getAdministeredCompanyIds(auth)
           const inScope = (
             await db.employeeCompanyAssignment.count({
-              where: { employeeId: ownerId, companyId: { in: administeredIds ?? [] } },
+              where: { employeeId: ownerId, companyId: { in: administeredIds ?? [] }, isActive: true },
             })
           ) > 0
           if (!inScope) {
@@ -75,6 +75,32 @@ export async function GET(req: Request) {
           select: { id: true, companyId: true },
         })
         assertRecordInInstituteScope(draft, scopeIds, 'Student draft')
+      } else if (ownerType === 'EXTERNAL_CANDIDATE') {
+        if (!isInstituteEnabled()) {
+          throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+        }
+        const scopeIds = await getInstituteScope(auth)
+        const candidate = await db.externalCandidate.findUnique({
+          where: { id: ownerId },
+          select: { id: true, companyId: true },
+        })
+        assertRecordInInstituteScope(candidate, scopeIds, 'External candidate')
+      } else if (ownerType === 'PLACEMENT_OFFER') {
+        if (!isInstituteEnabled()) {
+          throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+        }
+        const scopeIds = await getInstituteScope(auth)
+        const offer = await db.placementOffer.findUnique({
+          where: { id: ownerId },
+          select: { id: true, companyId: true },
+        })
+        assertRecordInInstituteScope(offer, scopeIds, 'Placement offer')
+      } else if (ownerType === 'AUDIT') {
+        if (!HR_ROLES.includes(auth.role)) {
+          throw new ApiError(403, 'Forbidden: only HR or Admin can view audit documents')
+        }
+      } else {
+        throw new ApiError(400, 'Invalid document owner type')
       }
       where.ownerType = ownerType
       where.ownerId = ownerId
@@ -89,7 +115,7 @@ export async function GET(req: Request) {
         }
         const employeeIds = (
           await db.employeeCompanyAssignment.findMany({
-            where: { companyId: { in: administeredIds } },
+            where: { companyId: { in: administeredIds }, isActive: true },
             select: { employeeId: true },
           })
         ).map((a) => a.employeeId)

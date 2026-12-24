@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -16,6 +17,10 @@ import { Loader2, Plus, Pencil, AlertCircle, FileText } from 'lucide-react'
 import { ROLES, ROLE_LABELS } from '@/lib/constants'
 import { EmployeeDocumentsPanel } from '@/components/employee-documents'
 import { EmployeeQuickProfileButton } from '@/components/employee-quick-profile-dialog'
+import {
+  ManagerSearchCombobox,
+  type ManagerOption,
+} from '@/components/employees/manager-search-combobox'
 import { DataTable, type DataTableColumn } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 
@@ -36,13 +41,14 @@ const addEmployeeSchema = z.object({
 })
 
 const editEmployeeSchema = z.object({
-  name: z.string().trim().min(1, 'Name is required').max(120),
-  phone: z.string().trim().max(40),
   role: z.string().trim(),
   designation: z.string().trim().min(1, 'Designation is required.').max(120),
   baseSalary: z.string().trim().refine((v) => v === '' || Number(v) <= 9999999999.99, 'Salary cannot exceed 9,999,999,999.99'),
+  managerId: z.string().trim(),
   status: z.string().trim().min(1),
   companyIds: z.array(z.string()).min(1, 'Select at least one company'),
+  effectiveDate: z.string().trim(),
+  reason: z.string().trim().max(500, 'Reason cannot exceed 500 characters'),
 })
 
 type AddEmployeeValues = z.infer<typeof addEmployeeSchema>
@@ -50,13 +56,13 @@ type EditEmployeeValues = z.infer<typeof editEmployeeSchema>
 
 export function AddEmployeeButton({
   companies,
-  managers,
+  managers: _unusedManagers = [],
   canManageSalary = false,
   canManageRole = false,
   canAssignSuperAdmin = false,
 }: {
   companies: CompanyOpt[]
-  managers: EmpOpt[]
+  managers?: EmpOpt[]
   canManageSalary?: boolean
   canManageRole?: boolean
   canAssignSuperAdmin?: boolean
@@ -64,6 +70,7 @@ export function AddEmployeeButton({
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
+  const [selectedManagerLabel, setSelectedManagerLabel] = useState<string | null>(null)
   const defaultValues = (): AddEmployeeValues => ({
     name: '', email: '', employeeCode: '', role: 'EMPLOYEE',
     designation: '', baseSalary: '', managerId: '', joinedAt: new Date().toISOString().slice(0, 10), phone: '', companyIds: [],
@@ -107,6 +114,7 @@ export function AddEmployeeButton({
       toast({ title: 'Employee profile created', description: 'The Super Admin can provision a login from Accounts.' })
       setOpen(false)
       setServerError(null)
+      setSelectedManagerLabel(null)
       reset(defaultValues())
       router.refresh()
     } catch (err: unknown) {
@@ -209,13 +217,18 @@ export function AddEmployeeButton({
             <div className="space-y-1.5">
               <Label htmlFor="add-emp-manager">Reporting Manager</Label>
               <Controller name="managerId" control={control} render={({ field }) => (
-                <Select name="managerId" value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger id="add-emp-manager" className="min-h-11 w-full"><SelectValue placeholder="None" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
-                    {managers.map((m) => <SelectItem key={m.id} value={m.id}>{m.code} · {m.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <ManagerSearchCombobox
+                  id="add-emp-manager"
+                  value={field.value && field.value !== 'none' ? field.value : null}
+                  selectedLabel={selectedManagerLabel}
+                  companyId={companyIds[0]}
+                  placeholder="None"
+                  emptyLabel="None"
+                  onSelect={(mgr: ManagerOption | null) => {
+                    field.onChange(mgr ? mgr.id : '')
+                    setSelectedManagerLabel(mgr ? `${mgr.employeeCode} · ${mgr.name}` : null)
+                  }}
+                />
               )} />
             </div>
             <div className="space-y-1.5">
@@ -240,30 +253,43 @@ export function AddEmployeeButton({
 export function EditEmployeeButton({
   employee,
   companies,
+  managers: _unusedManagers = [],
   canManageSalary = false,
   canManageRole = false,
   canAssignSuperAdmin = false,
+  isPartialScopeAdmin = false,
 }: {
   employee: {
     id: string; name: string; phone: string | null; role: string; designation: string;
-    baseSalary?: number; status: string; companyIds: string[];
+    baseSalary?: number; managerId?: string | null; managerName?: string | null; status: string; companyIds: string[];
   }
   companies: CompanyOpt[]
+  managers?: EmpOpt[]
   canManageSalary?: boolean
   canManageRole?: boolean
   canAssignSuperAdmin?: boolean
+  isPartialScopeAdmin?: boolean
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
+  const initialManagerLabel =
+    employee.managerId && employee.managerName && employee.managerName !== '-'
+      ? employee.managerName
+      : null
+  const [selectedManagerLabel, setSelectedManagerLabel] = useState<string | null>(
+    initialManagerLabel
+  )
+  const initialManagerValue = employee.managerId ?? 'none'
   const initialValues: EditEmployeeValues = {
-    name: employee.name,
-    phone: employee.phone ?? '',
     role: employee.role,
     designation: employee.designation,
     baseSalary: employee.baseSalary != null ? String(employee.baseSalary) : '',
+    managerId: initialManagerValue,
     status: employee.status,
     companyIds: employee.companyIds,
+    effectiveDate: new Date().toISOString().slice(0, 10),
+    reason: '',
   }
   const { register, control, handleSubmit, reset, setValue, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<EditEmployeeValues>({
     resolver: zodResolver(editEmployeeSchema),
@@ -280,13 +306,22 @@ export function EditEmployeeButton({
   async function onSubmit(values: EditEmployeeValues) {
     setServerError(null)
     try {
-      const { baseSalary: _ignoredSalary, role: _ignoredRole, companyIds: selectedCompanies, ...restForm } = values
-      const payload = {
-        ...restForm,
-        ...(canManageRole ? { role: values.role } : {}),
-        ...(canManageSalary ? { baseSalary: Number(values.baseSalary) || 0 } : {}),
-        companyIds: selectedCompanies,
-      }
+      const payload: Record<string, unknown> = isPartialScopeAdmin
+        ? { companyIds: values.companyIds }
+        : {
+            designation: values.designation,
+            status: values.status,
+            ...(canManageRole ? { role: values.role } : {}),
+            ...(canManageSalary && values.baseSalary.trim() !== ''
+              ? { baseSalary: Number(values.baseSalary) || 0 }
+              : {}),
+            ...(values.managerId !== initialManagerValue
+              ? { managerId: values.managerId === 'none' ? null : values.managerId }
+              : {}),
+            companyIds: values.companyIds,
+            effectiveDate: values.effectiveDate,
+            reason: values.reason,
+          }
       const res = await fetch(`/api/employees?id=${employee.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -294,7 +329,7 @@ export function EditEmployeeButton({
       const json = await res.json().catch(() => ({}))
       if (!res.ok) {
         const msg = json.error || 'Failed to update employee.'
-        const matched = /^(name|phone|role|designation|baseSalary|status|companyIds):\s*(.+)$/i.exec(msg)
+        const matched = /^(role|designation|baseSalary|managerId|status|companyIds):\s*(.+)$/i.exec(msg)
         if (matched) setError(matched[1] as keyof EditEmployeeValues, { message: matched[2] })
         setServerError(msg)
         return toast({ title: 'Error', description: msg, variant: 'destructive' })
@@ -317,7 +352,10 @@ export function EditEmployeeButton({
         setOpen(next)
         setServerError(null)
         clearErrors()
-        if (next) reset(initialValues)
+        if (next) {
+          reset(initialValues)
+          setSelectedManagerLabel(initialManagerLabel)
+        }
       }}
     >
       <DialogTrigger asChild>
@@ -338,22 +376,24 @@ export function EditEmployeeButton({
               <span>{errorMsg}</span>
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor={`edit-emp-name-${employee.id}`}>Name</Label>
-              <Input id={`edit-emp-name-${employee.id}`} autoFocus aria-invalid={Boolean(errors.name)} {...register('name')} className="min-h-11" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={`edit-emp-phone-${employee.id}`}>Phone</Label>
-              <Input id={`edit-emp-phone-${employee.id}`} {...register('phone')} className="min-h-11" />
-            </div>
-          </div>
+          {isPartialScopeAdmin && (
+            <p className="text-xs text-muted-foreground rounded-md border border-border bg-muted/40 px-3 py-2">
+              Shared employee — global fields are read-only for partial-scope admins. You may update assignments in your scope only.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground rounded-md border border-border bg-muted/40 px-3 py-2">
+            Name and primary mobile are managed through{' '}
+            <Link href={`/employees/${employee.id}`} className="underline font-medium text-foreground">
+              the employee profile workflow
+            </Link>{' '}
+            (change requests or Super Admin correction).
+          </p>
           <div className={`grid grid-cols-1 ${canManageRole ? 'sm:grid-cols-2' : ''} gap-3`}>
             {canManageRole && (
               <div className="space-y-1.5">
                 <Label htmlFor={`edit-emp-role-${employee.id}`}>Role</Label>
                 <Controller name="role" control={control} render={({ field }) => (
-                  <Select name="role" value={field.value} onValueChange={field.onChange}>
+                  <Select name="role" value={field.value} onValueChange={field.onChange} disabled={isPartialScopeAdmin}>
                     <SelectTrigger id={`edit-emp-role-${employee.id}`} className="min-h-11 w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {Object.values(ROLES)
@@ -367,7 +407,7 @@ export function EditEmployeeButton({
             <div className="space-y-1.5">
               <Label htmlFor={`edit-emp-status-${employee.id}`}>Status</Label>
               <Controller name="status" control={control} render={({ field }) => (
-                <Select name="status" value={field.value} onValueChange={field.onChange}>
+                <Select name="status" value={field.value} onValueChange={field.onChange} disabled={isPartialScopeAdmin}>
                   <SelectTrigger id={`edit-emp-status-${employee.id}`} className="min-h-11 w-full"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="ACTIVE">ACTIVE</SelectItem><SelectItem value="INACTIVE">INACTIVE</SelectItem></SelectContent>
                 </Select>
@@ -377,15 +417,64 @@ export function EditEmployeeButton({
           <div className={`grid grid-cols-1 ${canManageSalary ? 'sm:grid-cols-2' : ''} gap-3`}>
             <div className="space-y-1.5">
               <Label htmlFor={`edit-emp-designation-${employee.id}`}>Designation</Label>
-              <Input id={`edit-emp-designation-${employee.id}`} aria-invalid={Boolean(errors.designation)} {...register('designation')} className="min-h-11" />
+              <Input id={`edit-emp-designation-${employee.id}`} disabled={isPartialScopeAdmin} aria-invalid={Boolean(errors.designation)} {...register('designation')} className="min-h-11" />
             </div>
             {canManageSalary && (
               <div className="space-y-1.5">
                 <Label htmlFor={`edit-emp-salary-${employee.id}`}>Base Salary (₹)</Label>
-                <Input id={`edit-emp-salary-${employee.id}`} type="number" step="0.01" inputMode="decimal" aria-invalid={Boolean(errors.baseSalary)} {...register('baseSalary')} className="min-h-11" />
+                <Input id={`edit-emp-salary-${employee.id}`} type="number" step="0.01" inputMode="decimal" disabled={isPartialScopeAdmin} aria-invalid={Boolean(errors.baseSalary)} {...register('baseSalary')} className="min-h-11" />
               </div>
             )}
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`edit-emp-manager-${employee.id}`}>Reporting Manager</Label>
+            {isPartialScopeAdmin ? (
+              <Input
+                id={`edit-emp-manager-${employee.id}`}
+                value={selectedManagerLabel ?? 'None'}
+                disabled
+                className="min-h-11"
+              />
+            ) : (
+              <Controller name="managerId" control={control} render={({ field }) => (
+                <ManagerSearchCombobox
+                  id={`edit-emp-manager-${employee.id}`}
+                  value={field.value && field.value !== 'none' ? field.value : null}
+                  selectedLabel={selectedManagerLabel}
+                  companyId={companyIds[0]}
+                  excludeEmployeeId={employee.id}
+                  placeholder="None"
+                  emptyLabel="None"
+                  onSelect={(mgr: ManagerOption | null) => {
+                    field.onChange(mgr ? mgr.id : 'none')
+                    setSelectedManagerLabel(mgr ? `${mgr.employeeCode} · ${mgr.name}` : null)
+                  }}
+                />
+              )} />
+            )}
+          </div>
+          {!isPartialScopeAdmin && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor={`edit-emp-effective-${employee.id}`}>Effective Date</Label>
+                <Input id={`edit-emp-effective-${employee.id}`} type="date" {...register('effectiveDate')} className="min-h-11" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={`edit-emp-reason-${employee.id}`}>Change Reason</Label>
+                <Input
+                  id={`edit-emp-reason-${employee.id}`}
+                  placeholder="Required for designation/manager changes"
+                  {...register('reason')}
+                  className="min-h-11"
+                />
+              </div>
+            </div>
+          )}
+          {!isPartialScopeAdmin && (
+            <p className="text-xs text-muted-foreground">
+              Designation or reporting manager changes require an effective date and a reason of at least 5 characters.
+            </p>
+          )}
           <div className="space-y-1.5">
             <Label>Companies</Label>
             <div className="flex flex-wrap gap-2">
@@ -467,6 +556,8 @@ export interface EmployeeRowViewModel {
   salaryDisplay: string
   baseSalary?: number
   rowSalaryAllowed: boolean
+  isPartialScopeAdmin?: boolean
+  managerId: string | null
   managerName: string
   joinedAtLabel: string
   loginLabel: string
@@ -496,12 +587,14 @@ function getInitials(name: string): string {
 export function EmployeesTable({
   rows,
   companies,
+  managers,
   canSeeSalaries,
   canManageRole,
   canAssignSuperAdmin,
 }: {
   rows: EmployeeRowViewModel[]
   companies: CompanyOpt[]
+  managers: EmpOpt[]
   canSeeSalaries: boolean
   canManageRole: boolean
   canAssignSuperAdmin: boolean
@@ -573,7 +666,12 @@ export function EmployeesTable({
             {getInitials(row.name)}
           </span>
           <div className="min-w-0">
-            <div className="font-medium text-foreground">{row.name}</div>
+            <Link
+              href={`/employees/${row.id}`}
+              className="font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+            >
+              {row.name}
+            </Link>
             <div className="text-xs text-muted-foreground">
               <span className="font-mono">{row.employeeCode}</span> · {row.email}
             </div>
@@ -661,7 +759,7 @@ export function EmployeesTable({
     },
     {
       id: 'actions',
-      header: '',
+      header: <span className="sr-only">Actions</span>,
       cell: (row) => (
         <div className="flex items-center justify-end gap-1">
           <EmployeeQuickProfileButton
@@ -680,9 +778,11 @@ export function EmployeesTable({
           />
           <EditEmployeeButton
             companies={companies}
+            managers={managers}
             canManageSalary={row.rowSalaryAllowed}
             canManageRole={canManageRole}
             canAssignSuperAdmin={canAssignSuperAdmin}
+            isPartialScopeAdmin={Boolean(row.isPartialScopeAdmin)}
             employee={{
               id: row.id,
               name: row.name,
@@ -692,6 +792,7 @@ export function EmployeesTable({
               ...(row.rowSalaryAllowed && row.baseSalary !== undefined
                 ? { baseSalary: row.baseSalary }
                 : {}),
+              managerId: row.managerId,
               status: row.status,
               companyIds: row.companyIds,
             }}
@@ -699,7 +800,7 @@ export function EmployeesTable({
         </div>
       ),
     },
-  ], [companies, canSeeSalaries, canManageRole, canAssignSuperAdmin])
+  ], [companies, managers, canSeeSalaries, canManageRole, canAssignSuperAdmin])
 
   return (
     <div className="space-y-4">

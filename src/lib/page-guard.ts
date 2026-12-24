@@ -63,6 +63,14 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     return null
   }
 
+  // /employees/register -> SUPER_ADMIN only (E02C dedicated registration wizard)
+  if (path === '/employees/register' || path.startsWith('/employees/register/')) {
+    if (role !== 'SUPER_ADMIN') {
+      return '/dashboard'
+    }
+    return null
+  }
+
   // /employees, /recruitment -> HR_ROLES
   if (
     path === '/employees' || path.startsWith('/employees/') ||
@@ -112,6 +120,12 @@ export function checkPageAccess(role: string, pathname: string): string | null {
     if (!['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'].includes(role)) {
       return '/dashboard'
     }
+    return null
+  }
+
+  // /settings/leave-types -> SUPER_ADMIN only (L01.1)
+  if (path === '/settings/leave-types' || path.startsWith('/settings/leave-types/')) {
+    if (role !== 'SUPER_ADMIN') return '/dashboard'
     return null
   }
 

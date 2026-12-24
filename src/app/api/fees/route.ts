@@ -9,6 +9,8 @@ import {
   allocateDocumentNumber,
   assertPaidAtNotFuture,
   assertWithinCourseFeeCap,
+  getCapExposure,
+  getNetConfirmedPaid,
   isUniqueConflict,
   lockCourseRow,
   lockStudentRow,
@@ -20,7 +22,8 @@ import {
   uniqueConflictMessage,
   writeFeeAudit,
 } from '@/lib/institute/fee-ledger'
-import { serializeMoney } from '@/lib/shared/money'
+import { computeAccountTotalPayable } from '@/lib/institute/fee-calculations'
+import { max, serializeMoney, ZERO } from '@/lib/shared/money'
 
 const feeInclude = {
   student: { select: { name: true, code: true } },
@@ -123,7 +126,25 @@ export async function POST(req: Request) {
       const payment = await db.$transaction(async (tx) => {
         await lockStudentRow(tx, student.id)
         await lockCourseRow(tx, course.id)
-        await assertWithinCourseFeeCap(tx, student.id, course.id, course.fee, amount)
+
+        // Resolve configured StudentFeeAccount if present; preserve legacy fallback when absent
+        const feeAccount =
+          typeof tx.studentFeeAccount?.findUnique === 'function'
+            ? await tx.studentFeeAccount.findUnique({
+                where: { studentId_courseId: { studentId: student.id, courseId: course.id } },
+                include: { charges: { where: { isVoided: false }, select: { totalAmount: true, isVoided: true } } },
+              })
+            : null
+
+        if (feeAccount && feeAccount.status === 'SETTLED') {
+          throw new ApiError(409, 'This fee account has already been settled and cannot accept new payments')
+        }
+
+        const effectiveCap = feeAccount
+          ? computeAccountTotalPayable(feeAccount.netAgreedFee, feeAccount.charges)
+          : course.fee
+
+        await assertWithinCourseFeeCap(tx, student.id, course.id, effectiveCap, amount)
 
         if (body.idempotencyKey) {
           const replay = await recoverIdempotentPayment(tx, companyId, body.idempotencyKey)
@@ -135,7 +156,7 @@ export async function POST(req: Request) {
 
         const company = await tx.company.findUnique({
           where: { id: companyId },
-          select: { code: true, type: true, isActive: true },
+          select: { code: true, name: true, type: true, isActive: true },
         })
         if (!company || company.type !== 'INSTITUTE' || !company.isActive) {
           throw new ApiError(400, 'Target company is not an active institute company')
@@ -143,11 +164,41 @@ export async function POST(req: Request) {
 
         const invoiceNo = await allocateDocumentNumber(tx, companyId, company.code, 'PAYMENT', paidAt)
 
+        // Capture immutable historical receipt snapshot at issuance
+        let receiptSnapshot: Record<string, string | null> | undefined
+        if (feeAccount) {
+          const prevConfirmed = await getNetConfirmedPaid(tx, student.id, course.id)
+          const paidToDateAfter =
+            methodFields.status === 'CONFIRMED' ? prevConfirmed.add(amount) : prevConfirmed
+          const totalExposureAfter = (await getCapExposure(tx, student.id, course.id)).add(amount)
+          const outstandingAfter = max(ZERO, effectiveCap.sub(paidToDateAfter))
+          receiptSnapshot = {
+            instituteName: company.name ?? company.code,
+            studentCode: student.code,
+            studentName: student.name,
+            courseCode: course.code,
+            courseName: course.name,
+            category: body.category ?? 'COURSE',
+            baseFee: serializeMoney(feeAccount.baseFee),
+            discountAmount: serializeMoney(feeAccount.discountAmount),
+            gstMode: feeAccount.gstMode,
+            gstRate: serializeMoney(feeAccount.gstRate),
+            gstAmount: serializeMoney(feeAccount.gstAmount),
+            agreedTotal: serializeMoney(effectiveCap),
+            paidToDateAfter: serializeMoney(paidToDateAfter),
+            exposureAfter: serializeMoney(totalExposureAfter),
+            outstandingAfter: serializeMoney(outstandingAfter),
+          }
+        }
+
         const created = await tx.feePayment.create({
           data: {
             companyId,
             studentId: student.id,
             courseId: course.id,
+            ...(feeAccount ? { feeAccountId: feeAccount.id } : {}),
+            ...(body.category && body.category !== 'COURSE' ? { category: body.category } : {}),
+            ...(receiptSnapshot ? { receiptSnapshot } : {}),
             kind: 'PAYMENT',
             status: methodFields.status,
             amount,
@@ -169,6 +220,7 @@ export async function POST(req: Request) {
           companyId,
           studentId: student.id,
           courseId: course.id,
+          category: body.category ?? 'COURSE',
           amount: serializeMoney(amount),
           method: methodFields.method,
           invoiceNo,
@@ -194,10 +246,10 @@ export async function POST(req: Request) {
   })
 }
 
-// PATCH /api/fees?id= - update fee payment notes only
+// PATCH /api/fees?id= - update fee payment notes only (COMPANY_ADMIN / SUPER_ADMIN; HR read-only)
 export async function PATCH(req: Request) {
   return handle(async () => {
-    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
     if (!isInstituteEnabled()) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }

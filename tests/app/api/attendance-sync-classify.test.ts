@@ -56,6 +56,7 @@ const { mockDb } = vi.hoisted(() => {
       create: vi.fn().mockResolvedValue({ id: 'audit_test_id' }),
       findMany: vi.fn(),
     },
+    $queryRaw: vi.fn().mockResolvedValue([{ id: 'super_admin_id' }]),
     $transaction: vi.fn(async <T>(cb: TransactionCallback<T>): Promise<T> => cb(db)),
   }
 
@@ -133,6 +134,7 @@ describe('Biometric Sync Attendance Classification Wiring (Step 4.5)', () => {
     mockDb.attendance.create.mockResolvedValue({ id: 'att_created_id' })
     mockDb.attendance.update.mockResolvedValue({ id: 'att_updated_id' })
     mockDb.user.findFirst.mockResolvedValue({ id: 'super_admin_id' })
+    mockDb.$queryRaw.mockResolvedValue([{ id: 'super_admin_id' }])
   })
 
   // 1. 14:00-23:00 shift, biometric punch 14:30 -> LATE with lateMinutes 15 (not 9:30 cutoff behavior)

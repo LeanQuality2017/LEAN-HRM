@@ -22,9 +22,16 @@ export const EMPLOYEE_QUICK_PROFILE_SELECT = {
           name: true,
         },
       },
+      assignments: {
+        where: { isActive: true },
+        select: {
+          companyId: true,
+        },
+      },
     },
   },
   assignments: {
+    where: { isActive: true },
     select: {
       id: true,
       companyId: true,
@@ -90,6 +97,16 @@ export function serializeEmployeeQuickProfile(
     return null
   }
 
+  const visibleManager =
+    employee.manager &&
+    (administeredCompanyIds === null ||
+      employee.manager.assignments.some((a) => administeredCompanyIds.includes(a.companyId)))
+      ? {
+          employeeCode: employee.manager.employeeCode,
+          name: employee.manager.user.name,
+        }
+      : null
+
   return {
     id: employee.id,
     employeeCode: employee.employeeCode,
@@ -100,12 +117,7 @@ export function serializeEmployeeQuickProfile(
     status: employee.status,
     joinedAt: employee.joinedAt.toISOString(),
     exitDate: employee.exitDate ? employee.exitDate.toISOString() : null,
-    manager: employee.manager
-      ? {
-          employeeCode: employee.manager.employeeCode,
-          name: employee.manager.user.name,
-        }
-      : null,
+    manager: visibleManager,
     assignments: visibleAssignments.map((a) => ({
       id: a.id,
       companyId: a.companyId,

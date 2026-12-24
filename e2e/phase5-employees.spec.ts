@@ -13,22 +13,22 @@ test.describe('Phase 5 /employees ledger', () => {
       await page.goto('/employees', { waitUntil: 'networkidle' })
 
       await expect(page.getByRole('heading', { level: 1, name: 'Employees' })).toBeVisible()
-      await expect(page.getByRole('columnheader', { name: 'Salary' })).toBeVisible()
-
-      // At least one salary cell starts with the rupee symbol
-      const rupeeCell = page.locator('tbody td', { hasText: /^₹/ }).first()
-      await expect(rupeeCell).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Employee', exact: true })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Employee ID' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Designation' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: 'Salary' })).toHaveCount(0)
 
       // Open Edit dialog, verify labelled fields, Cancel closes
       await page.getByRole('button', { name: 'Edit employee' }).first().click()
       const editDialog = page.getByRole('dialog', { name: 'Edit Employee' })
       await expect(editDialog).toBeVisible()
-      await expect(editDialog.getByLabel('Name')).toBeVisible()
-      await expect(editDialog.getByLabel('Phone')).toBeVisible()
+      await expect(editDialog.getByLabel('Name')).toHaveCount(0)
+      await expect(editDialog.getByLabel('Phone')).toHaveCount(0)
       await expect(editDialog.getByLabel('Role')).toBeVisible()
       await expect(editDialog.getByLabel('Status')).toBeVisible()
       await expect(editDialog.getByLabel('Designation')).toBeVisible()
-      await expect(editDialog.getByLabel('Base Salary (₹)')).toBeVisible()
+      await expect(editDialog.getByLabel('Reporting Manager')).toBeVisible()
       await editDialog.getByRole('button', { name: 'Cancel' }).click()
       await expect(editDialog).toHaveCount(0)
 

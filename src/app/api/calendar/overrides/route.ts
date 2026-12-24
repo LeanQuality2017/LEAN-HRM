@@ -1,10 +1,17 @@
 import { z } from 'zod'
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError } from '@/lib/api-auth'
+import {
+  requireAuth,
+  handle,
+  ApiError,
+  getScopedCompanyIds,
+  assertCompanyInScope,
+} from '@/lib/api-auth'
 import { ROLES, STAFF_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
-import { normalizeDateKey, dateKeyToUtcDate } from '@/lib/calendar'
+import { normalizeDateKey, dateKeyToUtcDate, utcDateKey } from '@/lib/calendar'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { evaluateCalendarChange } from '@/lib/calendar/safety'
 import { logAudit } from '@/lib/audit'
 
 const calendarOverrideSchema = z.object({
@@ -12,17 +19,22 @@ const calendarOverrideSchema = z.object({
   date: z.string().min(1, 'date is required'),
   type: z.enum(['HOLIDAY', 'WEEK_OFF', 'WORKING_DAY']),
   description: z.string().optional(),
+  // L01: explicit acknowledgement when the change affects an existing leave.
+  acknowledgeAffected: z.boolean().optional(),
 })
 
 // GET /api/calendar/overrides?companyId=...
 export async function GET(req: Request) {
   return handle(async () => {
-    await requireAuth(STAFF_ROLES)
+    const auth = await requireAuth(STAFF_ROLES)
     const url = new URL(req.url)
     const companyId = url.searchParams.get('companyId')
     if (!companyId) {
       throw new ApiError(400, 'companyId query parameter is required')
     }
+
+    const scopedIds = await getScopedCompanyIds(auth)
+    assertCompanyInScope(companyId, scopedIds)
 
     const data = await db.calendarOverride.findMany({
       where: { companyId },
@@ -50,6 +62,21 @@ export async function POST(req: Request) {
     const normalizedDate = dateKeyToUtcDate(dateKey)
 
     await assertAttendanceNotLocked(body.companyId, normalizedDate, db, company.timezone || 'Asia/Kolkata')
+
+    // L01 calendar change safety: overriding a date that sits inside an existing
+    // leave request must be acknowledged first.
+    const safety = await evaluateCalendarChange(
+      body.companyId,
+      [dateKey],
+      body.acknowledgeAffected
+    )
+    if (safety.blocked) {
+      throw new ApiError(
+        409,
+        `This change affects ${safety.affected.length} existing leave request(s). Review them before applying the change.`,
+        { affectedLeaveRequests: safety.affected }
+      )
+    }
 
     const existing = await db.calendarOverride.findUnique({
       where: {
@@ -133,6 +160,22 @@ export async function DELETE(req: Request) {
     }
 
     await assertAttendanceNotLocked(override.companyId, override.date, db)
+
+    // L01 calendar change safety: removing an override that sits inside an
+    // existing leave request must be acknowledged first.
+    const acknowledgeAffected = url.searchParams.get('acknowledgeAffected') === 'true'
+    const safety = await evaluateCalendarChange(
+      override.companyId,
+      [utcDateKey(override.date)],
+      acknowledgeAffected
+    )
+    if (safety.blocked) {
+      throw new ApiError(
+        409,
+        `This change affects ${safety.affected.length} existing leave request(s). Review them before applying the change.`,
+        { affectedLeaveRequests: safety.affected }
+      )
+    }
 
     await db.calendarOverride.delete({
       where: { id: override.id },

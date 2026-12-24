@@ -7,6 +7,9 @@ const state = vi.hoisted(() => ({
   role: 'HR',
   institute: true,
   existingCode: null as { id: string; archivedAt: Date | null } | null,
+  rateLimitFindUnique: vi.fn(async () => null),
+  executeRaw: vi.fn(async () => 1),
+  rateLimitDeleteMany: vi.fn(async () => ({ count: 0 })),
 }))
 
 vi.mock('@/lib/api-auth', async (load) => {
@@ -21,6 +24,8 @@ vi.mock('@/lib/audit', () => ({ logAudit: vi.fn(async () => undefined) }))
 vi.mock('@/lib/db', () => ({
   db: {
     user: { findUnique: async () => ({ role: 'STUDENT', isActive: true, passwordHash: 'x' }) },
+    loginRateLimit: { findUnique: state.rateLimitFindUnique, deleteMany: state.rateLimitDeleteMany },
+    $executeRaw: state.executeRaw,
     userCompanyScope: { findMany: async () => [{ companyId: 'ybw' }] },
     company: { findMany: async () => (state.institute ? [{ id: 'ybw' }] : []) },
     student: {
@@ -92,8 +97,16 @@ it('enables manual Student ID registration for authorized YBW roles without crea
 })
 
 it('rejects legacy student sign-in even with a matching password', async () => {
+  state.rateLimitFindUnique.mockClear()
+  state.executeRaw.mockClear()
   const provider = authOptions.providers[0]
   if (provider.type !== 'credentials') throw new Error('Expected credentials provider')
   const authorize = provider.options?.authorize ?? provider.authorize
   expect(await authorize({ email: 'student@example.test', password: 'fixture' }, { headers: {} })).toBeNull()
+  expect(state.rateLimitFindUnique).toHaveBeenCalledTimes(1)
+  expect(state.rateLimitFindUnique).toHaveBeenCalledWith({
+    where: { key: 'student@example.test:127.0.0.1' },
+    select: { count: true, resetAt: true },
+  })
+  expect(state.executeRaw).toHaveBeenCalledTimes(1)
 })

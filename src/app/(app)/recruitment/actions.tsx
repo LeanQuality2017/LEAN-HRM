@@ -43,9 +43,9 @@ export function NewJobButton({ companies }: { companies: { id: string; name: str
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); setError(null) }}>
       <DialogTrigger asChild>
-        <Button type="button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> New Job</Button>
+        <Button type="button" data-tour="recruitment-add-button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> New Job</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-sm max-h-[85vh] overflow-y-auto">
+      <DialogContent data-tour="recruitment-dialog" className="sm:max-w-sm max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>New Job Opening</DialogTitle></DialogHeader>
         <form className="space-y-3" onSubmit={submit}>
           {error && (

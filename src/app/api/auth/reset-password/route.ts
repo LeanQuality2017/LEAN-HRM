@@ -3,7 +3,7 @@ import { db } from '@/lib/db'
 import { handle, ApiError } from '@/lib/api-auth'
 import { validateBody, resetPasswordSchema } from '@/lib/validation'
 import { hashPassword } from '@/lib/password'
-import { resetLoginRateLimitForEmail } from '@/lib/rate-limit'
+import { resetLoginRateLimitForEmailDb } from '@/lib/rate-limit'
 import { logAudit } from '@/lib/audit'
 import { ROLES } from '@/lib/constants'
 
@@ -49,17 +49,33 @@ export async function POST(req: Request) {
     const newHashedPassword = hashPassword(body.newPassword)
 
     await db.$transaction(async (tx) => {
-      // Update password
-      await tx.user.update({
-        where: { id: resetToken.userId },
+      const now = new Date()
+
+      // Atomically claim the single-use reset token inside the transaction
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: resetToken.id,
+          usedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { usedAt: now },
+      })
+      if (claimed.count === 0) {
+        throw new ApiError(400, 'Invalid or expired password reset link. Please request a new one.')
+      }
+
+      // Re-verify active SUPER_ADMIN state atomically while rotating password and revoking sessions
+      const updatedUser = await tx.user.updateMany({
+        where: {
+          id: resetToken.userId,
+          isActive: true,
+          role: ROLES.SUPER_ADMIN,
+        },
         data: { passwordHash: newHashedPassword, tokenVersion: { increment: 1 } },
       })
-
-      // Mark this token used
-      await tx.passwordResetToken.update({
-        where: { id: resetToken.id },
-        data: { usedAt: new Date() },
-      })
+      if (updatedUser.count === 0) {
+        throw new ApiError(400, 'Account is inactive or not eligible for token reset.')
+      }
 
       // Invalidate all other active tokens for this user
       await tx.passwordResetToken.updateMany({
@@ -67,7 +83,7 @@ export async function POST(req: Request) {
           userId: resetToken.userId,
           usedAt: null,
         },
-        data: { usedAt: new Date() },
+        data: { usedAt: now },
       })
 
       // Audit log the password reset
@@ -77,7 +93,7 @@ export async function POST(req: Request) {
     })
 
     // Clear any rate limits on this user's email
-    resetLoginRateLimitForEmail(resetToken.user.email)
+    await resetLoginRateLimitForEmailDb(resetToken.user.email)
 
     return Response.json({
       ok: true,

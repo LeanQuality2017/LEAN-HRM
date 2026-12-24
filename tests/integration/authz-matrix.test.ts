@@ -209,6 +209,14 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
   afterAll(async () => {
     currentSession = null
     await db.auditLog.deleteMany({ where: { userId: { in: Object.values(userIds) } } })
+    await db.employeeRegistrationDraft.deleteMany({
+      where: {
+        OR: [
+          { createdById: { in: Object.values(userIds) } },
+          { updatedById: { in: Object.values(userIds) } },
+        ],
+      },
+    })
     await db.studentDraft.deleteMany({ where: { companyId: compId } })
     await db.employeeCompanyAssignment.deleteMany({ where: { companyId: compId } })
     await db.employee.deleteMany({ where: { id: { in: Object.values(empIds) } } })

@@ -36,6 +36,7 @@ const { mockDb } = vi.hoisted(() => {
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'aud_1' }),
     },
+    $queryRaw: vi.fn().mockResolvedValue([{ id: 'u_super' }]),
     calendarOverride: {
       findUnique: vi.fn().mockResolvedValue(null),
       findMany: vi.fn().mockResolvedValue([]),

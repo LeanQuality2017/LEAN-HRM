@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
-import { ROLES } from '@/lib/constants'
+import { logAudit } from '@/lib/audit'
+import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 
 // GET /api/companies - list companies (scoped to user)
 export async function GET() {
@@ -19,7 +20,7 @@ export async function GET() {
 // PATCH /api/companies?id= - toggle isActive only (SUPER_ADMIN only)
 export async function PATCH(req: Request) {
   return handle(async () => {
-    await requireAuth([ROLES.SUPER_ADMIN])
+    const auth = await requireAuth([ROLES.SUPER_ADMIN])
     const id = new URL(req.url).searchParams.get('id')
     if (!id) throw new ApiError(400, 'id required')
 
@@ -35,10 +36,23 @@ export async function PATCH(req: Request) {
     if (typeof body.isActive !== 'boolean') {
       throw new ApiError(400, 'isActive boolean required')
     }
+    const isActive = body.isActive
 
-    const data = await db.company.update({
-      where: { id },
-      data: { isActive: body.isActive },
+    const data = await db.$transaction(async (tx) => {
+      const existing = await tx.company.findUnique({ where: { id } })
+      if (!existing) throw new ApiError(404, 'Company not found')
+
+      const updated = await tx.company.update({
+        where: { id },
+        data: { isActive },
+      })
+
+      await logAudit(tx, auth.userId, AUDIT_ACTIONS.COMPANY_UPDATE, 'Company', id, {
+        previousIsActive: existing.isActive,
+        isActive,
+      })
+
+      return updated
     })
     return Response.json({ ok: true, data })
   })

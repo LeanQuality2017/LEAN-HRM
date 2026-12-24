@@ -30,6 +30,12 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       findFirst: vi.fn(),
       findMany: vi.fn(),
     },
+    calendarOverride: {
+      findMany: vi.fn(),
+    },
+    holiday: {
+      findMany: vi.fn(),
+    },
     leaveBalance: {
       findUnique: vi.fn(),
       findMany: vi.fn(),
@@ -55,7 +61,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       findMany: vi.fn(),
     },
     userCompanyScope: {
-      findMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([{ companyId: 'company_alpha' }]),
     },
     notification: {
       create: vi.fn(),
@@ -115,6 +121,17 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
     mockDb.$transaction.mockImplementation(async (cb: any) => cb(mockDb))
     mockDb.employeeCompanyAssignment.findMany.mockResolvedValue([{ companyId: 'company_alpha' }])
     mockDb.userCompanyScope.findMany.mockResolvedValue([{ companyId: 'company_alpha' }])
+    // L01: working-calendar lookups used by the shared leave calculation engine
+    mockDb.calendarOverride.findMany.mockResolvedValue([])
+    mockDb.holiday.findMany.mockResolvedValue([])
+    mockDb.leaveType.findUnique.mockImplementation(({ where }: any) =>
+      Promise.resolve({
+        id: where.id,
+        name: 'Annual Leave',
+        companyId: 'company_alpha',
+        isUnpaid: false,
+      })
+    )
   })
 
   it('5.a: Apply within balance -> 201, used not yet incremented (pending only)', async () => {
@@ -151,7 +168,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
       leaveTypeId: 'lt_annual',
       startDate: new Date(todayStr),
       endDate: new Date(tomorrowStr),
-      days: 2,
+      deductibleDays: 2,
       status: LEAVE_STATUS.PENDING,
     })
 
@@ -170,7 +187,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
     expect(res.status).toBe(201)
     const json = await res.json()
     expect(json.ok).toBe(true)
-    expect(json.data.days).toBe(2)
+    expect(json.data.deductibleDays).toBe('2.00')
 
     // Used was NOT incremented upon application (remains pending only)
     expect(mockDb.leaveBalance.update).toHaveBeenCalledTimes(0)
@@ -251,11 +268,11 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
     }
     mockDb.leaveBalance.findUnique.mockResolvedValue(balance)
 
-    const pendingList: Array<{ days: number }> = []
+    const pendingList: Array<{ deductibleDays: number }> = []
     mockDb.leaveRequest.findMany.mockImplementation(() => Promise.resolve([...pendingList]))
     mockDb.leaveRequest.findFirst.mockResolvedValue(null) // no overlap
     mockDb.leaveRequest.create.mockImplementation(({ data }) => {
-      pendingList.push({ days: data.days })
+      pendingList.push({ deductibleDays: data.deductibleDays })
       return Promise.resolve({ id: 'req_created', ...data })
     })
 
@@ -310,7 +327,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
       leaveTypeId: 'lt_annual',
       startDate: new Date(todayStr),
       endDate: new Date(tomorrowStr),
-      days: 2,
+      deductibleDays: 2,
       status: LEAVE_STATUS.PENDING,
       employee: {
         userId: 'user_emp_1',
@@ -356,7 +373,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
       leaveTypeId: 'lt_annual',
       startDate: new Date(todayStr),
       endDate: new Date(tomorrowStr),
-      days: 2,
+      deductibleDays: 2,
       status: LEAVE_STATUS.PENDING,
       employee: {
         userId: 'user_emp_1',
@@ -397,7 +414,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
       leaveTypeId: 'lt_annual',
       startDate: new Date(todayStr),
       endDate: new Date(tomorrowStr),
-      days: 2,
+      deductibleDays: 2,
       status: LEAVE_STATUS.APPROVED,
       employee: {
         userId: 'user_emp_1',
@@ -423,7 +440,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
     const cancelReq = new Request('http://localhost:3000/api/leaves/req_cancel', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: LEAVE_STATUS.CANCELLED }),
+      body: JSON.stringify({ status: LEAVE_STATUS.CANCELLED, comment: 'Test cancellation' }),
     })
 
     const res = await updateLeave(cancelReq, { params: Promise.resolve({ id: 'req_cancel' }) })
@@ -454,7 +471,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
       leaveTypeId: 'lt_lop',
       startDate: new Date(todayStr),
       endDate: new Date(tomorrowStr),
-      days: 2,
+      deductibleDays: 2,
       status: LEAVE_STATUS.PENDING,
     })
 
@@ -550,7 +567,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
       leaveTypeId: 'lt_unpaid_zero',
       startDate: new Date(todayStr),
       endDate: new Date(tomorrowStr),
-      days: 2,
+      deductibleDays: 2,
       status: LEAVE_STATUS.PENDING,
     })
 
@@ -716,8 +733,8 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
 
     // Two pending half-day requests (0.5 + 0.5)
     mockDb.leaveRequest.findMany.mockResolvedValue([
-      { days: 0.5 },
-      { days: 0.5 },
+      { deductibleDays: 0.5 },
+      { deductibleDays: 0.5 },
     ])
     mockDb.leaveRequest.findFirst.mockResolvedValue(null) // no overlap
 
@@ -747,7 +764,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
       leaveTypeId: 'lt_annual',
       startDate: new Date(todayStr),
       endDate: new Date(todayStr),
-      days: 1,
+      deductibleDays: 1,
       status: LEAVE_STATUS.PENDING,
     })
 
@@ -782,7 +799,7 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
       leaveTypeId: 'lt_annual',
       startDate: new Date(todayStr),
       endDate: new Date(tomorrowStr),
-      days: 2,
+      deductibleDays: 2,
       status: LEAVE_STATUS.PENDING,
       employee: {
         userId: 'user_emp_no_assignments',

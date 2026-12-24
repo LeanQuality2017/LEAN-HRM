@@ -21,7 +21,7 @@ describe('Phase 08B.1 — Duplicate LOP reconciliation', () => {
           status: 'APPROVED',
           startDate: utc('2026-01-10T00:00:00.000Z'),
           endDate: utc('2026-01-10T00:00:00.000Z'),
-          days: 1,
+          deductibleDays: 1,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -38,7 +38,7 @@ describe('Phase 08B.1 — Duplicate LOP reconciliation', () => {
           status: 'APPROVED',
           startDate: utc('2026-01-12T00:00:00.000Z'),
           endDate: utc('2026-01-12T00:00:00.000Z'),
-          days: 1,
+          deductibleDays: 1,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -67,7 +67,7 @@ describe('Phase 08B.1 — Duplicate LOP reconciliation', () => {
           status: 'APPROVED',
           startDate: utc('2026-01-15T00:00:00.000Z'),
           endDate: utc('2026-01-17T00:00:00.000Z'),
-          days: 3,
+          deductibleDays: 3,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -84,14 +84,14 @@ describe('Phase 08B.1 — Duplicate LOP reconciliation', () => {
           status: 'APPROVED',
           startDate: utc('2026-01-10T00:00:00.000Z'),
           endDate: utc('2026-01-12T00:00:00.000Z'),
-          days: 3,
+          deductibleDays: 3,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
         {
           status: 'APPROVED',
           startDate: utc('2026-01-11T00:00:00.000Z'),
           endDate: utc('2026-01-13T00:00:00.000Z'),
-          days: 3,
+          deductibleDays: 3,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -118,7 +118,7 @@ describe('Phase 08B.1 — Duplicate LOP reconciliation', () => {
           status: 'APPROVED',
           startDate: utc('2026-01-14T00:00:00.000Z'),
           endDate: utc('2026-01-14T00:00:00.000Z'),
-          days: 1,
+          deductibleDays: 1,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -136,21 +136,21 @@ describe('Phase 08B.1 — Duplicate LOP reconciliation', () => {
           status: 'PENDING',
           startDate: utc('2026-01-05T00:00:00.000Z'),
           endDate: utc('2026-01-05T00:00:00.000Z'),
-          days: 1,
+          deductibleDays: 1,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
         {
           status: 'REJECTED',
           startDate: utc('2026-01-06T00:00:00.000Z'),
           endDate: utc('2026-01-06T00:00:00.000Z'),
-          days: 1,
+          deductibleDays: 1,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
         {
           status: 'CANCELLED',
           startDate: utc('2026-01-07T00:00:00.000Z'),
           endDate: utc('2026-01-07T00:00:00.000Z'),
-          days: 1,
+          deductibleDays: 1,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -167,7 +167,7 @@ describe('Phase 08B.1 — Duplicate LOP reconciliation', () => {
           status: 'APPROVED',
           startDate: utc('2026-01-19T00:00:00.000Z'),
           endDate: utc('2026-01-19T00:00:00.000Z'),
-          days: 1,
+          deductibleDays: 1,
           leaveType: { isUnpaid: false, companyId: 'comp_lqs' },
         },
       ],
@@ -185,7 +185,7 @@ describe('Phase 08B.1 — Duplicate LOP reconciliation', () => {
             status: 'APPROVED',
             startDate: utc('2026-01-30T00:00:00.000Z'),
             endDate: utc('2026-02-02T00:00:00.000Z'),
-            days: 2.5,
+            deductibleDays: 2.5,
             leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
           },
         ],
@@ -283,7 +283,7 @@ describe('Phase 08B.1 Final — Employment date boundaries (presentDays, LOP, OT
           status: 'APPROVED',
           startDate: utc('2026-01-16T00:00:00.000Z'),
           endDate: utc('2026-01-16T00:00:00.000Z'),
-          days: 1,
+          deductibleDays: 1,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -309,7 +309,7 @@ describe('Phase 08B.1 Final — Fractional unpaid leave reconciliation', () => {
           status: 'APPROVED',
           startDate: utc('2026-01-15T00:00:00.000Z'),
           endDate: utc('2026-01-15T00:00:00.000Z'),
-          days: 0.5,
+          deductibleDays: 0.5,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -325,7 +325,7 @@ describe('Phase 08B.1 Final — Fractional unpaid leave reconciliation', () => {
         status: 'APPROVED',
         startDate: utc('2026-01-15T00:00:00.000Z'),
         endDate: utc('2026-01-15T00:00:00.000Z'),
-        days: 0.5,
+        deductibleDays: 0.5,
         leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
       },
     ]
@@ -339,7 +339,7 @@ describe('Phase 08B.1 Final — Fractional unpaid leave reconciliation', () => {
       status: 'APPROVED',
       startDate: utc('2026-01-10T00:00:00.000Z'),
       endDate: utc('2026-01-12T00:00:00.000Z'),
-      days: 1.5,
+      deductibleDays: 1.5,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const res = summarizeAttendance([], [frac, frac], {
@@ -355,14 +355,14 @@ describe('Phase 08B.1 Final — Fractional unpaid leave reconciliation', () => {
       status: 'APPROVED',
       startDate: utc('2026-01-10T00:00:00.000Z'),
       endDate: utc('2026-01-12T00:00:00.000Z'),
-      days: 1.5,
+      deductibleDays: 1.5,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const b = {
       status: 'APPROVED',
       startDate: utc('2026-01-11T00:00:00.000Z'),
       endDate: utc('2026-01-13T00:00:00.000Z'),
-      days: 1.5,
+      deductibleDays: 1.5,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const opts = { ...monthBounds(2026, 1), companyId: 'comp_lqs', timeZone: 'Asia/Kolkata' }
@@ -375,14 +375,14 @@ describe('Phase 08B.1 Final — Fractional unpaid leave reconciliation', () => {
       status: 'APPROVED',
       startDate: utc('2026-01-10T00:00:00.000Z'),
       endDate: utc('2026-01-12T00:00:00.000Z'),
-      days: 1.5,
+      deductibleDays: 1.5,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const full = {
       status: 'APPROVED',
       startDate: utc('2026-01-11T00:00:00.000Z'),
       endDate: utc('2026-01-11T00:00:00.000Z'),
-      days: 1,
+      deductibleDays: 1,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const opts = { ...monthBounds(2026, 1), companyId: 'comp_lqs', timeZone: 'Asia/Kolkata' }
@@ -401,21 +401,21 @@ describe('Phase 08B.1 Final — Fractional unpaid leave reconciliation', () => {
         status: 'APPROVED',
         startDate: utc('2026-01-06T00:00:00.000Z'),
         endDate: utc('2026-01-06T00:00:00.000Z'),
-        days: 0.5,
+        deductibleDays: 0.5,
         leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
       },
       {
         status: 'APPROVED',
         startDate: utc('2026-01-07T00:00:00.000Z'),
         endDate: utc('2026-01-08T00:00:00.000Z'),
-        days: 2,
+        deductibleDays: 2,
         leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
       },
       {
         status: 'APPROVED',
         startDate: utc('2026-01-20T00:00:00.000Z'),
         endDate: utc('2026-01-22T00:00:00.000Z'),
-        days: 1.5,
+        deductibleDays: 1.5,
         leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
       },
     ]
@@ -436,7 +436,7 @@ describe('Phase 08B.1 — Cross-month unpaid leave calculation', () => {
       status: 'APPROVED',
       startDate: utc('2026-01-29T00:00:00.000Z'),
       endDate: utc('2026-02-02T00:00:00.000Z'),
-      days: 5,
+      deductibleDays: 5,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const jan = summarizeAttendance([], [leave], { ...monthBounds(2026, 1), companyId: 'comp_lqs', timeZone: 'Asia/Kolkata' })
@@ -452,7 +452,7 @@ describe('Phase 08B.1 — Cross-month unpaid leave calculation', () => {
       status: 'APPROVED',
       startDate: utc('2026-01-31T18:30:00.000Z'),
       endDate: utc('2026-01-31T18:30:00.000Z'),
-      days: 1,
+      deductibleDays: 1,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const jan = summarizeAttendance([], [leave], { ...monthBounds(2026, 1), companyId: 'comp_lqs', timeZone: 'Asia/Kolkata' })
@@ -466,7 +466,7 @@ describe('Phase 08B.1 — Cross-month unpaid leave calculation', () => {
       status: 'APPROVED',
       startDate: utc('2026-01-30T00:00:00.000Z'),
       endDate: utc('2026-03-02T00:00:00.000Z'),
-      days: 32,
+      deductibleDays: 32,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const jan = summarizeAttendance([], [leave], { ...monthBounds(2026, 1), companyId: 'comp_lqs', timeZone: 'Asia/Kolkata' })
@@ -482,7 +482,7 @@ describe('Phase 08B.1 — Cross-month unpaid leave calculation', () => {
       status: 'APPROVED',
       startDate: utc('2026-12-30T00:00:00.000Z'),
       endDate: utc('2027-01-02T00:00:00.000Z'),
-      days: 4,
+      deductibleDays: 4,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const dec = summarizeAttendance([], [leave], { ...monthBounds(2026, 12), companyId: 'comp_lqs', timeZone: 'Asia/Kolkata' })
@@ -496,7 +496,7 @@ describe('Phase 08B.1 — Cross-month unpaid leave calculation', () => {
       status: 'APPROVED',
       startDate: utc('2024-02-27T00:00:00.000Z'),
       endDate: utc('2024-03-01T00:00:00.000Z'),
-      days: 4,
+      deductibleDays: 4,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const feb = summarizeAttendance([], [leave], { ...monthBounds(2024, 2), companyId: 'comp_lqs', timeZone: 'Asia/Kolkata' })
@@ -514,7 +514,7 @@ describe('Phase 08B.1 — Cross-month unpaid leave calculation', () => {
           status: 'APPROVED',
           startDate: utc('2026-01-08T00:00:00.000Z'),
           endDate: utc('2026-01-12T00:00:00.000Z'),
-          days: 5,
+          deductibleDays: 5,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -535,7 +535,7 @@ describe('Phase 08B.1 — Cross-month unpaid leave calculation', () => {
           status: 'APPROVED',
           startDate: utc('2026-01-18T00:00:00.000Z'),
           endDate: utc('2026-01-22T00:00:00.000Z'),
-          days: 5,
+          deductibleDays: 5,
           leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
         },
       ],
@@ -552,7 +552,7 @@ describe('Phase 08B.1 — Cross-month unpaid leave calculation', () => {
       status: 'APPROVED',
       startDate: utc('2026-01-29T00:00:00.000Z'),
       endDate: utc('2026-02-02T00:00:00.000Z'),
-      days: 5,
+      deductibleDays: 5,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const jan = summarizeAttendance(
@@ -576,7 +576,7 @@ describe('Phase 08B.1 — Cross-company leave isolation', () => {
       status: 'APPROVED',
       startDate: utc('2026-01-15T00:00:00.000Z'),
       endDate: utc('2026-01-16T00:00:00.000Z'),
-      days: 2,
+      deductibleDays: 2,
       leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
     }
     const lqs = summarizeAttendance([], [lqsLeave], { ...monthBounds(2026, 1), companyId: 'comp_lqs', timeZone: 'Asia/Kolkata' })
@@ -656,14 +656,14 @@ describe('Phase 08B.1 — Cross-company leave isolation', () => {
             status: 'APPROVED',
             startDate: utc('2026-01-19T00:00:00.000Z'),
             endDate: utc('2026-01-22T00:00:00.000Z'),
-            days: 4,
+            deductibleDays: 4,
             leaveType: { isUnpaid: true, companyId: 'comp_lqs' },
           },
           {
             status: 'APPROVED',
             startDate: utc('2026-01-10T00:00:00.000Z'),
             endDate: utc('2026-01-11T00:00:00.000Z'),
-            days: 2,
+            deductibleDays: 2,
             leaveType: { isUnpaid: true, companyId: 'comp_lke' },
           },
         ]),

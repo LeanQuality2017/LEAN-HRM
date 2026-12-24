@@ -516,7 +516,11 @@ describe.skipIf(!TEST_DB_URL)('Phase 08B.4D.1 salary structure workflow & isolat
     expect(tplRes.status).toBe(201)
     const tplJson = await tplRes.json()
     expect(tplJson.data.components.length).toBe(5)
-    expect(JSON.stringify(tplJson.data)).not.toMatch(/15000|18000|30000|36000|40\.0000/)
+    expect(JSON.stringify(tplJson.data.components)).not.toMatch(/15000|18000|30000|36000|40\.0000/)
+    for (const comp of tplJson.data.components as Array<Record<string, unknown>>) {
+      expect(comp.amount).toBeUndefined()
+      expect(comp.percentage).toBeUndefined()
+    }
 
     const tplListRes = await listTemplatesRoute(
       makeReq(`http://localhost/api/salary-structures/templates?companyId=${compAId}`, 'GET')

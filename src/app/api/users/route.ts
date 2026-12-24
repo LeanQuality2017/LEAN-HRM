@@ -49,10 +49,14 @@ export async function POST(req: Request) {
     const passwordHash = hashPassword(body.password)
 
     const result = await db.$transaction(async (tx) => {
-      const user = await tx.user.update({
-        where: { id: employee.userId },
+      const claimed = await tx.user.updateMany({
+        where: { id: employee.userId, passwordHash: '' },
         data: { passwordHash, isActive: true, role },
       })
+      if (claimed.count === 0) {
+        throw new ApiError(409, 'This employee already has a login account. Use password reset instead.')
+      }
+      const user = await tx.user.findUniqueOrThrow({ where: { id: employee.userId } })
 
       if (isAdminRole) {
         if (adminScopes.length > 0) {

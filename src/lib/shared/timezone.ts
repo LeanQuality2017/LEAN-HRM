@@ -128,3 +128,13 @@ export function dateKeyToUtcDate(dateKey: string): Date {
   const [y, m, d] = dateKey.split('-').map(Number)
   return new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0))
 }
+
+/**
+ * Returns the UTC calendar date key of a stored date.
+ * Holidays and calendar overrides are stored at UTC midnight, so the UTC key is
+ * the calendar key of that date (converting through a local timezone would move
+ * the date to the previous day).
+ */
+export function utcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10)
+}

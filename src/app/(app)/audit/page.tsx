@@ -35,6 +35,7 @@ export default async function AuditPage() {
     where.AND = [
       { action: { not: { startsWith: 'SALARY_' } } },
       { action: { not: { startsWith: 'EMPLOYEE_SALARY_' } } },
+      { action: { not: { startsWith: 'FULL_AND_FINAL_' } } },
     ]
     where.entity = { notIn: [...HIDDEN_SALARY_AUDIT_ENTITIES] }
   }

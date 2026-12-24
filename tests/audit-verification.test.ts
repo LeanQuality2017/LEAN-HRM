@@ -26,6 +26,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     userCompanyScope: { findMany: vi.fn() },
     employeeCompanyAssignment: { findMany: vi.fn(), create: vi.fn() },
     notification: { create: vi.fn() },
+    $queryRaw: vi.fn().mockResolvedValue([{ id: 'batch_test_1' }]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
   return {
@@ -208,7 +209,7 @@ describe('Security & Edge-Case Verification Suite', () => {
         id: 'leave_race_1',
         employeeId: 'emp_1',
         leaveTypeId: 'lt_1',
-        days: 3,
+        deductibleDays: 3,
         startDate: new Date('2026-12-01'),
         status: LEAVE_STATUS.PENDING,
       }
@@ -217,9 +218,9 @@ describe('Security & Edge-Case Verification Suite', () => {
       let balanceUsed = new Prisma.Decimal('0.00')
 
       // Request 1 approval transaction
-      balanceUsed = balanceUsed.add(new Prisma.Decimal(staleLeave.days.toString()))
+      balanceUsed = balanceUsed.add(new Prisma.Decimal(staleLeave.deductibleDays.toString()))
       // Request 2 approval transaction (running on staleLeave)
-      balanceUsed = balanceUsed.add(new Prisma.Decimal(staleLeave.days.toString()))
+      balanceUsed = balanceUsed.add(new Prisma.Decimal(staleLeave.deductibleDays.toString()))
 
       // Total deducted is 6 instead of 3!
       expect(balanceUsed.toString()).toBe('6')

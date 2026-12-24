@@ -39,10 +39,10 @@ export async function GET(req: Request) {
         return Response.json({ ok: true, data: [], count: 0 })
       }
 
-      // Collect all employees assigned to administered companies
+      // Collect all employees actively assigned to administered companies
       const employeeIds = (
         await db.employeeCompanyAssignment.findMany({
-          where: { companyId: { in: administeredIds } },
+          where: { companyId: { in: administeredIds }, isActive: true },
           select: { employeeId: true },
         })
       ).map((a) => a.employeeId)

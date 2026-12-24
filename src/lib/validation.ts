@@ -15,6 +15,7 @@ import {
   ATTENDANCE_SOURCES,
 
   LEAVE_STATUSES,
+  MIXED_LEAVE_SANDWICH_POLICIES,
 
   PAYROLL_STATUS,
   PAYROLL_STATUSES,
@@ -39,6 +40,13 @@ import {
 
   PAYMENT_METHODS,
   FEE_PAYMENT_METHODS,
+  FEE_CATEGORIES,
+  FEE_DISCOUNT_TYPES,
+  FEE_GST_MODES,
+  FEE_OPTIONAL_CATEGORIES,
+  FEE_PAYMENT_PLANS,
+  FEE_REMINDER_CHANNELS,
+  FEE_REMINDER_STATUSES,
   FEE_REASON_MIN,
 
   PLACEMENT_STATUSES,
@@ -85,7 +93,7 @@ export const passwordSchema = z
 
   .min(8, 'Password must be 8+ characters with at least one letter and one digit.')
 
-  .max(120, 'Password cannot exceed 120 characters')
+  .max(256, 'Password cannot exceed 256 characters')
 
   .regex(/^(?=.*[a-zA-Z])(?=.*\d)/, 'Password must be 8+ characters with at least one letter and one digit.')
 
@@ -249,6 +257,8 @@ export const assessmentCreateSchema = z.object({
 
   maxScore: z.coerce.number().positive('maxScore must be greater than 0').default(100),
 
+  passingScore: z.coerce.number().min(0, 'passingScore must be non-negative').nullish(),
+
   results: z.array(assessmentResultItemSchema).optional(),
 
 })
@@ -317,7 +327,7 @@ export const attendancePatchSchema = z.object({
 
 export const changePasswordSchema = z.object({
 
-  currentPassword: z.string().min(1, 'currentPassword required').max(120),
+  currentPassword: z.string().min(1, 'currentPassword required').max(256),
 
   newPassword: passwordSchema,
 
@@ -465,6 +475,10 @@ export const employeeUpdateSchema = z.object({
 
   administeredCompanyIds: z.array(shortString).optional(),
 
+  effectiveDate: z.string().trim().optional(),
+
+  reason: z.string().trim().optional(),
+
 })
 
 
@@ -488,6 +502,8 @@ export const feeCreateSchema = z.object({
   companyId: shortString.optional(),
   studentId: shortString.min(1, 'studentId required'),
   courseId: shortString.min(1, 'courseId required'),
+  feeAccountId: shortString.optional(),
+  category: z.enum(FEE_CATEGORIES).default('COURSE'),
   amount: feeAmountInput,
   method: feePaymentMethodEnum.default('CASH'),
   note: textField.nullish(),
@@ -497,6 +513,67 @@ export const feeCreateSchema = z.object({
   chequeDate: z.string().trim().min(1).nullish(),
   paidAt: z.string().trim().min(1).nullish(),
   idempotencyKey: z.string().trim().uuid().optional(),
+})
+
+export const feeAccountConfigureSchema = z.object({
+  courseId: shortString.min(1, 'courseId required'),
+  baseFee: feeAmountInput,
+  discountType: z.enum(FEE_DISCOUNT_TYPES).nullish(),
+  discountValue: feeAmountInput.optional(),
+  discountReason: z.string().trim().max(500).nullish(),
+  gstMode: z.enum(FEE_GST_MODES).default('NONE'),
+  gstRate: feeAmountInput.optional(),
+  paymentPlan: z.enum(FEE_PAYMENT_PLANS).default('FULL'),
+  remarks: z.string().trim().max(1000).nullish(),
+})
+
+export const feeChargeCreateSchema = z.object({
+  category: z.enum(FEE_OPTIONAL_CATEGORIES),
+  label: z.string().trim().min(1, 'Charge label is required').max(120),
+  amount: feeAmountInput,
+  gstMode: z.enum(FEE_GST_MODES).default('NONE'),
+  gstRate: feeAmountInput.optional(),
+  note: z.string().trim().max(500).nullish(),
+})
+
+export const feeChargeVoidSchema = z.object({
+  chargeId: shortString.min(1, 'chargeId required'),
+  reason: z.string().trim().min(FEE_REASON_MIN, `Reason must be at least ${FEE_REASON_MIN} characters`).max(1000),
+})
+
+export const feeInstallmentItemSchema = z.object({
+  label: z.string().trim().max(120).nullish(),
+  amount: feeAmountInput,
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dueDate must be YYYY-MM-DD'),
+  note: z.string().trim().max(500).nullish(),
+})
+
+export const feeInstallmentsSetSchema = z.object({
+  installments: z.array(feeInstallmentItemSchema).min(1, 'At least one installment is required').max(60),
+})
+
+export const feeInstallmentRescheduleSchema = z.object({
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dueDate must be YYYY-MM-DD'),
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+})
+
+export const feeAccountSettleSchema = z.object({
+  reason: z.string().trim().min(FEE_REASON_MIN, `Reason must be at least ${FEE_REASON_MIN} characters`).max(2000),
+  remarks: z.string().trim().max(1000).nullish(),
+})
+
+export const feeReminderCreateSchema = z.object({
+  feeAccountId: shortString.nullish(),
+  installmentId: shortString.nullish(),
+  channel: z.enum(FEE_REMINDER_CHANNELS).default('INTERNAL'),
+  followUpDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'followUpDate must be YYYY-MM-DD'),
+  message: z.string().trim().min(3, 'Message is required').max(2000),
+})
+
+export const feeReminderUpdateSchema = z.object({
+  status: z.enum(FEE_REMINDER_STATUSES),
+  followUpDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  message: z.string().trim().min(3).max(2000).optional(),
 })
 
 export const feeUpdateSchema = z
@@ -624,6 +701,9 @@ export const leaveCreateSchema = z.object({
 export const leavePatchSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED', 'CANCELLED']),
   comment: textField.nullish(),
+  reason: textField.nullish(),
+  confirmRevisedDeduction: z.boolean().optional(),
+  expectedBreakdownHash: z.string().trim().max(64).optional(),
 })
 
 // 16. Notifications
@@ -822,6 +902,8 @@ export const placementCreateSchema = z.object({
   placedAt: z.string().nullish(),
 
   status: placementStatusEnum.optional(),
+  actualJoiningDate: z.string().nullish(),
+  confirmedBy: shortString.nullish(),
 
 })
 
@@ -837,6 +919,8 @@ export const placementUpdateSchema = z.object({
   placedAt: z.string().nullish(),
 
   status: placementStatusEnum.optional(),
+  actualJoiningDate: z.string().nullish(),
+  confirmedBy: shortString.nullish(),
 
 })
 
@@ -922,7 +1006,7 @@ export const userResetPasswordSchema = z.object({
 
   newPassword: passwordSchema,
 
-  currentPassword: z.string().max(120).optional(),
+  currentPassword: z.string().max(256).optional(),
 
 })
 
@@ -1121,6 +1205,8 @@ export const holidayCreateSchema = z.object({
   }),
   name: nameSchema,
   isOptional: z.boolean().default(false),
+  // L01: explicit acknowledgement when the new holiday falls inside an existing leave.
+  acknowledgeAffected: z.boolean().optional(),
 })
 
 export const holidayUpdateSchema = z.object({
@@ -1133,6 +1219,8 @@ export const holidayUpdateSchema = z.object({
     .optional(),
   name: nameSchema.optional(),
   isOptional: z.boolean().optional(),
+  // L01: explicit acknowledgement when the change affects an existing leave.
+  acknowledgeAffected: z.boolean().optional(),
 })
 
 // 28b. Week-off policy (Company.weeklyOffDays)
@@ -1145,6 +1233,92 @@ export const companyWeekOffUpdateSchema = z.object({
     .refine((d) => new Set(d).size === d.length, {
       message: 'Duplicate weekday values are not allowed',
     }),
+})
+
+// 28c. L01 - Monthly Saturday working-calendar configuration (SUPER_ADMIN only)
+export const saturdayConfigurationSchema = z.object({
+  companyId: shortString.min(1, 'companyId required'),
+  month: z.coerce.number().int().min(1, 'month must be between 1 and 12').max(12, 'month must be between 1 and 12'),
+  year: z.coerce.number().int().min(2000, 'year must be >= 2000').max(2100, 'year must be <= 2100'),
+  entries: z
+    .array(
+      z.object({
+        date: z
+          .string()
+          .min(1, 'date required')
+          .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must use YYYY-MM-DD'),
+        type: z.enum(['WORKING_DAY', 'HOLIDAY', 'RESET']),
+        description: z.string().trim().max(200, 'description cannot exceed 200 characters').optional(),
+      })
+    )
+    .max(40, 'Too many Saturday entries in one request'),
+  acknowledgeAffected: z.boolean().optional(),
+})
+
+// 28d. L01 - Leave type configuration (annual entitlement + company applicability)
+export const leaveTypeCreateSchema = z.object({
+  companyId: shortString.min(1, 'companyId required'),
+  name: nameSchema,
+  daysPerYear: z.coerce.number().int().min(0, 'daysPerYear cannot be negative').max(366, 'daysPerYear must be <= 366'),
+  isUnpaid: z.boolean().optional(),
+  isCarryForwardEligible: z.boolean().optional(),
+  isEncashable: z.boolean().optional(),
+})
+
+export const leaveTypeUpdateSchema = z.object({
+  name: nameSchema.optional(),
+  daysPerYear: z.coerce.number().int().min(0, 'daysPerYear cannot be negative').max(366, 'daysPerYear must be <= 366').optional(),
+  isUnpaid: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  isCarryForwardEligible: z.boolean().optional(),
+  isEncashable: z.boolean().optional(),
+})
+
+export const leaveCancelRequestSchema = z.object({
+  reason: z.string().trim().min(3, 'Cancellation reason must be at least 3 characters').max(500, 'Reason cannot exceed 500 characters'),
+})
+
+export const leaveCancelReviewSchema = z.object({
+  action: z.enum(['APPROVE', 'REJECT']),
+  comment: textField.nullish(),
+})
+
+export const leaveCarryForwardRunSchema = z.object({
+  companyId: shortString.min(1, 'companyId required'),
+  year: z.coerce.number().int().min(2000).max(2100),
+  month: z.coerce.number().int().min(1).max(12),
+  dryRun: z.boolean().optional(),
+})
+
+export const leaveEncashmentCreateSchema = z.object({
+  leaveTypeId: shortString.min(1, 'leaveTypeId required'),
+  days: z.coerce.number().positive('days must be greater than 0').max(366, 'days must be <= 366'),
+  reason: z.string().trim().min(3, 'Reason must be at least 3 characters').max(500, 'Reason cannot exceed 500 characters'),
+  employeeId: shortString.optional(),
+})
+
+export const leaveEncashmentReviewSchema = z.object({
+  action: z.enum(['APPROVE', 'REJECT']),
+  comment: textField.nullish(),
+})
+
+export const mixedLeavePolicySchema = z.object({
+  companyId: shortString.min(1, 'companyId required'),
+  mixedLeaveSandwichPolicy: z.enum(MIXED_LEAVE_SANDWICH_POLICIES),
+})
+
+// 28e. L01 - Leave application preview
+export const leavePreviewSchema = z.object({
+  leaveTypeId: shortString.min(1, 'leaveTypeId required'),
+  startDate: z
+    .string()
+    .min(1, 'startDate required')
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'startDate must use YYYY-MM-DD'),
+  endDate: z
+    .string()
+    .min(1, 'endDate required')
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'endDate must use YYYY-MM-DD'),
+  employeeId: shortString.optional(),
 })
 
 // 29. Attendance Regularisation

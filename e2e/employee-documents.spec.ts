@@ -12,7 +12,7 @@ test.describe('Employee Documents UI & Scope', () => {
 
       await expect(page.getByRole('heading', { level: 1, name: 'Employees' })).toBeVisible()
 
-      const docsBtn = page.getByRole('button', { name: /^Documents for / }).first()
+      const docsBtn = page.locator('tr').getByRole('button', { name: /^Documents for / }).first()
       await expect(docsBtn).toBeVisible()
       await docsBtn.click()
 
@@ -102,7 +102,7 @@ test.describe('Employee Documents UI & Scope', () => {
       await page.setViewportSize({ width: 390, height: 780 })
       await page.goto('/employees', { waitUntil: 'networkidle' })
 
-      const docsBtn = page.getByRole('button', { name: /^Documents for / }).first()
+      const docsBtn = page.locator('article').first().getByRole('button', { name: /^Documents for / })
       await expect(docsBtn).toBeVisible()
       await docsBtn.click()
 
@@ -129,7 +129,7 @@ test.describe('Employee Documents UI & Scope', () => {
       await page.goto('/profile', { waitUntil: 'networkidle' })
 
       await expect(page.getByRole('heading', { level: 1, name: 'My Profile' })).toBeVisible()
-      await expect(page.getByText('My Documents', { exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible()
       await expect(page.getByText(/Showing \d+ to \d+ of \d+ records/)).toBeVisible()
 
       const fileName = `e2e-self-doc-${Date.now()}.pdf`

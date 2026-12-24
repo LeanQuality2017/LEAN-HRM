@@ -8,8 +8,10 @@ import { ApplyLeaveButton } from './apply-button'
 import { PageHeader } from '@/components/page-header'
 import {
   LeaveBalanceTable,
+  LeaveEncashmentSection,
   MyLeavesTable,
   type LeaveBalanceRowViewModel,
+  type LeaveEncashmentRowViewModel,
   type LeaveRequestRowViewModel,
 } from './leaves-table-columns'
 import { fmtDate } from '@/lib/constants'
@@ -18,6 +20,7 @@ import { Button } from '@/components/ui/button'
 import { PaginationControls } from '@/components/pagination-controls'
 import {
   computeAvailableBalance,
+  formatLeaveDays,
   getLeaveYear,
   getLeaveYearBoundaries,
 } from '@/lib/leave'
@@ -38,26 +41,31 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
 
   // Leave types: scoped to authorized employment scope for staff self-service;
   // delegated company scope (UserCompanyScope) for administrative views; never fetch all without explicit group-wide authority.
-  const loadLeaveTypes = (): Promise<{ id: string; name: string; daysPerYear: number; companyId: string; isUnpaid: boolean }[]> => {
+  const loadLeaveTypes = (): Promise<{ id: string; name: string; daysPerYear: number; companyId: string; isUnpaid: boolean; isEncashable: boolean }[]> => {
     if (employeeId && employedCompanyIds.length > 0) {
       return db.leaveType.findMany({
-        where: { companyId: { in: employedCompanyIds } },
+        where: { companyId: { in: employedCompanyIds }, isActive: true },
+        select: { id: true, name: true, daysPerYear: true, companyId: true, isUnpaid: true, isEncashable: true },
       })
     }
     if (!employeeId) {
       if (isSuperAdmin) {
-        return db.leaveType.findMany({})
+        return db.leaveType.findMany({
+          where: { isActive: true },
+          select: { id: true, name: true, daysPerYear: true, companyId: true, isUnpaid: true, isEncashable: true },
+        })
       }
       if (administeredCompanyIds && administeredCompanyIds.length > 0) {
         return db.leaveType.findMany({
-          where: { companyId: { in: administeredCompanyIds } },
+          where: { companyId: { in: administeredCompanyIds }, isActive: true },
+          select: { id: true, name: true, daysPerYear: true, companyId: true, isUnpaid: true, isEncashable: true },
         })
       }
     }
     return Promise.resolve([])
   }
 
-  const [total, myLeaves, leaveTypes, balances, pendingRequests] = await Promise.all([
+  const [total, myLeaves, leaveTypes, balances, pendingRequests, myEncashments] = await Promise.all([
     employeeId ? db.leaveRequest.count({ where: { employeeId } }) : Promise.resolve(0),
     employeeId
       ? db.leaveRequest.findMany({
@@ -65,7 +73,11 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
           orderBy: { createdAt: 'desc' },
           skip,
           take: pageSize,
-          include: { leaveType: { select: { name: true } }, reviewedBy: { select: { name: true } } },
+          include: {
+            leaveType: { select: { name: true } },
+            reviewedBy: { select: { name: true } },
+            cancellationReviewedBy: { select: { name: true } },
+          },
         })
       : Promise.resolve([]),
     loadLeaveTypes(),
@@ -81,7 +93,18 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
             status: 'PENDING',
             startDate: { gte: yearStart, lte: yearEnd },
           },
-          select: { leaveTypeId: true, days: true },
+          select: { leaveTypeId: true, deductibleDays: true },
+        })
+      : Promise.resolve([]),
+    employeeId
+      ? db.leaveEncashmentRequest.findMany({
+          where: { employeeId, year: currentYear },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          include: {
+            leaveType: { select: { name: true } },
+            reviewedBy: { select: { name: true } },
+          },
         })
       : Promise.resolve([]),
   ])
@@ -91,13 +114,15 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
     const pendingDec = pendingRequests
       .filter((r) => r.leaveTypeId === lt.id)
       .reduce(
-        (sum, r) => sum.add(new Prisma.Decimal(r.days.toString())),
+        (sum, r) => sum.add(new Prisma.Decimal(r.deductibleDays.toString())),
         new Prisma.Decimal('0.00')
       )
 
     const credited = bal ? bal.credited.toNumber() : 0
     const carried = bal ? bal.carriedForward.toNumber() : 0
     const used = bal ? bal.used.toNumber() : 0
+    const encashed = bal ? bal.encashed.toNumber() : 0
+    const lapsed = bal ? bal.lapsed.toNumber() : 0
 
     const available = lt.isUnpaid
       ? 0
@@ -105,6 +130,8 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
           credited,
           carriedForward: carried,
           used,
+          encashed,
+          lapsed,
           pending: pendingDec,
         }).available.toNumber()
 
@@ -112,9 +139,12 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
       id: lt.id,
       name: lt.name,
       isUnpaid: lt.isUnpaid,
+      isEncashable: lt.isEncashable,
       available,
       credited,
+      carried,
       used,
+      encashed,
       pending: pendingDec.toNumber(),
     }
   })
@@ -123,8 +153,11 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
     id: bc.id,
     name: bc.name,
     isUnpaid: bc.isUnpaid,
+    isEncashable: bc.isEncashable,
     creditedDisplay: bc.isUnpaid ? '-' : String(bc.credited),
+    carriedForwardDisplay: bc.isUnpaid ? '-' : String(bc.carried),
     usedDisplay: bc.isUnpaid ? '-' : String(bc.used),
+    encashedDisplay: bc.isUnpaid ? '-' : String(bc.encashed),
     pendingDisplay: bc.isUnpaid ? '-' : String(bc.pending),
     availableDisplay: bc.isUnpaid ? '-' : String(bc.available),
   }))
@@ -134,10 +167,34 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
     leaveTypeName: l.leaveType.name,
     startDateLabel: fmtDate(l.startDate),
     endDateLabel: fmtDate(l.endDate),
-    daysDisplay: String(l.days),
+    daysDisplay: formatLeaveDays(l.deductibleDays),
     reason: l.reason,
     status: l.status,
-    reviewerLabel: `${l.reviewedBy?.name ?? '-'}${l.reviewComment ? ` · ${l.reviewComment}` : ''}`,
+    cancellationStatus: l.cancellationStatus,
+    cancellationReason: l.cancellationReason,
+    cancellationReviewComment: l.cancellationReviewComment,
+    canCancel:
+      l.status === 'PENDING' ||
+      (l.status === 'APPROVED' && l.cancellationStatus !== 'PENDING_CANCEL'),
+    reviewerLabel: `${l.cancellationReviewedBy?.name ?? l.reviewedBy?.name ?? '-'}${
+      l.cancellationReviewComment ?? l.reviewComment
+        ? ` · ${l.cancellationReviewComment ?? l.reviewComment}`
+        : ''
+    }`,
+  }))
+
+  const encashableTypes = balanceCards
+    .filter((bc) => !bc.isUnpaid && bc.isEncashable && bc.available > 0)
+    .map((bc) => ({ id: bc.id, name: bc.name, available: bc.available }))
+
+  const encashmentRows: LeaveEncashmentRowViewModel[] = myEncashments.map((e) => ({
+    id: e.id,
+    leaveTypeName: e.leaveType.name,
+    daysDisplay: formatLeaveDays(e.days),
+    reason: e.reason,
+    status: e.status,
+    reviewLabel: `${e.reviewedBy?.name ?? '-'}${e.reviewComment ? ` · ${e.reviewComment}` : ''}`,
+    createdLabel: fmtDate(e.createdAt),
   }))
 
   const hasApplyButton = Boolean(employeeId) && balanceCards.length > 0
@@ -178,6 +235,13 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
           baseUrl="/leaves"
         />
       </div>
+
+      {employeeId && (encashableTypes.length > 0 || encashmentRows.length > 0) && (
+        <LeaveEncashmentSection
+          encashableTypes={encashableTypes}
+          rows={encashmentRows}
+        />
+      )}
     </div>
   )
 }

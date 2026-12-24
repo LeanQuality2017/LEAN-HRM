@@ -8,12 +8,42 @@ import type { AuthContext } from '@/lib/api-auth'
 // -------------------------------------------------------------
 // Hoisted Mock Setup (Vitest Hoisting Safe)
 // -------------------------------------------------------------
-const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
+const { mockDb, mockRateMap, getAuthContext, setAuthContext } = vi.hoisted(() => {
   let currentAuth: AuthContext | null = null
+  const rateMap = new Map<string, { count: number; resetAt: Date }>()
   const db = {
+    loginRateLimit: {
+      findUnique: vi.fn(async ({ where }: { where: { key: string } }) => rateMap.get(where.key) ?? null),
+      deleteMany: vi.fn(async ({ where }: { where?: { key?: string | { startsWith?: string }; resetAt?: { lt?: Date; lte?: Date } } }) => {
+        if (!where?.key) {
+          rateMap.clear()
+          return { count: 0 }
+        }
+        if (typeof where.key === 'string') {
+          rateMap.delete(where.key)
+          return { count: 1 }
+        }
+        if (where.key.startsWith) {
+          for (const k of Array.from(rateMap.keys())) {
+            if (k.startsWith(where.key.startsWith)) rateMap.delete(k)
+          }
+        }
+        return { count: 0 }
+      }),
+    },
+    $executeRaw: vi.fn(async (_strings: TemplateStringsArray, key: string, resetAt: Date, now: Date) => {
+      const existing = rateMap.get(key)
+      if (!existing || existing.resetAt <= now) {
+        rateMap.set(key, { count: 1, resetAt })
+      } else {
+        existing.count += 1
+      }
+      return 1
+    }),
     user: {
       findUnique: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     employee: {
       findUnique: vi.fn(),
@@ -75,6 +105,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
 
   return {
     mockDb: db,
+    mockRateMap: rateMap,
     getAuthContext: () => currentAuth,
     setAuthContext: (val: AuthContext | null) => {
       currentAuth = val
@@ -115,6 +146,7 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     loginRateLimitMap.clear()
+    mockRateMap.clear()
     setAuthContext(null)
     process.env.ENABLE_DEMO_MODULES = 'true'
   })
@@ -647,8 +679,12 @@ describe('Security & Multi-Tenant Isolation Negative Tests', () => {
         user: { id: 'u_alice', email: 'alice@test.com', role: ROLES.SUPER_ADMIN, isActive: true },
       })
       mockDb.user.update.mockResolvedValueOnce({ id: 'u_alice' })
+      mockDb.user.updateMany.mockResolvedValueOnce({ count: 1 })
       mockDb.passwordResetToken.update.mockResolvedValueOnce({ id: 'tok_valid' })
-      mockDb.passwordResetToken.updateMany.mockResolvedValueOnce({ count: 1 })
+      mockDb.passwordResetToken.updateMany
+        .mockReset()
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ count: 0 })
 
       const req = new Request('http://localhost:3001/api/auth/reset-password', {
         method: 'POST',

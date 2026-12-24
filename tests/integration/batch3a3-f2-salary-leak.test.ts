@@ -22,7 +22,10 @@ import { GET as leavesGET } from '@/app/api/leaves/route'
 import { GET as kpisGET } from '@/app/api/kpis/route'
 import { GET as reviewsGET } from '@/app/api/reviews/route'
 import { GET as notificationsGET } from '@/app/api/notifications/route'
+import { isValidElement } from 'react'
 import EmployeesPage from '@/app/(app)/employees/page'
+import { AddEmployeeButton } from '@/app/(app)/employees/actions'
+import { EmployeeDirectoryClient } from '@/app/(app)/employees/employees-directory'
 import AuditPage from '@/app/(app)/audit/page'
 import ProfilePage from '@/app/(app)/profile/page'
 import CompanyDrillDownPage from '@/app/(app)/companies/[id]/page'
@@ -217,16 +220,117 @@ describe('Batch 3A.3 F2: Salary Read Leak Prevention Integration Tests (unihr-te
     expect(saJson.data[0].baseSalary).toBe(Number(SALARY_CANARY_A))
   })
 
-  it('2. /employees RSC never embeds baseSalary for HR, while scoped COMPANY_ADMIN sees only own company salary', async () => {
+  function collectClientBoundData(node: unknown): {
+    allDataProps: Record<string, unknown>[]
+    findComponentProps: (target: unknown) => Record<string, unknown> | undefined
+  } {
+    const allDataProps: Record<string, unknown>[] = []
+    const componentEntries: Array<{ type: unknown; props: Record<string, unknown> }> = []
+    const visited = new WeakSet<object>()
+
+    function extractData(value: unknown): unknown {
+      if (value === null || value === undefined || typeof value !== 'object') {
+        return typeof value === 'function' ? undefined : value
+      }
+      if (isValidElement(value)) {
+        visit(value)
+        return undefined
+      }
+      if (Array.isArray(value)) {
+        return value.map(extractData)
+      }
+      if (value instanceof Date) return value.toISOString()
+      if (visited.has(value)) return undefined
+      visited.add(value)
+      const out: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        const extracted = extractData(v)
+        if (extracted !== undefined) out[k] = extracted
+      }
+      return out
+    }
+
+    function visit(current: unknown): void {
+      if (Array.isArray(current)) {
+        for (const item of current) visit(item)
+        return
+      }
+      if (!isValidElement(current)) return
+      const props = (current.props ?? {}) as Record<string, unknown>
+      const dataOnly: Record<string, unknown> = {}
+      for (const [key, val] of Object.entries(props)) {
+        if (key === 'children') {
+          visit(val)
+          continue
+        }
+        if (isValidElement(val) || (Array.isArray(val) && val.some((x) => isValidElement(x)))) {
+          visit(val)
+          continue
+        }
+        const extracted = extractData(val)
+        if (extracted !== undefined) dataOnly[key] = extracted
+      }
+      if (Object.keys(dataOnly).length > 0) {
+        allDataProps.push(dataOnly)
+      }
+      componentEntries.push({ type: current.type, props: dataOnly })
+    }
+
+    visit(node)
+    return {
+      allDataProps,
+      findComponentProps: (target: unknown) =>
+        componentEntries.find((entry) => entry.type === target)?.props,
+    }
+  }
+
+  it('2. /employees RSC never embeds baseSalary for HR, while scoped COMPANY_ADMIN retains authorized salary access without leaking foreign companies', async () => {
     currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
     const hrTree = await EmployeesPage({ searchParams: Promise.resolve({}) })
-    expect(JSON.stringify(hrTree)).not.toContain(SALARY_CANARY_A)
-    expect(JSON.stringify(hrTree)).not.toContain('baseSalary')
+    const hrCollected = collectClientBoundData(hrTree)
+    const hrAddProps = hrCollected.findComponentProps(AddEmployeeButton)
+    const hrDirProps = hrCollected.findComponentProps(EmployeeDirectoryClient) as
+      | { initialData: { rows: Array<{ id: string }> } }
+      | undefined
 
+    expect(hrAddProps).toBeDefined()
+    expect(hrAddProps?.canManageSalary).toBe(false)
+    expect(hrDirProps).toBeDefined()
+    expect(hrDirProps?.initialData.rows.some((r) => r.id === empAEmpId)).toBe(true)
+    expect(hrDirProps?.initialData.rows.some((r) => r.id === empBEmpId)).toBe(false)
+
+    // Check every client-bound prop across the entire /employees RSC tree (no fields discarded)
+    assertNoSalaryLeak(hrCollected.allDataProps, SALARY_CANARY_A)
+    assertNoSalaryLeak(hrCollected.allDataProps, SALARY_CANARY_B)
+    const hrSerialized = JSON.stringify(hrCollected.allDataProps)
+    expect(hrSerialized).not.toContain('47,251')
+    expect(hrSerialized).not.toContain('68,352')
+
+    // Authorized positive control: scoped COMPANY_ADMIN A gets canManageSalary=true on /employees
+    // and can read own-company salary via GET /api/employees, while directory stays salary-free (E08)
+    // and foreign Company B salary never leaks anywhere.
     currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     const admATree = await EmployeesPage({ searchParams: Promise.resolve({}) })
-    expect(JSON.stringify(admATree)).toContain('47,251')
-    expect(JSON.stringify(admATree)).not.toContain(SALARY_CANARY_B)
+    const admCollected = collectClientBoundData(admATree)
+    const admAddProps = admCollected.findComponentProps(AddEmployeeButton)
+    const admDirProps = admCollected.findComponentProps(EmployeeDirectoryClient) as
+      | { initialData: { rows: Array<{ id: string }> } }
+      | undefined
+
+    expect(admAddProps).toBeDefined()
+    expect(admAddProps?.canManageSalary).toBe(true)
+    expect(admDirProps).toBeDefined()
+    expect(admDirProps?.initialData.rows.some((r) => r.id === empAEmpId)).toBe(true)
+    expect(admDirProps?.initialData.rows.some((r) => r.id === empBEmpId)).toBe(false)
+    assertNoSalaryLeak(admCollected.allDataProps, SALARY_CANARY_A)
+    assertNoSalaryLeak(admCollected.allDataProps, SALARY_CANARY_B)
+
+    const admApiRes = await employeesGET(new Request(`http://localhost:3001/api/employees?q=F2EA_${suffix}`))
+    expect(admApiRes.status).toBe(200)
+    const admApiJson = await admApiRes.json()
+    const admEmpARow = admApiJson.data.find((e: { id: string }) => e.id === empAEmpId)
+    expect(admEmpARow?.baseSalary).toBe(Number(SALARY_CANARY_A))
+    expect(JSON.stringify(admApiJson)).not.toContain(SALARY_CANARY_B)
   })
 
   it('3. GET /api/attendance never leaks employee.baseSalary to HR, MANAGER, or EMPLOYEE', async () => {
@@ -292,7 +396,11 @@ describe('Batch 3A.3 F2: Salary Read Leak Prevention Integration Tests (unihr-te
       new Request(`http://localhost:3001/api/employees?id=${empAEmpId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ designation: 'Senior Engineer A' }),
+        body: JSON.stringify({
+          designation: 'Senior Engineer A',
+          effectiveDate: '2026-12-21',
+          reason: 'Batch salary privacy regression verification',
+        }),
       })
     )
     expect(okRes.status).toBe(200)

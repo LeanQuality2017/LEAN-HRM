@@ -56,9 +56,9 @@ export function SubmitReportButton() {
   return (
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); setServerError(null); clearErrors() }}>
       <DialogTrigger asChild>
-        <Button type="button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Submit EOD Report</Button>
+        <Button type="button" data-tour="work-report-submit-button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Submit EOD Report</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
+      <DialogContent data-tour="work-report-dialog" className="sm:max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Daily Work Report</DialogTitle></DialogHeader>
         <form className="space-y-3" onSubmit={handleSubmit(onSubmit, () => { setServerError(null); toast({ title: 'Tasks required', variant: 'destructive' }) })}>
           {alertMessage && (

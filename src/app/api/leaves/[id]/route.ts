@@ -1,18 +1,29 @@
 import { db } from '@/lib/db'
 import { Prisma } from '@prisma/client'
-import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
+import {
+  requireAuth,
+  handle,
+  ApiError,
+  getAdministeredCompanyIds,
+  assertCompanyInScope,
+} from '@/lib/api-auth'
 import { ADMIN_ROLES, LEAVE_STATUS, ATTENDANCE_STATUS, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, leavePatchSchema } from '@/lib/validation'
 import { sendLeaveStatusEmail } from '@/lib/mail'
 import {
-  computeAvailableBalance,
   assertCanApply,
+  computeAvailableBalance,
+  computeLeavePreview,
+  formatLeaveDays,
   getLeaveYear,
   getLeaveYearBoundaries,
+  hasDeductionDrift,
   LeaveBalanceError,
+  parseDeductionPayload,
+  serializeDeductionPayload,
 } from '@/lib/leave'
-import { resolveAttendanceCompanyId } from '@/lib/attendance'
+import { executeApprovedLeaveCancellationReconciliation } from '@/lib/leave/cancellation-runner'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 
@@ -24,13 +35,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!id) throw new ApiError(400, 'id required')
     const body = validateBody(leavePatchSchema, await req.json())
     const status = body.status
+    const cancelReason = (body.reason ?? body.comment ?? '').trim()
+    if (status === LEAVE_STATUS.CANCELLED && cancelReason.length < 3) {
+      throw new ApiError(400, 'Cancellation reason must be at least 3 characters')
+    }
 
     const leave = await db.leaveRequest.findUnique({
       where: { id },
       include: {
         employee: {
           include: {
-            assignments: true,
+            assignments: { where: { isActive: true } },
             user: { select: { name: true, email: true, role: true } },
           },
         },
@@ -39,12 +54,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     })
     if (!leave) throw new ApiError(404, 'Leave not found')
 
-    // State transition check:
-    // PENDING can move to APPROVED, REJECTED, CANCELLED
-    // APPROVED can move to REJECTED, CANCELLED
-    // Terminal states (REJECTED, CANCELLED) cannot be modified
     if (leave.status !== LEAVE_STATUS.PENDING && leave.status !== LEAVE_STATUS.APPROVED) {
-      throw new ApiError(400, 'Leave requests in terminal status (REJECTED/CANCELLED) cannot be modified')
+      throw new ApiError(
+        400,
+        'Leave requests in terminal status (REJECTED/CANCELLED) cannot be modified'
+      )
     }
     if (leave.status === LEAVE_STATUS.APPROVED && status === LEAVE_STATUS.APPROVED) {
       throw new ApiError(400, 'Leave request is already approved')
@@ -55,34 +69,78 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       throw new ApiError(403, 'Employees cannot approve their own leave request')
     }
 
-    const scopedIds = await getScopedCompanyIds(auth)
-    if (scopedIds) {
-      const inScope = leave.employee.assignments.some((a) => scopedIds.includes(a.companyId))
-      if (!inScope) {
-        throw new ApiError(403, 'Forbidden: leave request out of scope')
-      }
+    // Enforce authorization against the actual leave company AND active employee-company assignment
+    const leaveCompanyId =
+      leave.leaveType.companyId ?? leave.employee.assignments[0]?.companyId
+    if (!leaveCompanyId) {
+      throw new ApiError(400, 'Leave company could not be resolved')
+    }
+    const administeredIds = await getAdministeredCompanyIds(auth)
+    assertCompanyInScope(leaveCompanyId, administeredIds)
+
+    const hasActiveAssignment = leave.employee.assignments.some(
+      (a) => a.companyId === leaveCompanyId && a.isActive !== false
+    )
+    if (!hasActiveAssignment) {
+      throw new ApiError(
+        400,
+        'Employee no longer has an active assignment in the leave request company'
+      )
     }
 
-    // Role-based leave approval routing (owner-confirmed policy):
-    // - COMPANY_ADMIN and SUPER_ADMIN requests -> SUPER_ADMIN only
-    // - EMPLOYEE, and HR requests -> assigned company COMPANY_ADMIN or SUPER_ADMIN
-    // - HR may never independently approve or reject leave requests
+    // Role-based leave approval routing
     const requesterRole = leave.employee.user?.role ?? ROLES.EMPLOYEE
     if (requesterRole === ROLES.COMPANY_ADMIN || requesterRole === ROLES.SUPER_ADMIN) {
       if (auth.role !== ROLES.SUPER_ADMIN) {
-        throw new ApiError(403, 'Forbidden: Company Admin and Super Admin leave requests can only be reviewed by Super Admin')
+        throw new ApiError(
+          403,
+          'Forbidden: Company Admin and Super Admin leave requests can only be reviewed by Super Admin'
+        )
       }
     } else if (auth.role !== ROLES.COMPANY_ADMIN && auth.role !== ROLES.SUPER_ADMIN) {
-      throw new ApiError(403, 'Forbidden: only Company Admin or Super Admin can review leave requests')
+      throw new ApiError(
+        403,
+        'Forbidden: only Company Admin or Super Admin can review leave requests'
+      )
     }
 
     const updated = await db.$transaction(async (tx) => {
-      const year = getLeaveYear(leave.startDate)
-      const { yearStart, yearEnd } = getLeaveYearBoundaries(year)
-      const isUnpaid = leave.leaveType?.isUnpaid ?? false
+      // Serialize concurrent leave approvals/rejections/cancellations for this employee+company
+      if (typeof tx.$queryRaw === 'function') {
+        const lockKey = `leave_emp_${leave.employeeId}_${leaveCompanyId}`
+        await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))) AS _lock`
+      }
 
-      // Conditional update guard: Prevents race conditions by ensuring the record is still in expected status
-      const expectedStatus = status === LEAVE_STATUS.APPROVED ? LEAVE_STATUS.PENDING : leave.status
+      // Re-read the target leave inside the lock so status, deductions, external allocations,
+      // and snapshots are always fresh from PostgreSQL.
+      const freshLeave = await tx.leaveRequest.findUnique({
+        where: { id },
+        include: {
+          employee: {
+            include: {
+              assignments: { where: { isActive: true } },
+              user: { select: { name: true, email: true, role: true } },
+            },
+          },
+          leaveType: { select: { name: true, isUnpaid: true, companyId: true } },
+        },
+      })
+      if (!freshLeave) {
+        throw new ApiError(404, 'Leave not found')
+      }
+      if (
+        freshLeave.status !== LEAVE_STATUS.PENDING &&
+        freshLeave.status !== LEAVE_STATUS.APPROVED
+      ) {
+        throw new ApiError(409, 'Already processed')
+      }
+      if (freshLeave.status === LEAVE_STATUS.APPROVED && status === LEAVE_STATUS.APPROVED) {
+        throw new ApiError(409, 'Already processed')
+      }
+
+      const year = getLeaveYear(freshLeave.startDate)
+      const isUnpaid = freshLeave.leaveType?.isUnpaid ?? false
+      const expectedStatus = status === LEAVE_STATUS.APPROVED ? LEAVE_STATUS.PENDING : freshLeave.status
 
       const updateRes = await tx.leaveRequest.updateMany({
         where: { id, status: expectedStatus },
@@ -91,6 +149,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           reviewComment: body.comment ?? null,
           reviewedById: auth.userId,
           reviewedAt: new Date(),
+          ...(status === LEAVE_STATUS.CANCELLED
+            ? {
+                cancellationStatus: LEAVE_STATUS.CANCELLED,
+                cancellationReason: cancelReason,
+                cancellationRequestedAt: new Date(),
+                cancellationReviewedById: auth.userId,
+                cancellationReviewedAt: new Date(),
+                cancellationReviewComment: body.comment ?? cancelReason,
+              }
+            : {}),
         },
       })
 
@@ -98,25 +166,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         throw new ApiError(409, 'Already processed')
       }
 
-      // Resolve company assignment: use leave type's company if employee assigned to it, else primary/earliest
-      let attendanceCompanyId: string
-      try {
-        attendanceCompanyId = await resolveAttendanceCompanyId(
-          leave.employeeId,
-          leave.leaveType?.companyId,
-          tx
-        )
-      } catch (err) {
-        console.error(
-          `[attendance-scope] Failed to resolve company for leave approval: leaveId=${id}, employeeId=${leave.employeeId}`,
-          err
-        )
-        if (err instanceof ApiError) throw err
-        throw new ApiError(400, err instanceof Error ? err.message : 'No company assignment found')
-      }
-
-      const leaveStart = new Date(leave.startDate)
-      const leaveEnd = new Date(leave.endDate)
+      // Never fall back to another company for attendance updates
+      const attendanceCompanyId = leaveCompanyId
+      const leaveStart = new Date(freshLeave.startDate)
+      const leaveEnd = new Date(freshLeave.endDate)
 
       const company = await tx.company.findUnique({
         where: { id: attendanceCompanyId },
@@ -146,46 +199,142 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         }
       }
 
-      // 1. Balance management (only performed after atomic state transition succeeds)
+      let approvalPreview: Awaited<ReturnType<typeof computeLeavePreview>> | null = null
+      let finalDeductibleDays = new Prisma.Decimal(freshLeave.deductibleDays.toString())
+      let driftConfirmed = false
+
       if (status === LEAVE_STATUS.APPROVED) {
-        if (!isUnpaid) {
+        const preview = await computeLeavePreview({
+          employeeId: freshLeave.employeeId,
+          leaveTypeId: freshLeave.leaveTypeId,
+          startKey: normalizeDateKey(freshLeave.startDate, timeZone),
+          endKey: normalizeDateKey(freshLeave.endDate, timeZone),
+          excludeRequestId: id,
+          mode: 'APPROVAL',
+          tx,
+        })
+        approvalPreview = preview
+
+        if (preview.unconfiguredSaturdays.length > 0) {
+          throw new ApiError(
+            409,
+            `Cannot approve leave: unconfigured Saturday(s) in range (${preview.unconfiguredSaturdays.join(', ')}). Super Admin must configure them on the Working Calendar first.`,
+            {
+              code: 'UNCONFIGURED_SATURDAYS',
+              unconfiguredSaturdays: preview.unconfiguredSaturdays,
+            }
+          )
+        }
+
+        if (preview.mixedPolicyBlocked) {
+          throw new ApiError(
+            409,
+            preview.mixedPolicyBlockReason ??
+              'Mixed leave type sandwich policy is not configured for this company.',
+            { code: 'MIXED_POLICY_UNCONFIGURED' }
+          )
+        }
+
+        if (!preview.hasWorkingDay) {
+          throw new ApiError(
+            409,
+            'The working calendar changed after this request was submitted: the range no longer contains working days. Reject and re-apply the request.'
+          )
+        }
+
+        const parsedStored = parseDeductionPayload(freshLeave.deductionBreakdown)
+        const storedBreakdown = parsedStored?.days ?? null
+
+        const drifted = hasDeductionDrift({
+          storedDeductibleDays: formatLeaveDays(freshLeave.deductibleDays),
+          storedLopSandwichDays: formatLeaveDays(freshLeave.lopSandwichDays),
+          storedBreakdown,
+          revised: {
+            breakdown: preview.breakdown,
+            ownSandwichDays: new Prisma.Decimal(preview.sandwichDays),
+            totalDeductibleDays: new Prisma.Decimal(preview.totalDeductibleDays),
+            lopSandwichDays: new Prisma.Decimal(preview.lopSandwichDays),
+            externalDeductions: preview.externalDeductions.map((e) => ({
+              leaveTypeId: e.leaveTypeId,
+              leaveTypeName: e.leaveTypeName,
+              days: new Prisma.Decimal(e.days),
+              dates: e.dates,
+            })),
+            attributedDates: preview.attributedDates,
+            mixedTypeInvolved: preview.mixedTypeInvolved,
+            mixedPolicyBlocked: preview.mixedPolicyBlocked,
+            mixedPolicyBlockReason: preview.mixedPolicyBlockReason,
+            breakdownHash: preview.breakdownHash,
+          },
+        })
+
+        if (drifted) {
+          if (
+            body.confirmRevisedDeduction !== true ||
+            body.expectedBreakdownHash !== preview.breakdownHash
+          ) {
+            throw new ApiError(
+              409,
+              'The working calendar or adjacent leave deductions changed since submission. Review the original vs revised breakdown and confirm to approve.',
+              {
+                code: 'DEDUCTION_DRIFT_CONFIRMATION_REQUIRED',
+                original: {
+                  deductibleDays: formatLeaveDays(freshLeave.deductibleDays),
+                  sandwichDays: formatLeaveDays(freshLeave.sandwichDays),
+                  lopSandwichDays: formatLeaveDays(freshLeave.lopSandwichDays),
+                  breakdown: storedBreakdown ?? [],
+                },
+                revised: {
+                  deductibleDays: preview.totalDeductibleDays,
+                  sandwichDays: preview.sandwichDays,
+                  lopSandwichDays: preview.lopSandwichDays,
+                  breakdown: preview.breakdown,
+                  breakdownHash: preview.breakdownHash,
+                  externalDeductions: preview.externalDeductions,
+                },
+              }
+            )
+          }
+          driftConfirmed = true
+        }
+
+        finalDeductibleDays = new Prisma.Decimal(preview.totalDeductibleDays)
+
+        // Persist revised breakdown, attributed dates, and policy snapshot
+        await tx.leaveRequest.update({
+          where: { id },
+          data: {
+            deductibleDays: finalDeductibleDays,
+            sandwichDays: new Prisma.Decimal(preview.sandwichDays),
+            lopSandwichDays: new Prisma.Decimal(preview.lopSandwichDays),
+            deductionBreakdown: serializeDeductionPayload(
+              preview.breakdown,
+              preview.externalDeductions
+            ) as unknown as Prisma.InputJsonValue,
+            mixedPolicySnapshot: preview.mixedTypeInvolved
+              ? preview.mixedLeaveSandwichPolicy
+              : null,
+            sandwichAttributedDates: preview.attributedDates,
+          },
+        })
+
+        // Deduct from request's own leaveType balance
+        if (!isUnpaid && finalDeductibleDays.greaterThan(0)) {
           const leaveBalance = await tx.leaveBalance.findUnique({
             where: {
               employeeId_leaveTypeId_year: {
-                employeeId: leave.employeeId,
-                leaveTypeId: leave.leaveTypeId,
+                employeeId: freshLeave.employeeId,
+                leaveTypeId: freshLeave.leaveTypeId,
                 year,
               },
             },
           })
 
-          // Calculate remaining pending requests excluding this request
-          const otherPendingRequests = await tx.leaveRequest.findMany({
-            where: {
-              id: { not: leave.id },
-              employeeId: leave.employeeId,
-              leaveTypeId: leave.leaveTypeId,
-              status: LEAVE_STATUS.PENDING,
-              startDate: { gte: yearStart, lte: yearEnd },
-            },
-            select: { days: true },
-          })
-          const otherPendingDays = otherPendingRequests.reduce(
-            (sum, r) => sum.add(new Prisma.Decimal(r.days.toString())),
-            new Prisma.Decimal('0.00')
-          )
-
-          const available = computeAvailableBalance({
-            credited: leaveBalance?.credited ?? 0,
-            carriedForward: leaveBalance?.carriedForward ?? 0,
-            used: leaveBalance?.used ?? 0,
-            pending: otherPendingDays,
-          }).available
-
+          const available = new Prisma.Decimal(preview.availableBalance)
           try {
             assertCanApply({
               available,
-              requestedDays: leave.days,
+              requestedDays: finalDeductibleDays,
               isUnpaid,
             })
           } catch (err) {
@@ -195,14 +344,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             throw err
           }
 
-          const incDays = new Prisma.Decimal(leave.days.toString())
+          const otherPendingDays = new Prisma.Decimal(preview.pending)
           if (leaveBalance) {
-            const minRequiredRemaining = incDays.add(otherPendingDays)
+            const minRequiredRemaining = finalDeductibleDays.add(otherPendingDays)
             const updatedCount = await tx.$executeRaw`
               UPDATE "LeaveBalance"
-              SET "used" = "used" + ${incDays}
+              SET "used" = "used" + ${finalDeductibleDays}
               WHERE "id" = ${leaveBalance.id}
-                AND ("credited" + "carriedForward" - "lapsed") - "used" >= ${minRequiredRemaining}
+                AND ("credited" + "carriedForward" - "lapsed" - "encashed") - "used" >= ${minRequiredRemaining}
             `
             if (updatedCount === 0) {
               throw new ApiError(400, 'Insufficient leave balance')
@@ -210,66 +359,105 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           } else {
             await tx.leaveBalance.create({
               data: {
-                employeeId: leave.employeeId,
-                leaveTypeId: leave.leaveTypeId,
+                employeeId: freshLeave.employeeId,
+                leaveTypeId: freshLeave.leaveTypeId,
                 year,
                 credited: new Prisma.Decimal('0.00'),
-                used: incDays,
+                used: finalDeductibleDays,
               },
             })
+          }
+        }
+
+        // Deduct any external leave type sandwich days (e.g. mixed policy PRECEDING/FOLLOWING)
+        const { yearStart, yearEnd } = getLeaveYearBoundaries(year)
+        for (const ext of preview.externalDeductions) {
+          const extDays = new Prisma.Decimal(ext.days)
+          if (extDays.lessThanOrEqualTo(0)) continue
+          const extLt = await tx.leaveType.findUnique({
+            where: { id: ext.leaveTypeId },
+            select: { isUnpaid: true },
+          })
+          if (extLt?.isUnpaid) continue
+
+          const [extBal, extPending] = await Promise.all([
+            tx.leaveBalance.findUnique({
+              where: {
+                employeeId_leaveTypeId_year: {
+                  employeeId: freshLeave.employeeId,
+                  leaveTypeId: ext.leaveTypeId,
+                  year,
+                },
+              },
+            }),
+            tx.leaveRequest.findMany({
+              where: {
+                employeeId: freshLeave.employeeId,
+                leaveTypeId: ext.leaveTypeId,
+                status: LEAVE_STATUS.PENDING,
+                startDate: { gte: yearStart, lte: yearEnd },
+              },
+              select: { deductibleDays: true },
+            }),
+          ])
+          const extPendingSum = extPending.reduce(
+            (sum, r) => sum.add(new Prisma.Decimal(r.deductibleDays.toString())),
+            new Prisma.Decimal('0.00')
+          )
+          const extAvailable = computeAvailableBalance({
+            credited: extBal?.credited ?? 0,
+            carriedForward: extBal?.carriedForward ?? 0,
+            used: extBal?.used ?? 0,
+            encashed: extBal?.encashed ?? 0,
+            lapsed: extBal?.lapsed ?? 0,
+            pending: extPendingSum,
+          }).available
+
+          if (extAvailable.lessThan(extDays)) {
+            throw new ApiError(
+              400,
+              `Insufficient balance in ${ext.leaveTypeName} for mixed-leave sandwich deduction (${ext.days} day(s)).`
+            )
+          }
+
+          if (extBal) {
+            const minReq = extDays.add(extPendingSum)
+            const upd = await tx.$executeRaw`
+              UPDATE "LeaveBalance"
+              SET "used" = "used" + ${extDays}
+              WHERE "id" = ${extBal.id}
+                AND ("credited" + "carriedForward" - "lapsed" - "encashed") - "used" >= ${minReq}
+            `
+            if (upd === 0) {
+              throw new ApiError(400, `Insufficient balance in ${ext.leaveTypeName}`)
+            }
           }
         }
       } else if (
         (status === LEAVE_STATUS.REJECTED || status === LEAVE_STATUS.CANCELLED) &&
         expectedStatus === LEAVE_STATUS.APPROVED
       ) {
-        // Decrement used when previously approved request is rejected or cancelled, floored at 0 via atomic SQL GREATEST
-        if (!isUnpaid) {
-          const leaveBalance = await tx.leaveBalance.findUnique({
-            where: {
-              employeeId_leaveTypeId_year: {
-                employeeId: leave.employeeId,
-                leaveTypeId: leave.leaveTypeId,
-                year,
-              },
-            },
-          })
-          if (leaveBalance) {
-            const decDays = new Prisma.Decimal(leave.days.toString())
-            await tx.$executeRaw`
-              UPDATE "LeaveBalance"
-              SET "used" = GREATEST("used" - ${decDays}, 0)
-              WHERE "id" = ${leaveBalance.id}
-            `
-          }
-        }
-
-        // C3: Remove the LEAVE attendance rows that leave created (only rows with status LEAVE and no punch data)
-        for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
-          const day = dateKeyToUtcDate(normalizeDateKey(d, timeZone))
-          await tx.attendance.deleteMany({
-            where: {
-              employeeId: leave.employeeId,
-              companyId: attendanceCompanyId,
-              date: day,
-              status: ATTENDANCE_STATUS.LEAVE,
-              checkIn: null,
-              checkOut: null,
-            },
-          })
-        }
+        await executeApprovedLeaveCancellationReconciliation(tx, {
+          freshLeave,
+          leaveCompanyId: attendanceCompanyId,
+          timeZone,
+          actorUserId: auth.userId,
+        })
       }
 
       const rec = await tx.leaveRequest.findUnique({ where: { id } })
 
-      // On approval, mark attendance as LEAVE for the date range
+      // On approval, mark attendance as LEAVE for the working days of the range.
       if (status === LEAVE_STATUS.APPROVED) {
-        for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
-          const day = dateKeyToUtcDate(normalizeDateKey(d, timeZone))
+        const workingDays = (approvalPreview?.breakdown ?? []).filter(
+          (day) => day.status === 'WORKING_DAY' && day.reason === 'WORKING_LEAVE_DAY'
+        )
+        for (const workingDay of workingDays) {
+          const day = dateKeyToUtcDate(workingDay.dateKey)
           const existing = await tx.attendance.findUnique({
             where: {
               employeeId_companyId_date: {
-                employeeId: leave.employeeId,
+                employeeId: freshLeave.employeeId,
                 companyId: attendanceCompanyId,
                 date: day,
               },
@@ -279,7 +467,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             await tx.attendance.update({
               where: {
                 employeeId_companyId_date: {
-                  employeeId: leave.employeeId,
+                  employeeId: freshLeave.employeeId,
                   companyId: attendanceCompanyId,
                   date: day,
                 },
@@ -289,7 +477,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           } else {
             await tx.attendance.create({
               data: {
-                employeeId: leave.employeeId,
+                employeeId: freshLeave.employeeId,
                 companyId: attendanceCompanyId,
                 date: day,
                 status: ATTENDANCE_STATUS.LEAVE,
@@ -300,26 +488,42 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           }
         }
         await tx.notification.create({
-          data: { userId: leave.employee.userId, title: 'Leave approved', message: `Your leave (${leave.days} day(s)) was approved.`, link: '/leaves' },
+          data: {
+            userId: freshLeave.employee.userId,
+            title: 'Leave approved',
+            message: `Your leave (${finalDeductibleDays.toFixed(2)} day(s)) was approved.`,
+            link: '/leaves',
+          },
         })
       } else if (status === LEAVE_STATUS.REJECTED) {
         await tx.notification.create({
-          data: { userId: leave.employee.userId, title: 'Leave rejected', message: body.comment || 'Your leave request was rejected.', link: '/leaves' },
+          data: {
+            userId: freshLeave.employee.userId,
+            title: 'Leave rejected',
+            message: body.comment || 'Your leave request was rejected.',
+            link: '/leaves',
+          },
         })
       }
 
-      const auditAction = status === LEAVE_STATUS.APPROVED ? AUDIT_ACTIONS.LEAVE_APPROVE : AUDIT_ACTIONS.LEAVE_REJECT
+      const auditAction =
+        status === LEAVE_STATUS.APPROVED ? AUDIT_ACTIONS.LEAVE_APPROVE : AUDIT_ACTIONS.LEAVE_REJECT
       await logAudit(tx, auth.userId, auditAction, 'LeaveRequest', id, {
-        days: leave.days,
-        employeeId: leave.employeeId,
+        deductibleDays: finalDeductibleDays.toFixed(2),
+        originalDeductibleDays: formatLeaveDays(freshLeave.deductibleDays),
+        driftConfirmed,
+        employeeId: freshLeave.employeeId,
+        companyId: leaveCompanyId,
         status,
       })
 
       return rec
     })
 
-    // Transactional email dispatch (no-op unless EMAIL_ENABLED=true)
-    if (leave.employee.user?.email && (status === LEAVE_STATUS.APPROVED || status === LEAVE_STATUS.REJECTED)) {
+    if (
+      leave.employee.user?.email &&
+      (status === LEAVE_STATUS.APPROVED || status === LEAVE_STATUS.REJECTED)
+    ) {
       sendLeaveStatusEmail(leave.employee.user.email, {
         name: leave.employee.user.name || 'Employee',
         leaveType: leave.leaveType?.name || 'Leave',
@@ -330,6 +534,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       }).catch((err) => console.error('[EMAIL:LEAVE_STATUS_ERROR]', err))
     }
 
-    return Response.json({ ok: true, data: updated })
+    return Response.json({
+      ok: true,
+      data: updated
+        ? {
+            ...updated,
+            deductibleDays: formatLeaveDays(updated.deductibleDays),
+            sandwichDays: formatLeaveDays(updated.sandwichDays),
+            lopSandwichDays: formatLeaveDays(updated.lopSandwichDays),
+          }
+        : updated,
+    })
   })
 }

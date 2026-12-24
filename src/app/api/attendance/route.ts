@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
-import { HR_ROLES, ATTENDANCE_STATUSES, ATTENDANCE_SOURCES, ATTENDANCE_STATUS } from '@/lib/constants'
+import { HR_ROLES, ATTENDANCE_STATUSES, ATTENDANCE_SOURCES, ATTENDANCE_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
+import { logAudit } from '@/lib/audit'
 import { validateBody, attendancePatchSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
 import { resolveAttendanceCompanyId, resolveShiftForDate, classifyDay, zonedDateKey, startOfZonedDay, type ResolvedShift } from '@/lib/attendance'
@@ -275,16 +276,91 @@ export async function PATCH(req: Request) {
     const rec = await db.$transaction(async (tx) => {
       await assertAttendanceNotLocked(existing.companyId, existing.date, tx)
 
-      return tx.attendance.update({
+      const nextCheckIn = body.checkIn !== undefined ? (body.checkIn ? new Date(body.checkIn) : null) : existing.checkIn
+      const nextCheckOut = body.checkOut !== undefined ? (body.checkOut ? new Date(body.checkOut) : null) : existing.checkOut
+      const nextSource = body.source ?? existing.source
+
+      let nextStatus = body.status ?? existing.status
+      let nextLateMinutes = existing.lateMinutes
+      let nextEarlyExitMinutes = existing.earlyExitMinutes
+      let nextOtMinutes = existing.otMinutes
+      let nextIsLop = existing.isLop
+
+      if (body.status !== undefined) {
+        if (
+          body.status === ATTENDANCE_STATUS.PRESENT ||
+          body.status === ATTENDANCE_STATUS.WFH ||
+          body.status === ATTENDANCE_STATUS.HOLIDAY ||
+          body.status === ATTENDANCE_STATUS.WEEK_OFF ||
+          body.status === ATTENDANCE_STATUS.LEAVE
+        ) {
+          nextLateMinutes = 0
+          nextEarlyExitMinutes = 0
+          nextIsLop = false
+        } else if (body.status === ATTENDANCE_STATUS.HALF_DAY || body.status === ATTENDANCE_STATUS.ABSENT || body.status === ATTENDANCE_STATUS.LOP) {
+          nextIsLop = true
+          if (body.status === ATTENDANCE_STATUS.HALF_DAY) {
+            nextLateMinutes = 0
+          }
+        }
+      } else if (body.checkIn !== undefined || body.checkOut !== undefined) {
+        // Recompute classification when punch times are corrected without an explicit status override
+        const company = await tx.company.findUnique({
+          where: { id: existing.companyId },
+          select: { timezone: true },
+        })
+        const tz = company?.timezone || 'Asia/Kolkata'
+        const dateKey = zonedDateKey(existing.date.toISOString(), tz)
+        const dayStatus = await getCompanyDayStatus(existing.companyId, existing.date, tx)
+        const resolved = await resolveShiftForDate(existing.employeeId, existing.companyId, existing.date, tx).catch(() => null)
+        if (resolved?.shift) {
+          const classified = classifyDay({
+            dateKey,
+            isHoliday: dayStatus === 'HOLIDAY',
+            isWeekoff: dayStatus === 'WEEK_OFF',
+            punches: nextCheckIn
+              ? {
+                  checkInUtc: nextCheckIn.toISOString(),
+                  checkOutUtc: nextCheckOut ? nextCheckOut.toISOString() : null,
+                  source: nextSource,
+                }
+              : null,
+            shift: resolved.shift,
+            timeZone: tz,
+          })
+          nextStatus = classified.status
+          nextLateMinutes = classified.lateMinutes.toNumber()
+          nextEarlyExitMinutes = classified.earlyExitMinutes.toNumber()
+          nextOtMinutes = Math.round(classified.otHours.mul(60).toNumber())
+          nextIsLop = classified.isLop
+        }
+      }
+
+      const updated = await tx.attendance.update({
         where: { id },
         data: {
-          status: body.status ?? undefined,
-          checkIn: body.checkIn ? new Date(body.checkIn) : undefined,
-          checkOut: body.checkOut ? new Date(body.checkOut) : undefined,
-          source: body.source ?? undefined,
+          status: nextStatus,
+          checkIn: nextCheckIn,
+          checkOut: nextCheckOut,
+          source: nextSource,
           note: body.note ?? undefined,
+          lateMinutes: nextLateMinutes,
+          earlyExitMinutes: nextEarlyExitMinutes,
+          otMinutes: nextOtMinutes,
+          isLop: nextIsLop,
+          classifiedAt: new Date(),
         },
       })
+
+      await logAudit(tx, auth.userId, AUDIT_ACTIONS.REGULARISATION_APPROVE, 'Attendance', id, {
+        companyId: existing.companyId,
+        employeeId: existing.employeeId,
+        previousStatus: existing.status,
+        newStatus: nextStatus,
+        manualCorrection: true,
+      })
+
+      return updated
     })
     return Response.json({ ok: true, data: rec })
   })

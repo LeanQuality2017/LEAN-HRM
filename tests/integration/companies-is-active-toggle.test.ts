@@ -125,6 +125,25 @@ describe('Real-DB Companies isActive Toggle & Week-Off Policy Integration Tests 
 
     const rowAfterEnable = await db.company.findUnique({ where: { id: compAId } })
     expect(rowAfterEnable?.isActive).toBe(true)
+
+    const toggleAudits = await db.auditLog.findMany({
+      where: {
+        action: AUDIT_ACTIONS.COMPANY_UPDATE,
+        entity: 'Company',
+        entityId: compAId,
+        userId: superAdminId,
+      },
+    })
+    expect(toggleAudits).toHaveLength(2)
+
+    const missingRes = await patchCompany(
+      new Request(`http://localhost/api/companies?id=nonexistent_${suffix}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: false }),
+      })
+    )
+    expect(missingRes.status).toBe(404)
   })
 
   it('rejects PATCH /api/companies with 403 for COMPANY_ADMIN, HR, MANAGER, and EMPLOYEE without mutating DB', async () => {

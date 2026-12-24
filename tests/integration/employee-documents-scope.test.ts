@@ -245,4 +245,66 @@ describe('Employee Documents Tenant & Role Scope Integration Tests (unihr_test)'
     )
     expect(otherList.status).toBe(403)
   })
+
+  it('denies AUDIT and unknown ownerType queries for EMPLOYEE and blocks HR presign/expiring for inactive assignments', async () => {
+    currentAuthUser = { id: empAUserId, role: 'EMPLOYEE', employeeId: empAId, tokenVersion: 0 }
+
+    const auditList = await listDocumentsGET(
+      new Request('http://localhost:3001/api/documents?ownerType=AUDIT&ownerId=some_audit_id')
+    )
+    expect(auditList.status).toBe(403)
+
+    const unknownList = await listDocumentsGET(
+      new Request('http://localhost:3001/api/documents?ownerType=UNKNOWN_ENTITY&ownerId=some_id')
+    )
+    expect(unknownList.status).toBe(400)
+
+    // Temporarily add an inactive Company A assignment to empB and an expiring document
+    const inactiveAssign = await db.employeeCompanyAssignment.create({
+      data: { employeeId: empBId, companyId: compAId, isPrimary: false, isActive: false },
+    })
+    const expiringDoc = await db.document.create({
+      data: {
+        ownerType: 'EMPLOYEE',
+        ownerId: empBId,
+        type: 'CONTRACT',
+        fileKey: `employees/${empBId}/contract/inactive-${suffix}.pdf`,
+        fileName: 'inactive.pdf',
+        mime: 'application/pdf',
+        size: 1024,
+        uploadedBy: empBUserId,
+        expiryDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    })
+    createdDocIds.push(expiringDoc.id)
+
+    try {
+      currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null, tokenVersion: 0 }
+      const presignInactive = await presignDocumentPOST(
+        new Request('http://localhost:3001/api/documents/presign', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ownerType: 'EMPLOYEE',
+            ownerId: empBId,
+            type: 'CONTRACT',
+            mime: 'application/pdf',
+            size: 1024,
+            fileName: 'should_fail.pdf',
+          }),
+        })
+      )
+      expect(presignInactive.status).toBe(403)
+
+      const { GET: expiringGET } = await import('@/app/api/documents/expiring/route')
+      const expiringRes = await expiringGET(
+        new Request('http://localhost:3001/api/documents/expiring?days=30')
+      )
+      expect(expiringRes.status).toBe(200)
+      const expiringJson = await expiringRes.json()
+      expect(expiringJson.data.some((d: { id: string }) => d.id === expiringDoc.id)).toBe(false)
+    } finally {
+      await db.employeeCompanyAssignment.delete({ where: { id: inactiveAssign.id } })
+    }
+  })
 })

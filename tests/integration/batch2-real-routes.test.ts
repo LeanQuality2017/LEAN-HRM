@@ -559,4 +559,114 @@ describe('Batch 2.3b Real-Route Integration Tests (unihr-test-db)', () => {
     await db.payrollRun.delete({ where: { id: run.id } })
     await db.attendance.deleteMany({ where: { companyId } })
   })
+
+  it('AUDIT-RACE: POST /api/attendance/sync survives concurrent deletion of the selected SUPER_ADMIN user', async () => {
+    const ephemeralSaId = `usr_eph_sa_${suffix}`
+    await db.user.create({
+      data: {
+        id: ephemeralSaId,
+        email: `eph_sa_${suffix}@unihr.test`,
+        passwordHash: 'dummy',
+        name: 'Ephemeral Sync SA',
+        role: 'SUPER_ADMIN',
+        isActive: true,
+        // Earliest createdAt so ORDER BY "isActive" DESC, "createdAt" ASC, id ASC picks it first
+        createdAt: new Date('1970-01-01T00:00:00.000Z'),
+      },
+    })
+
+    const beforeTest = new Date()
+    let releaseDelete!: () => void
+    const deleteGate = new Promise<void>((resolve) => {
+      releaseDelete = resolve
+    })
+    let markDeleteStarted!: () => void
+    const deleteStarted = new Promise<void>((resolve) => {
+      markDeleteStarted = resolve
+    })
+
+    // Hold an uncommitted DELETE on the ephemeral SUPER_ADMIN while syncPOST tries to lock it FOR KEY SHARE.
+    const deletePromise = db.$transaction(async (tx) => {
+      await tx.$executeRaw`DELETE FROM "User" WHERE id = ${ephemeralSaId}`
+      markDeleteStarted()
+      await deleteGate
+    })
+
+    try {
+      await deleteStarted
+
+      const syncPromise = syncPOST(
+        new Request('http://localhost:3001/api/attendance/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': 'integration_sync_secret',
+          },
+          body: JSON.stringify({
+            deviceId: 'DEV-RACE',
+            punches: [
+              {
+                employeeCode: `MISSING_${suffix.slice(-6)}`,
+                date: '2026-08-15',
+                checkIn: '2026-08-15T03:35:00.000Z',
+                companyId,
+              },
+            ],
+          }),
+        })
+      )
+
+      // Wait deterministically until syncPOST's SELECT ... FOR KEY SHARE blocks on the open DELETE lock.
+      let blocked = false
+      for (let i = 0; i < 100; i++) {
+        const waiters = (await db.$queryRaw`
+          SELECT pid
+          FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND wait_event_type = 'Lock'
+            AND query LIKE '%FOR KEY SHARE%'
+        `) as Array<{ pid: number }>
+        if (waiters.length > 0) {
+          blocked = true
+          break
+        }
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      expect(blocked).toBe(true)
+
+      // Commit the DELETE while syncPOST is waiting on FOR KEY SHARE.
+      releaseDelete()
+      await deletePromise
+
+      const res = await syncPromise
+      expect(res.status).toBe(200)
+      const json = await res.json()
+      expect(json.skipped).toBe(1)
+
+      const remaining = await db.user.findUnique({ where: { id: ephemeralSaId } })
+      expect(remaining).toBeNull()
+
+      const auditRows = await db.auditLog.findMany({
+        where: {
+          action: 'ATTENDANCE_SYNC',
+          createdAt: { gte: beforeTest },
+        },
+        orderBy: { createdAt: 'desc' },
+      })
+      expect(auditRows.length).toBeGreaterThanOrEqual(1)
+      const audit = auditRows[0]
+      expect(audit.userId).toBeTruthy()
+      expect(audit.userId).not.toBe(ephemeralSaId)
+      const meta = JSON.parse(audit.meta ?? '{}') as { total?: number; skipped?: number; actorId?: string }
+      expect(meta.total).toBe(1)
+      expect(meta.skipped).toBe(1)
+      expect(meta.actorId).toBe(audit.userId)
+
+      await db.auditLog.deleteMany({ where: { id: audit.id } })
+    } finally {
+      releaseDelete()
+      await deletePromise.catch(() => undefined)
+      await db.user.deleteMany({ where: { id: ephemeralSaId } })
+    }
+  })
 })

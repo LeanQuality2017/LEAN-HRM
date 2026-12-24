@@ -11,7 +11,8 @@ export interface ValidatedTestDb {
   user: string
 }
 
-const ALLOWED_TEST_HOSTS = new Set(['localhost', '127.0.0.1'])
+const ALLOWED_TEST_HOSTS = new Set(['127.0.0.1'])
+const EXPECTED_TEST_HOST = '127.0.0.1'
 const EXPECTED_TEST_PORT = '5433'
 const EXPECTED_TEST_DB = 'unihr_test'
 const EXPECTED_TEST_USER = 'unihr_tester'
@@ -64,7 +65,7 @@ export function validateIsolatedTestDatabaseUrl(
 
   if (!ALLOWED_TEST_HOSTS.has(host)) {
     throw new Error(
-      `FATAL: ${label} host "${host}" is not allowed (expected localhost or 127.0.0.1).`
+      `FATAL: ${label} host "${host}" is not allowed (expected ${EXPECTED_TEST_HOST}).`
     )
   }
   if (port !== EXPECTED_TEST_PORT) {
@@ -83,23 +84,35 @@ export function validateIsolatedTestDatabaseUrl(
     )
   }
 
+  // Reject connection-string query parameters that could redirect host/port/db/user.
+  for (const paramKey of ['host', 'hostaddr', 'port', 'dbname', 'database', 'user', 'options'] as const) {
+    if (parsed.searchParams.has(paramKey)) {
+      throw new Error(
+        `FATAL: ${label} query parameter "${paramKey}" is not allowed on isolated test URLs.`
+      )
+    }
+  }
+
   return { url: trimmed, host, port, database, user }
 }
 
 /**
- * Resolves TEST_DATABASE_URL from process.env -> .env.test -> .env (never DATABASE_URL from .env),
- * validates it strictly against unihr_test on port 5433, and enforces that process.env.DATABASE_URL
- * cannot accidentally target the development database.
+ * Resolves TEST_DATABASE_URL from process.env (if explicitly defined, never falling back),
+ * otherwise from .env.test -> .env (never reading DATABASE_URL from any file),
+ * validates it strictly against unihr_tester@127.0.0.1:5433/unihr_test, and enforces that
+ * process.env.DATABASE_URL cannot target any development or production database.
  */
 export function resolveAndEnforceTestDbEnv(): ValidatedTestDb {
-  const rawTestUrl =
-    process.env.TEST_DATABASE_URL?.trim() ||
-    readEnvKeyFromFile('.env.test', 'TEST_DATABASE_URL') ||
-    readEnvKeyFromFile('.env', 'TEST_DATABASE_URL')
+  const hasExplicitTestEnv = Object.prototype.hasOwnProperty.call(process.env, 'TEST_DATABASE_URL')
+  const rawTestUrl = hasExplicitTestEnv
+    ? process.env.TEST_DATABASE_URL?.trim()
+    : readEnvKeyFromFile('.env.test', 'TEST_DATABASE_URL') ||
+      readEnvKeyFromFile('.env', 'TEST_DATABASE_URL')
 
   const testDb = validateIsolatedTestDatabaseUrl(rawTestUrl, 'TEST_DATABASE_URL')
 
-  const callerDatabaseUrl = process.env.DATABASE_URL?.trim()
+  const hasExplicitDbEnv = Object.prototype.hasOwnProperty.call(process.env, 'DATABASE_URL')
+  const callerDatabaseUrl = hasExplicitDbEnv ? process.env.DATABASE_URL?.trim() : undefined
   if (callerDatabaseUrl) {
     const validatedCallerDb = validateIsolatedTestDatabaseUrl(callerDatabaseUrl, 'DATABASE_URL')
     if (
@@ -112,6 +125,8 @@ export function resolveAndEnforceTestDbEnv(): ValidatedTestDb {
         `FATAL: DATABASE_URL (${validatedCallerDb.user}@${validatedCallerDb.host}:${validatedCallerDb.port}/${validatedCallerDb.database}) does not match TEST_DATABASE_URL.`
       )
     }
+  } else if (hasExplicitDbEnv && process.env.DATABASE_URL !== undefined) {
+    // Explicit empty DATABASE_URL is harmless once overwritten with validated testDb.url.
   }
 
   process.env.TEST_DATABASE_URL = testDb.url

@@ -24,25 +24,38 @@ export async function proxy(req: NextRequest) {
   const hasSession = !!token && staffRoles.includes(String(token.role || ''))
 
   if (pathname === '/login' && hasSession) {
-    const target = token?.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'
+    const target = token?.mustChangePassword
+      ? '/change-password'
+      : token?.role === 'SUPER_ADMIN'
+        ? '/companies'
+        : '/dashboard'
     return NextResponse.redirect(new URL(target, req.url))
   }
 
   if (pathname === '/' && hasSession) {
-    const target = token?.role === 'SUPER_ADMIN' ? '/companies' : '/dashboard'
+    const target = token?.mustChangePassword
+      ? '/change-password'
+      : token?.role === 'SUPER_ADMIN'
+        ? '/companies'
+        : '/dashboard'
     return NextResponse.redirect(new URL(target, req.url))
   }
 
-  if (!hasSession && !pathname.startsWith('/api') && pathname !== '/login' && pathname !== '/offline' && pathname !== '/forgot-password' && pathname !== '/reset-password') {
+  if (!hasSession && !pathname.startsWith('/api') && pathname !== '/login' && pathname !== '/offline' && pathname !== '/forgot-password' && pathname !== '/reset-password' && pathname !== '/activate') {
     return NextResponse.redirect(new URL('/login', req.url))
   }
 
-  // Role-based page gating
-  if (hasSession && !pathname.startsWith('/api')) {
-    const role = (token?.role as string) || ''
-    const redirectTarget = checkPageAccess(role, pathname)
-    if (redirectTarget && redirectTarget !== pathname) {
-      return NextResponse.redirect(new URL(redirectTarget, req.url))
+  // Enforce mandatory password change before accessing protected app pages
+  if (hasSession && !pathname.startsWith('/api') && pathname !== '/activate') {
+    if (token?.mustChangePassword === true && pathname !== '/change-password') {
+      return NextResponse.redirect(new URL('/change-password', req.url))
+    }
+    if (pathname !== '/change-password') {
+      const role = (token?.role as string) || ''
+      const redirectTarget = checkPageAccess(role, pathname)
+      if (redirectTarget && redirectTarget !== pathname) {
+        return NextResponse.redirect(new URL(redirectTarget, req.url))
+      }
     }
   }
 

@@ -16,16 +16,18 @@ describe('Phase 09D UI and accessibility regressions', () => {
 
   it('restricts fee UI controls to ADMIN_ROLES, removes refund entry paths, and shows full aggregates and export range', () => {
     const feesPage = readRepoFile('src/app/(app)/institute/fees/page.tsx')
+    const feesClient = readRepoFile('src/app/(app)/institute/fees/fees-dashboard-client.tsx')
+    const feesDashboard = readRepoFile('src/lib/institute/fee-dashboard.ts')
     const feesActions = readRepoFile('src/app/(app)/institute/fees/actions.tsx')
 
     expect(feesPage).toContain('const canRecord = ADMIN_ROLES.includes(role)')
+    expect(feesPage).toContain('const canExport = ADMIN_ROLES.includes(role)')
     expect(feesPage).not.toContain('RefundButton')
-    expect(feesPage).toContain('db.feePayment.count(')
-    expect(feesPage).toContain('db.feePayment.groupBy(')
-    expect(feesPage).toContain('Export range:')
-    expect(feesPage).toContain('formatShownOfTotal(')
-    expect(feesPage).toContain('role="region"')
-    expect(feesPage).toContain('tabIndex={0}')
+    expect(feesDashboard).toContain('db.feePayment.count(')
+    expect(feesClient).not.toContain('RefundButton')
+    expect(feesClient).toContain('total records')
+    expect(feesClient).toContain('role="region"')
+    expect(feesClient).toContain('tabIndex={0}')
 
     expect(feesActions).not.toContain('RefundButton')
     expect(feesActions).not.toContain('/api/fees/refund')

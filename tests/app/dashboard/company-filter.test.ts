@@ -69,6 +69,28 @@ vi.mock('@/lib/db', () => ({
   db: mockDb,
 }))
 
+vi.mock('@/components/tutorial/tutorial-provider', () => ({
+  useTutorial: () => ({
+    startTutorial: vi.fn(() => false),
+    skipTutorial: vi.fn(),
+    finishTutorial: vi.fn(),
+    replayTutorial: vi.fn(),
+    isActive: false,
+    activeTutorialId: null,
+    isCompleted: () => false,
+    startMission: vi.fn(() => false),
+    pauseMission: vi.fn(),
+    resumeMission: vi.fn(),
+    skipMission: vi.fn(),
+    restartMission: vi.fn(),
+    activeMissionId: null,
+    getMissionStatus: () => null,
+    openLearningHub: vi.fn(),
+    closeLearningHub: vi.fn(),
+    learningHubOpen: false,
+  }),
+}))
+
 vi.mock('@/lib/api-auth', () => ({
   getAuth: vi.fn(async () => getAuthCtx()),
   getAdministeredCompanyIds: vi.fn(async () => getAdminCids()),

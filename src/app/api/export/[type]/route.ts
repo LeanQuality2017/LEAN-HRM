@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
 import { isPayrollEnabled, isInstituteEnabled } from '@/lib/feature-gates'
-import { HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
+import { HR_ROLES, ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { EXPORT_TYPES, exportQuerySchema, formatCsvCell } from '@/lib/validation'
 import { getOptionalInstituteScope, buildInstituteCompanyFilter } from '@/lib/institute/scope'
@@ -382,6 +382,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
         })
       }
     } else if (type === 'fees') {
+      if (auth.role === ROLES.HR) {
+        throw new ApiError(403, 'Forbidden: HR cannot export fee records')
+      }
       if (!isInstituteEnabled()) {
         throw new ApiError(403, 'Forbidden: institute fee export is disabled outside approved demo environments')
       }
@@ -445,6 +448,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
       },
     })
   })

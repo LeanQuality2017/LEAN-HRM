@@ -37,6 +37,8 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${fileName}"`,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
       },
     })
   })

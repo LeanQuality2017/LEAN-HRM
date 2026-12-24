@@ -138,9 +138,14 @@ test.describe('Phase 08B.4D.4C SalaryZone Employee Self-Service', () => {
           } finally {
             await other.close()
           }
-          await page.goto('/dashboard#notifications')
+          await page.goto('/dashboard#notifications', { waitUntil: 'networkidle' })
+          const onboarding = page.locator('[data-onboarding-dialog]')
+          if (await onboarding.isVisible().catch(() => false)) {
+            await onboarding.locator('[data-onboarding-action="skip"]').click()
+            await expect(onboarding).toBeHidden()
+          }
           const inbox = page.locator('#notifications')
-          await expect(inbox.getByText('Mark all read')).toBeVisible()
+          await expect(inbox.getByRole('button', { name: 'Mark all read' })).toBeVisible()
           await expect(inbox.getByText(/^[1-9]\d*$/)).toBeVisible()
           await inbox.getByRole('button', { name: 'View SalaryZone' }).first().click()
           await expect(page).toHaveURL(/salary-zone$/)

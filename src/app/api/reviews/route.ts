@@ -22,7 +22,7 @@ export async function GET(req: Request) {
       where.employeeId = auth.employeeId || 'none'
     } else {
       if (scopedIds) {
-        where.employee = { assignments: { some: { companyId: { in: scopedIds } } } }
+        where.employee = { assignments: { some: { companyId: { in: scopedIds }, isActive: true } } }
         if (employeeId) {
           where.employeeId = employeeId
         }
@@ -58,7 +58,7 @@ export async function POST(req: Request) {
 
     const emp = await db.employee.findUnique({
       where: { id: body.employeeId },
-      include: { assignments: true },
+      include: { assignments: { where: { isActive: true } } },
     })
     if (!emp) throw new ApiError(404, 'Employee not found')
 
@@ -101,9 +101,13 @@ export async function PATCH(req: Request) {
 
     const review = await db.performanceReview.findUnique({
       where: { id },
-      include: { employee: { include: { assignments: true } } },
+      include: { employee: { include: { assignments: { where: { isActive: true } } } } },
     })
     if (!review) throw new ApiError(404, 'Review not found')
+
+    if (auth.employeeId && review.employeeId === auth.employeeId) {
+      throw new ApiError(403, 'Forbidden: cannot complete your own performance review')
+    }
 
     const scopedIds = await getScopedCompanyIds(auth)
     if (scopedIds) {
@@ -111,27 +115,32 @@ export async function PATCH(req: Request) {
       if (!inScope) throw new ApiError(403, 'Forbidden: review out of scope')
     }
 
-
-
     if (review.status === REVIEW_STATUS.COMPLETED) {
       throw new ApiError(400, 'Completed reviews are immutable')
     }
 
-    const updated = await db.performanceReview.update({
-      where: { id },
-      data: {
-        rating: body.rating != null ? Number(body.rating) : null,
-        comments: body.comments ?? null,
-        goals: body.goals ?? review.goals,
-        status: REVIEW_STATUS.COMPLETED,
-      },
-    })
-    const emp = await db.employee.findUnique({ where: { id: updated.employeeId }, select: { userId: true } })
-    if (emp) {
-      await db.notification.create({
-        data: { userId: emp.userId, title: 'Review completed', message: `Your ${updated.period} review was completed.`, link: '/performance' },
+    const updated = await db.$transaction(async (tx) => {
+      const claimed = await tx.performanceReview.updateMany({
+        where: { id, status: { not: REVIEW_STATUS.COMPLETED } },
+        data: {
+          rating: body.rating != null ? Number(body.rating) : null,
+          comments: body.comments ?? null,
+          goals: body.goals ?? review.goals,
+          status: REVIEW_STATUS.COMPLETED,
+        },
       })
-    }
+      if (claimed.count === 0) {
+        throw new ApiError(409, 'Completed reviews are immutable')
+      }
+      const saved = await tx.performanceReview.findUniqueOrThrow({ where: { id } })
+      const emp = await tx.employee.findUnique({ where: { id: saved.employeeId }, select: { userId: true } })
+      if (emp) {
+        await tx.notification.create({
+          data: { userId: emp.userId, title: 'Review completed', message: `Your ${saved.period} review was completed.`, link: '/performance' },
+        })
+      }
+      return saved
+    })
     return Response.json({ ok: true, data: updated })
   })
 }

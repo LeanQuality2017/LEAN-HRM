@@ -56,7 +56,7 @@ export async function POST(req: Request) {
       const employee = await db.employee.findUnique({
         where: { id: validated.ownerId },
         include: {
-          assignments: { select: { companyId: true } },
+          assignments: { where: { isActive: true }, select: { companyId: true } },
         },
       })
       if (!employee) {
@@ -114,6 +114,35 @@ export async function POST(req: Request) {
       if (draft.status !== 'DRAFT') {
         throw new ApiError(409, 'Submitted registration drafts cannot accept new documents')
       }
+    } else if (validated.ownerType === 'EXTERNAL_CANDIDATE') {
+      if (!isInstituteEnabled()) {
+        throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+      }
+      if (validated.type !== 'RESUME') {
+        throw new ApiError(400, 'External candidate documents must be RESUME type')
+      }
+      const scopeIds = await getInstituteScope(auth)
+      const candidate = await db.externalCandidate.findUnique({
+        where: { id: validated.ownerId },
+        select: { id: true, companyId: true, archivedAt: true },
+      })
+      assertRecordInInstituteScope(candidate, scopeIds, 'External candidate')
+      if (candidate.archivedAt) {
+        throw new ApiError(409, 'Archived candidates cannot accept new documents')
+      }
+    } else if (validated.ownerType === 'PLACEMENT_OFFER') {
+      if (!isInstituteEnabled()) {
+        throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
+      }
+      if (validated.type !== 'OFFER_LETTER') {
+        throw new ApiError(400, 'Placement offer documents must be OFFER_LETTER type')
+      }
+      const scopeIds = await getInstituteScope(auth)
+      const offer = await db.placementOffer.findUnique({
+        where: { id: validated.ownerId },
+        select: { id: true, companyId: true },
+      })
+      assertRecordInInstituteScope(offer, scopeIds, 'Placement offer')
     }
 
     // Generate unique, collision-resistant object storage key

@@ -73,6 +73,7 @@ export default async function AssessmentsPage() {
                   </div>
                   <div className="flex items-center gap-3 text-xs tabular-nums">
                     <span className="text-muted-foreground">{a.results.length} graded</span>
+                    {a.passingScore != null && <span className="text-muted-foreground">pass {a.passingScore}/{a.maxScore}</span>}
                     {avg !== null && <span className="font-medium text-foreground">avg {avg}/{a.maxScore}</span>}
                   </div>
                 </div>

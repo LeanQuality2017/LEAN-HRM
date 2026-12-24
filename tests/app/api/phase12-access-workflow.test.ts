@@ -66,15 +66,34 @@ const mockDb = {
   leaveRequest: {
     findUnique: vi.fn(),
     findMany: vi.fn(),
+    update: vi.fn(),
     updateMany: vi.fn(),
   },
   leaveBalance: {
     findUnique: vi.fn(),
     create: vi.fn(),
   },
+  leaveType: {
+    findUnique: vi.fn().mockResolvedValue({
+      id: 'lt_1',
+      name: 'Casual Leave',
+      companyId: 'comp_1',
+      isUnpaid: false,
+    }),
+    findFirst: vi.fn(),
+    findMany: vi.fn(),
+  },
+  calendarOverride: {
+    findMany: vi.fn().mockResolvedValue([]),
+  },
+  holiday: {
+    findMany: vi.fn().mockResolvedValue([]),
+  },
   dailyWorkReport: {
     findUnique: vi.fn(),
     upsert: vi.fn(),
+    create: vi.fn(),
+    updateMany: vi.fn(),
   },
   payrollRun: {
     findUnique: vi.fn(),
@@ -241,7 +260,7 @@ describe('Phase 12 Access & Workflow Hardening', () => {
       leaveTypeId: 'lt_1',
       startDate: new Date('2026-12-10T00:00:00.000Z'),
       endDate: new Date('2026-12-10T00:00:00.000Z'),
-      days: 1,
+      deductibleDays: 1,
       status: 'PENDING',
       employee: {
         id: `emp_${requesterRole}`,
@@ -322,8 +341,9 @@ describe('Phase 12 Access & Workflow Hardening', () => {
 
     const { POST } = await import('@/app/api/work-reports/route')
     currentAuth = { userId: 'usr_hr', role: ROLES.HR, employeeId: 'emp_hr', name: 'HR' }
+    mockDb.company.findUnique.mockResolvedValueOnce({ timezone: 'Asia/Kolkata' })
     mockDb.dailyWorkReport.findUnique.mockResolvedValue(null)
-    mockDb.dailyWorkReport.upsert.mockResolvedValue({ id: 'wr_1', status: 'SUBMITTED' })
+    mockDb.dailyWorkReport.create.mockResolvedValue({ id: 'wr_1', status: 'SUBMITTED' })
 
     const res = await POST(
       new Request('http://localhost:3001/api/work-reports', {

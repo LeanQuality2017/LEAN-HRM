@@ -10,7 +10,7 @@ export class AttendanceScopeError extends Error {
 interface AssignmentClient {
   employeeCompanyAssignment: {
     findMany: (args: {
-      where: { employeeId: string }
+      where: { employeeId: string; isActive?: boolean }
       orderBy?: Array<{ isPrimary?: 'asc' | 'desc'; id?: 'asc' | 'desc' }> | { isPrimary?: 'asc' | 'desc'; id?: 'asc' | 'desc' }
       select?: { companyId?: boolean; isPrimary?: boolean }
     }) => Promise<Array<{ companyId: string; isPrimary: boolean }>>
@@ -33,7 +33,7 @@ export async function resolveAttendanceCompanyId(
   client: AssignmentClient = db
 ): Promise<string> {
   const assignments = await client.employeeCompanyAssignment.findMany({
-    where: { employeeId },
+    where: { employeeId, isActive: true },
     orderBy: [
       { isPrimary: 'desc' },
       { id: 'asc' }, // deterministic earliest assignment if no primary flag set

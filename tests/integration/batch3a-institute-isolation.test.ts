@@ -232,9 +232,17 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     expect(
       (await batchesPATCH(new Request(`http://localhost:3001/api/batches?id=${batchBId}`, { method: 'PATCH', body: JSON.stringify({ name: 'Hacked' }) }))).status
     ).toBe(404)
+    // Batch 3: HR is strictly read-only on fees (denied before resource lookup)
+    expect(
+      (await feesPATCH(new Request(`http://localhost:3001/api/fees?id=${feeBId}`, { method: 'PATCH', body: JSON.stringify({ note: 'Hacked' }) }))).status
+    ).toBe(403)
+    // Scoped COMPANY_ADMIN of A cannot PATCH fee belonging to B (404, no existence leak)
+    const savedActor = currentAuthUser
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     expect(
       (await feesPATCH(new Request(`http://localhost:3001/api/fees?id=${feeBId}`, { method: 'PATCH', body: JSON.stringify({ note: 'Hacked' }) }))).status
     ).toBe(404)
+    currentAuthUser = savedActor
     expect(
       (await placementsPATCH(new Request(`http://localhost:3001/api/placements?id=${placementBId}`, { method: 'PATCH', body: JSON.stringify({ status: 'JOINED' }) }))).status
     ).toBe(404)
@@ -373,6 +381,12 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
     expect(stuCsv).toContain(`SA_${suffix}`)
     expect(stuCsv).not.toContain(`SB_${suffix}`)
 
+    const hrExport = await exportGET(
+      new Request('http://localhost:3001/api/export/fees?from=2026-05-01&to=2026-05-31'),
+      { params: Promise.resolve({ type: 'fees' }) }
+    )
+    expect(hrExport.status).toBe(403)
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     const feeExportRes = await exportGET(
       new Request('http://localhost:3001/api/export/fees?from=2026-05-01&to=2026-05-31'),
       { params: Promise.resolve({ type: 'fees' }) }
@@ -437,6 +451,10 @@ describe('Batch 3A: Institute Tenant Isolation & RBAC Integration Tests (unihr-t
       expect(stuLines.length).toBe(1) // Header only
 
       const feeExp = await exportGET(new Request('http://localhost:3001/api/export/fees?from=2026-05-01&to=2026-05-31'), { params: Promise.resolve({ type: 'fees' }) })
+      if (u.role === 'HR') {
+        expect(feeExp.status).toBe(403)
+        continue
+      }
       expect(feeExp.status).toBe(200)
       const feeLines = (await feeExp.text()).trim().split('\n')
       expect(feeLines.length).toBe(1) // Header only

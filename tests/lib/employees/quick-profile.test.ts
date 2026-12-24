@@ -22,6 +22,7 @@ const sampleRecord: EmployeeQuickProfileRecord = {
     user: {
       name: 'Test Manager',
     },
+    assignments: [{ companyId: 'comp_a' }],
   },
   assignments: [
     {
@@ -65,5 +66,11 @@ describe('serializeEmployeeQuickProfile', () => {
   it('returns null when caller has empty scope or no matching company assignment', () => {
     expect(serializeEmployeeQuickProfile(sampleRecord, [])).toBeNull()
     expect(serializeEmployeeQuickProfile(sampleRecord, ['comp_c'])).toBeNull()
+  })
+
+  it('hides manager details when manager has no assignment in caller scope', () => {
+    const profile = serializeEmployeeQuickProfile(sampleRecord, ['comp_b'])
+    expect(profile).not.toBeNull()
+    expect(profile?.manager).toBeNull()
   })
 })

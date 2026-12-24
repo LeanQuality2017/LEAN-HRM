@@ -5,9 +5,9 @@ import { verifyPassword } from '@/lib/password'
 import { ROLE_LABELS, STAFF_ROLES } from '@/lib/constants'
 import {
   buildRateLimitKey,
-  isLoginRateLimited,
-  recordFailedLogin,
-  resetLoginRateLimit,
+  isLoginRateLimitedDb,
+  recordFailedLoginDb,
+  resetLoginRateLimitDb,
   getClientIp,
 } from '@/lib/rate-limit'
 
@@ -47,7 +47,7 @@ export const authOptions: NextAuthOptions = {
         const ip = getClientIp(req)
         const rateLimitKey = buildRateLimitKey(credentials.email, ip)
 
-        if (isLoginRateLimited(rateLimitKey)) {
+        if (await isLoginRateLimitedDb(rateLimitKey)) {
           throw new Error('Too many attempts, try again later')
         }
 
@@ -56,20 +56,21 @@ export const authOptions: NextAuthOptions = {
           include: { employee: true },
         })
         if (!user || !user.isActive) {
-          recordFailedLogin(rateLimitKey)
+          await recordFailedLoginDb(rateLimitKey)
           return null
         }
         const ok = verifyPassword(credentials.password, user.passwordHash)
         if (!ok) {
-          recordFailedLogin(rateLimitKey)
+          await recordFailedLoginDb(rateLimitKey)
           return null
         }
 
         if (!STAFF_ROLES.includes(user.role as (typeof STAFF_ROLES)[number])) {
+          await recordFailedLoginDb(rateLimitKey)
           return null
         }
 
-        resetLoginRateLimit(rateLimitKey)
+        await resetLoginRateLimitDb(rateLimitKey)
 
         return {
           id: user.id,
@@ -79,6 +80,7 @@ export const authOptions: NextAuthOptions = {
           employeeId: user.employee?.id ?? null,
           employeeCode: user.employee?.employeeCode ?? null,
           tokenVersion: user.tokenVersion,
+          mustChangePassword: Boolean(user.mustChangePassword),
         }
       },
     }),
@@ -90,6 +92,7 @@ export const authOptions: NextAuthOptions = {
         token.employeeId = (user as { employeeId: string | null }).employeeId
         token.employeeCode = (user as { employeeCode: string | null }).employeeCode
         token.tokenVersion = (user as { tokenVersion?: number }).tokenVersion ?? 1
+        token.mustChangePassword = Boolean((user as { mustChangePassword?: boolean }).mustChangePassword)
       }
       if (token.name && LEGACY_PERSON_NAMES.includes(token.name as string)) {
         token.name = ROLE_LABELS[token.role as string] ?? 'User'
@@ -101,6 +104,7 @@ export const authOptions: NextAuthOptions = {
           token.role = dbUser.role
           token.employeeId = dbUser.employee?.id ?? null
           token.employeeCode = dbUser.employee?.employeeCode ?? null
+          token.mustChangePassword = Boolean(dbUser.mustChangePassword)
         }
       }
       return token
@@ -111,18 +115,19 @@ export const authOptions: NextAuthOptions = {
       }
       const liveUser = await db.user.findUnique({
         where: { id: token.sub },
-        select: { isActive: true, tokenVersion: true },
+        select: { isActive: true, tokenVersion: true, role: true, mustChangePassword: true },
       })
       if (!liveUser || !liveUser.isActive || liveUser.tokenVersion !== token.tokenVersion) {
         return { expires: session.expires } as typeof session
       }
       if (session.user) {
         session.user.id = token.sub as string
-        session.user.role = token.role as string
+        session.user.role = liveUser.role
         session.user.employeeId = (token.employeeId as string | null) ?? null
         session.user.employeeCode = (token.employeeCode as string | null) ?? null
+        session.user.mustChangePassword = Boolean(liveUser.mustChangePassword)
         if (!token.name || LEGACY_PERSON_NAMES.includes(token.name as string)) {
-          session.user.name = ROLE_LABELS[token.role as string] ?? 'User'
+          session.user.name = ROLE_LABELS[liveUser.role] ?? 'User'
         }
       }
       return session

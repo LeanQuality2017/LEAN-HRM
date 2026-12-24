@@ -3,8 +3,10 @@ import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScop
 import { AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, assignmentCreateSchema, assignmentUpdateSchema } from '@/lib/validation'
+import { lockEmployeeEmployment, syncLegacyPrimaryFields } from '@/lib/employees/employment-service'
 
 // POST /api/assignments - assign employee to company (Admin only)
+// E03.1: company transfers / primary changes require SUPER_ADMIN. Historical assignments are preserved.
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN'])
@@ -14,38 +16,46 @@ export async function POST(req: Request) {
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(companyId, scopedIds)
 
-    const employee = await db.employee.findUnique({
-      where: { id: employeeId },
-      include: { assignments: true },
-    })
-    if (!employee) throw new ApiError(404, 'Employee not found')
+    const company = await db.company.findUnique({ where: { id: companyId } })
+    if (!company) throw new ApiError(404, 'Company not found')
+    if (!company.isActive) throw new ApiError(400, 'Cannot assign employee to an inactive company')
 
-    // Authority over the employee: Caller must administer at least one of the employee's current companies
-    if (scopedIds !== null && employee.assignments.length > 0) {
-      const hasAuthorityOverEmployee = employee.assignments.some((a) => scopedIds.includes(a.companyId))
-      if (!hasAuthorityOverEmployee) {
-        throw new ApiError(403, 'Forbidden: cannot assign employee without administrative authority over that employee')
+    const assignment = await db.$transaction(async (tx) => {
+      await lockEmployeeEmployment(tx, employeeId)
+
+      const employee = await tx.employee.findUnique({
+        where: { id: employeeId },
+        include: { assignments: { where: { isActive: true } } },
+      })
+      if (!employee) throw new ApiError(404, 'Employee not found')
+
+      // Authority over the employee: Caller must administer at least one of the employee's active companies
+      if (scopedIds !== null) {
+        const hasAuthorityOverEmployee = employee.assignments.some((a) => scopedIds.includes(a.companyId))
+        if (!hasAuthorityOverEmployee) {
+          throw new ApiError(403, 'Forbidden: cannot assign employee without administrative authority over that employee')
+        }
       }
-    }
 
-    // Protection of other companies' primary assignment:
-    // Changing an employee's primary assignment away from another company requires authority over the existing primary company
-    if (isPrimary && scopedIds !== null) {
       const currentPrimary = employee.assignments.find((a) => a.isPrimary)
-      if (currentPrimary && currentPrimary.companyId !== companyId) {
-        if (!scopedIds.includes(currentPrimary.companyId)) {
+      // Block setting primary=false on existing primary (indirect transfer / zero-primary state)
+      if (isPrimary === false && currentPrimary && currentPrimary.companyId === companyId) {
+        throw new ApiError(
+          400,
+          'Cannot unset the primary company directly. Use the Super Admin company transfer workflow.'
+        )
+      }
+
+      // Changing an employee's primary company assignment requires SUPER_ADMIN approval.
+      if (isPrimary && auth.role !== 'SUPER_ADMIN') {
+        if (!currentPrimary || currentPrimary.companyId !== companyId) {
           throw new ApiError(
             403,
-            'Forbidden: cannot change primary assignment belonging to another company without administrative authority over that company'
+            'Forbidden: company transfers and primary company changes require Super Admin approval'
           )
         }
       }
-    }
 
-    const company = await db.company.findUnique({ where: { id: companyId } })
-    if (!company) throw new ApiError(404, 'Company not found')
-
-    const assignment = await db.$transaction(async (tx) => {
       // If setting as primary, clear other primary flags for this employee
       if (isPrimary) {
         await tx.employeeCompanyAssignment.updateMany({
@@ -53,6 +63,8 @@ export async function POST(req: Request) {
           data: { isPrimary: false },
         })
       }
+
+      const shouldBePrimary = !currentPrimary || (isPrimary ?? currentPrimary.companyId === companyId)
 
       const res = await tx.employeeCompanyAssignment.upsert({
         where: {
@@ -64,19 +76,26 @@ export async function POST(req: Request) {
         create: {
           employeeId,
           companyId,
-          isPrimary: isPrimary !== undefined ? Boolean(isPrimary) : false,
+          isPrimary: shouldBePrimary,
+          isActive: true,
           designation: designation?.trim() || employee.designation,
         },
         update: {
-          isPrimary: isPrimary !== undefined ? Boolean(isPrimary) : undefined,
+          isActive: true,
+          endedAt: null,
+          isPrimary: shouldBePrimary,
           designation: designation?.trim() || undefined,
         },
       })
 
+      if (shouldBePrimary) {
+        await syncLegacyPrimaryFields(tx, employeeId)
+      }
+
       await logAudit(tx, auth.userId, AUDIT_ACTIONS.EMPLOYEE_ASSIGN, 'EmployeeCompanyAssignment', res.id, {
         employeeId,
         companyId,
-        isPrimary: Boolean(isPrimary),
+        isPrimary: res.isPrimary,
       })
 
       return res
@@ -87,64 +106,85 @@ export async function POST(req: Request) {
 }
 
 // PATCH /api/assignments - update assignment (Admin only)
+// E03.1: blocks unsetting primary directly and restricts primary company changes to SUPER_ADMIN.
 export async function PATCH(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN'])
     const body = validateBody(assignmentUpdateSchema, await req.json())
     const { id, employeeId, companyId, isPrimary, designation } = body
 
-    let assignment: any = null
-    const includeQuery = { employee: { include: { assignments: true } } }
-    if (id) {
-      assignment = await db.employeeCompanyAssignment.findUnique({ where: { id }, include: includeQuery })
-    } else if (employeeId && companyId) {
-      assignment = await db.employeeCompanyAssignment.findUnique({
-        where: { employeeId_companyId: { employeeId, companyId } },
+    const updated = await db.$transaction(async (tx) => {
+      const includeQuery = { employee: { include: { assignments: { where: { isActive: true } } } } }
+      // Resolve identity first, then read mutable state only after obtaining the lock.
+      const ownerId = id
+        ? (await tx.employeeCompanyAssignment.findUnique({ where: { id }, select: { employeeId: true } }))?.employeeId
+        : employeeId
+      if (!ownerId || (!id && !companyId)) throw new ApiError(404, 'Assignment not found')
+      await lockEmployeeEmployment(tx, ownerId)
+      const existing = await tx.employeeCompanyAssignment.findUnique({
+        where: id ? { id } : { employeeId_companyId: { employeeId: ownerId, companyId: companyId! } },
         include: includeQuery,
       })
-    }
+      if (!existing || existing.employeeId !== ownerId) throw new ApiError(404, 'Assignment not found')
+      if (!existing.isActive) throw new ApiError(400, 'Cannot modify an inactive company assignment')
 
-    if (!assignment) throw new ApiError(404, 'Assignment not found')
+      const scopedIds = await getScopedCompanyIds(auth)
+      assertCompanyInScope(existing.companyId, scopedIds)
 
-    const scopedIds = await getScopedCompanyIds(auth)
-    assertCompanyInScope(assignment.companyId, scopedIds)
+      if (isPrimary === false && existing.isPrimary) {
+        throw new ApiError(
+          400,
+          'Cannot unset the primary company directly. Use the Super Admin company transfer workflow.'
+        )
+      }
 
-    // Protection of other companies' primary assignment:
-    // Changing an assignment to primary when another company currently holds primary requires authority over that company
-    if (isPrimary && scopedIds !== null) {
-      const currentPrimary = assignment.employee.assignments.find((a: any) => a.isPrimary && a.id !== assignment.id)
-      if (currentPrimary && currentPrimary.companyId !== assignment.companyId) {
-        if (!scopedIds.includes(currentPrimary.companyId)) {
+      // Changing an employee's primary company assignment requires SUPER_ADMIN approval.
+      if (isPrimary && auth.role !== 'SUPER_ADMIN') {
+        const currentPrimary = existing.employee.assignments.find((a) => a.isPrimary && a.id !== existing.id)
+        if (!currentPrimary || currentPrimary.companyId !== existing.companyId) {
           throw new ApiError(
             403,
-            'Forbidden: cannot change primary assignment belonging to another company without administrative authority over that company'
+            'Forbidden: company transfers and primary company changes require Super Admin approval'
           )
         }
       }
-    }
 
-    const updated = await db.$transaction(async (tx) => {
       if (isPrimary) {
         await tx.employeeCompanyAssignment.updateMany({
-          where: { employeeId: assignment.employeeId },
+          where: { employeeId: existing.employeeId },
           data: { isPrimary: false },
         })
       }
 
-      return tx.employeeCompanyAssignment.update({
-        where: { id: assignment.id },
+      const row = await tx.employeeCompanyAssignment.update({
+        where: { id: existing.id },
         data: {
           isPrimary: isPrimary !== undefined ? Boolean(isPrimary) : undefined,
           designation: designation?.trim() || undefined,
         },
       })
+
+      if (row.isPrimary) {
+        await syncLegacyPrimaryFields(tx, existing.employeeId)
+      }
+
+      await logAudit(tx, auth.userId, AUDIT_ACTIONS.EMPLOYEE_ASSIGN, 'EmployeeCompanyAssignment', row.id, {
+        employeeId: row.employeeId,
+        companyId: row.companyId,
+        previousIsPrimary: existing.isPrimary,
+        isPrimary: row.isPrimary,
+        designationChanged: designation !== undefined,
+      })
+
+      return row
     })
 
     return Response.json({ ok: true, data: updated })
   })
 }
 
-// DELETE /api/assignments - unassign employee from company (Admin only)
+// DELETE /api/assignments - deactivate assignment while preserving historical record (Admin only)
+// E03.1: no physical delete; primary removal/transfer restricted to SUPER_ADMIN only.
 export async function DELETE(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN'])
@@ -153,27 +193,45 @@ export async function DELETE(req: Request) {
     const employeeId = url.searchParams.get('employeeId')
     const companyId = url.searchParams.get('companyId')
 
-    let assignment: any = null
-    if (id) {
-      assignment = await db.employeeCompanyAssignment.findUnique({ where: { id } })
-    } else if (employeeId && companyId) {
-      assignment = await db.employeeCompanyAssignment.findUnique({
-        where: { employeeId_companyId: { employeeId, companyId } },
-      })
-    }
-
-    if (!assignment) throw new ApiError(404, 'Assignment not found')
-
-    const scopedIds = await getScopedCompanyIds(auth)
-    assertCompanyInScope(assignment.companyId, scopedIds)
-
     await db.$transaction(async (tx) => {
-      await tx.employeeCompanyAssignment.delete({ where: { id: assignment.id } })
+      // Resolve identity first, then read mutable state only after obtaining the lock.
+      const ownerId = id
+        ? (await tx.employeeCompanyAssignment.findUnique({ where: { id }, select: { employeeId: true } }))?.employeeId
+        : employeeId
+      if (!ownerId || (!id && !companyId)) throw new ApiError(404, 'Assignment not found')
+      await lockEmployeeEmployment(tx, ownerId)
+      const assignment = await tx.employeeCompanyAssignment.findUnique({
+        where: id ? { id } : { employeeId_companyId: { employeeId: ownerId, companyId: companyId! } },
+      })
+      if (!assignment || assignment.employeeId !== ownerId) throw new ApiError(404, 'Assignment not found')
+      if (!assignment.isActive) throw new ApiError(400, 'Cannot modify an inactive company assignment')
 
-      // If unassigned assignment was primary, promote another remaining assignment to primary
+      const scopedIds = await getScopedCompanyIds(auth)
+      assertCompanyInScope(assignment.companyId, scopedIds)
+
+      // Removing a primary assignment causes an indirect company transfer -> SUPER_ADMIN only
+      if (assignment.isPrimary && auth.role !== 'SUPER_ADMIN') {
+        throw new ApiError(
+          403,
+          'Forbidden: removing a primary company assignment requires Super Admin approval'
+        )
+      }
+
+      // Soft-deactivate to preserve employment history instead of physical delete
+      await tx.employeeCompanyAssignment.update({
+        where: { id: assignment.id },
+        data: {
+          isActive: false,
+          isPrimary: false,
+          endedAt: new Date(),
+        },
+      })
+
+      // If deactivated assignment was primary, promote another ACTIVE assignment (never inactive!)
       if (assignment.isPrimary) {
         const remaining = await tx.employeeCompanyAssignment.findFirst({
-          where: { employeeId: assignment.employeeId },
+          where: { employeeId: assignment.employeeId, isActive: true },
+          orderBy: { createdAt: 'asc' },
         })
         if (remaining) {
           await tx.employeeCompanyAssignment.update({
@@ -181,11 +239,13 @@ export async function DELETE(req: Request) {
             data: { isPrimary: true },
           })
         }
+        await syncLegacyPrimaryFields(tx, assignment.employeeId)
       }
 
       await logAudit(tx, auth.userId, AUDIT_ACTIONS.EMPLOYEE_UNASSIGN, 'EmployeeCompanyAssignment', assignment.id, {
         employeeId: assignment.employeeId,
         companyId: assignment.companyId,
+        preservedHistory: true,
       })
     })
 

@@ -294,6 +294,10 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
     expect(hrVoid.status).toBe(403)
 
     currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
+    const caVoid = await feesVoidPOST(jsonReq(`http://localhost:3001/api/fees/${refundId}/void`, 'POST', { reason: 'Company admin cannot void' }), { params: Promise.resolve({ id: refundId }) })
+    expect(caVoid.status).toBe(403)
+
+    currentAuthUser = { id: saUserId, role: 'SUPER_ADMIN', employeeId: null }
     const voided = await feesVoidPOST(jsonReq(`http://localhost:3001/api/fees/${refundId}/void`, 'POST', { reason: 'Refund entered in error' }), { params: Promise.resolve({ id: refundId }) })
     expect(voided.status).toBe(200)
     expect((await voided.json()).data.status).toBe('VOID')
@@ -310,17 +314,21 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
     expect((await feesDELETE(delReq())).status).toBe(405)
   })
 
-  it('PATCH cannot change amount and GET serializes money as string', async () => {
+  it('PATCH denies HR, cannot change amount for admins, and GET serializes money as string', async () => {
     currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
+    const hrPatch = await feesPATCH(jsonReq(`http://localhost:3001/api/fees?id=${paymentId}`, 'PATCH', { note: 'HR note' }))
+    expect(hrPatch.status).toBe(403)
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     const patch = await feesPATCH(jsonReq(`http://localhost:3001/api/fees?id=${paymentId}`, 'PATCH', { amount: '1.00' }))
     expect(patch.status).toBe(400)
+    currentAuthUser = { id: hrAUserId, role: 'HR', employeeId: null }
     const get = await feesGET(new Request(`http://localhost:3001/api/fees?id=${paymentId}`))
     const json = await get.json()
     expect(typeof json.data.amount).toBe('string')
     expect(json.data.amount).toMatch(/^\d+\.\d{2}$/)
   })
 
-  it('blocks CARD method, future paidAt, and cross-institute student/course pairs', async () => {
+  it('allows CARD method, blocks future paidAt, and blocks cross-institute student/course pairs', async () => {
     currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
     expect((await feesPOST(jsonReq('http://localhost:3001/api/fees', 'POST', {
       studentId: studentAId,
@@ -328,7 +336,7 @@ describe('Batch 3B-1 Fee Ledger Integrity (unihr_test)', () => {
       amount: '10.00',
       method: 'CARD',
       idempotencyKey: randomUUID(),
-    }))).status).toBe(400)
+    }))).status).toBe(201)
 
     expect((await feesPOST(jsonReq('http://localhost:3001/api/fees', 'POST', {
       studentId: studentAId,

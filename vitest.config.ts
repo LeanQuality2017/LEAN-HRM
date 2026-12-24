@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
+    globalSetup: ['./tests/vitest.global-setup.ts'],
     setupFiles: ['./tests/vitest.setup.ts'],
     testTimeout: 15000,
     maxWorkers: 2,

@@ -27,6 +27,7 @@ const { mockDb } = vi.hoisted(() => {
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'aud_1' }),
     },
+    $queryRaw: vi.fn().mockResolvedValue([{ id: 'u_sys' }]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
   return { mockDb: db }

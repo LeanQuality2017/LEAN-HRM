@@ -7,6 +7,7 @@ import { isPayrollEnabled, isInstituteEnabled, isCompanyMailEnabled } from '@/li
 import { isInstituteModuleVisible } from '@/lib/nav'
 import { assertPageAccess } from '@/lib/page-guard'
 import { AppShell } from '@/components/app-shell'
+import { TutorialProvider } from '@/components/tutorial/tutorial-provider'
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -21,6 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     headers(),
   ])
   if (!live || !live.isActive) redirect('/api/auth/clear-session')
+  if (live.mustChangePassword) redirect('/change-password')
 
   const pathname = headersList.get('x-pathname') || ''
   if (pathname) {
@@ -55,24 +57,35 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     loadCompanies(),
   ])
 
+  const enabledModules = {
+    payroll: isPayrollEnabled(),
+    institute: isInstituteModuleVisible(live.role, companies, isInstituteEnabled()),
+    companyMail: isCompanyMailEnabled(),
+  }
+
   return (
-    <AppShell
-      user={{
-        id: live.id,
-        name: live.name ?? '',
-        email: session.user.email ?? '',
-        role: live.role,
-        employeeCode: session.user.employeeCode,
-      }}
-      companies={companies}
-      unreadCount={unread}
-      enabledModules={{
-        payroll: isPayrollEnabled(),
-        institute: isInstituteModuleVisible(live.role, companies, isInstituteEnabled()),
-        companyMail: isCompanyMailEnabled(),
-      }}
+    <TutorialProvider
+      role={live.role}
+      userId={live.id}
+      companyKey={companies.map((c) => c.id).sort().join(',') || 'none'}
+      enabledModules={enabledModules}
+      hasInstituteScope={enabledModules.institute}
+      companyCount={companies.length}
     >
-      {children}
-    </AppShell>
+      <AppShell
+        user={{
+          id: live.id,
+          name: live.name ?? '',
+          email: session.user.email ?? '',
+          role: live.role,
+          employeeCode: session.user.employeeCode,
+        }}
+        companies={companies}
+        unreadCount={unread}
+        enabledModules={enabledModules}
+      >
+        {children}
+      </AppShell>
+    </TutorialProvider>
   )
 }

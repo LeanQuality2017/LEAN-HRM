@@ -58,7 +58,7 @@ export async function POST(req: Request) {
         where: { id: { in: uniqueEmployeeIds } },
         select: {
           id: true,
-          assignments: { select: { companyId: true } },
+          assignments: { where: { isActive: true }, select: { companyId: true } },
           shiftAssignments: {
             where: { effectiveTo: null },
             select: { id: true, shiftId: true },
@@ -70,12 +70,12 @@ export async function POST(req: Request) {
         throw new ApiError(403, 'One or more employees are outside your companies')
       }
 
-      if (scopedIds !== null) {
-        for (const emp of employees) {
-          const inScope = emp.assignments.some((a) => scopedIds.includes(a.companyId))
-          if (!inScope) {
-            throw new ApiError(403, 'One or more employees are outside your companies')
-          }
+      for (const emp of employees) {
+        if (scopedIds !== null && !emp.assignments.some((a) => scopedIds.includes(a.companyId))) {
+          throw new ApiError(403, 'One or more employees are outside your companies')
+        }
+        if (!emp.assignments.some((a) => a.companyId === shift.companyId)) {
+          throw new ApiError(400, 'One or more employees are not actively assigned to the shift company')
         }
       }
 

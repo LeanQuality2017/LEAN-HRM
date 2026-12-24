@@ -22,6 +22,8 @@ const {
   const tx = {
     announcement: {
       update: vi.fn(),
+      updateMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
     },
   }
 
@@ -401,7 +403,7 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
       mockDb.announcement.findMany.mockResolvedValue([makeAnnouncementRow()])
       mockDb.company.findMany.mockResolvedValue([{ id: 'comp_a', name: 'Company A' }])
 
-      const superData = await getAnnouncementsPageData({ role: 'SUPER_ADMIN', employeeId: null })
+      const superData = await getAnnouncementsPageData({ userId: 'u_sa', role: 'SUPER_ADMIN', employeeId: null })
       expect(superData.isSuperAdmin).toBe(true)
       expect(superData.canPost).toBe(true)
       expect(mockDb.employeeCompanyAssignment.findMany).not.toHaveBeenCalled()
@@ -411,18 +413,18 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
       })
 
       vi.clearAllMocks()
-      setEmployedCids(['comp_a'])
+      setAdminCids(['comp_a'])
       mockDb.company.findMany.mockResolvedValue([{ id: 'comp_a', name: 'Company A' }])
       mockDb.announcement.findMany.mockResolvedValue([])
 
-      const hrData = await getAnnouncementsPageData({ role: 'HR', employeeId: 'e_hr' })
+      const hrData = await getAnnouncementsPageData({ userId: 'u_hr', role: 'HR', employeeId: 'e_hr' })
       expect(hrData.isSuperAdmin).toBe(false)
       expect(hrData.canPost).toBe(true)
-      expect(mockDb.employeeCompanyAssignment.findMany).toHaveBeenCalledWith({
-        where: { employeeId: 'e_hr' },
+      expect(mockDb.userCompanyScope.findMany).toHaveBeenCalledWith({
+        where: { userId: 'u_hr' },
         select: { companyId: true },
       })
-      expect(mockDb.userCompanyScope.findMany).not.toHaveBeenCalled()
+      expect(mockDb.employeeCompanyAssignment.findMany).not.toHaveBeenCalled()
       expect(mockDb.announcement.findMany).toHaveBeenCalledWith({
         where: {
           OR: [{ companyId: null }, { companyId: { in: ['comp_a'] } }],
@@ -438,11 +440,37 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
       })
 
       vi.clearAllMocks()
+      // Non-admin employee uses active employment assignments only (excludes inactive & foreign)
+      const assignmentRows = [
+        { companyId: 'comp_a', isActive: true },
+        { companyId: 'comp_inactive', isActive: false },
+      ]
+      mockDb.employeeCompanyAssignment.findMany.mockImplementationOnce(
+        async ({ where }: { where: { employeeId: string; isActive?: boolean } }) =>
+          assignmentRows
+            .filter((row) => where.isActive === undefined || row.isActive === where.isActive)
+            .map(({ companyId }) => ({ companyId }))
+      )
+      mockDb.announcement.findMany.mockResolvedValue([])
+
+      const empData = await getAnnouncementsPageData({ userId: 'u_emp', role: 'EMPLOYEE', employeeId: 'e_emp' })
+      expect(empData.canPost).toBe(false)
+      expect(mockDb.userCompanyScope.findMany).not.toHaveBeenCalled()
+      expect(mockDb.employeeCompanyAssignment.findMany).toHaveBeenCalledWith({
+        where: { employeeId: 'e_emp', isActive: true },
+        select: { companyId: true },
+      })
+      const annWhereArg = JSON.stringify(mockDb.announcement.findMany.mock.calls[0][0])
+      expect(annWhereArg).not.toContain('comp_inactive')
+      expect(annWhereArg).not.toContain('comp_foreign')
+
+      vi.clearAllMocks()
+      setAdminCids([])
       mockDb.company.findMany.mockResolvedValue([])
       mockDb.announcement.findMany.mockResolvedValue([])
 
-      const hrNoEmpData = await getAnnouncementsPageData({ role: 'HR', employeeId: null })
-      expect(hrNoEmpData.canPost).toBe(true)
+      const hrNoScopeData = await getAnnouncementsPageData({ userId: 'u_hr_empty', role: 'HR', employeeId: null })
+      expect(hrNoScopeData.canPost).toBe(true)
       expect(mockDb.company.findMany).toHaveBeenCalledWith({
         where: { id: { in: [''] } },
         select: { id: true, name: true },
@@ -486,7 +514,8 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
       expect(mockDb.user.findMany).toHaveBeenCalledWith({
         where: {
           isActive: true,
-          employee: { assignments: { some: { companyId: 'comp_a' } } },
+          role: { in: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'] },
+          employee: { assignments: { some: { companyId: 'comp_a', isActive: true } } },
         },
         select: { id: true },
       })
@@ -525,7 +554,10 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
         },
       })
       expect(mockDb.user.findMany).toHaveBeenCalledWith({
-        where: { isActive: true },
+        where: {
+          isActive: true,
+          role: { in: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'] },
+        },
         select: { id: true },
       })
       expect(mockDb.notification.createMany).not.toHaveBeenCalled()
@@ -613,12 +645,13 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
         archivedById: 'u_sa',
       })
       mockDb.announcement.findUnique.mockResolvedValue(existing)
-      mockTx.announcement.update.mockResolvedValue(archivedRow)
+      mockTx.announcement.updateMany.mockResolvedValue({ count: 1 })
+      mockTx.announcement.findUniqueOrThrow.mockResolvedValue(archivedRow)
 
       const res = await archiveAnnouncement(SUPER_AUTH, 'ann_1')
       expect(res).toBe(archivedRow)
-      expect(mockTx.announcement.update).toHaveBeenCalledWith({
-        where: { id: 'ann_1' },
+      expect(mockTx.announcement.updateMany).toHaveBeenCalledWith({
+        where: { id: 'ann_1', archivedAt: null },
         data: {
           archivedAt: expect.any(Date),
           archivedById: 'u_sa',
@@ -735,7 +768,8 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
       expect(await patchRes.json()).toMatchObject({ ok: true, data: { title: 'Edited' } })
 
       mockDb.announcement.findUnique.mockResolvedValue(makeAnnouncementRow())
-      mockTx.announcement.update.mockResolvedValue(
+      mockTx.announcement.updateMany.mockResolvedValue({ count: 1 })
+      mockTx.announcement.findUniqueOrThrow.mockResolvedValue(
         makeAnnouncementRow({ archivedAt: new Date('2026-12-03T00:00:00.000Z'), archivedById: 'u_sa' })
       )
       const archiveRes = await announcementArchivePOST(

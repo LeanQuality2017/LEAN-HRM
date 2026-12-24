@@ -35,7 +35,7 @@ export const INLINE_VIEWABLE_MIME_TYPES = [
   'image/webp',
 ] as const
 
-export const DOCUMENT_OWNER_TYPES = ['COMPANY', 'EMPLOYEE', 'AUDIT', 'STUDENT', 'STUDENT_DRAFT'] as const
+export const DOCUMENT_OWNER_TYPES = ['COMPANY', 'EMPLOYEE', 'AUDIT', 'STUDENT', 'STUDENT_DRAFT', 'EXTERNAL_CANDIDATE', 'PLACEMENT_OFFER'] as const
 export type DocumentOwnerType = (typeof DOCUMENT_OWNER_TYPES)[number]
 
 export const DOCUMENT_TYPES = [
@@ -47,6 +47,7 @@ export const DOCUMENT_TYPES = [
   'TRAINING_CERTIFICATE',
   'PAYSLIP',
   'AUDIT_REPORT',
+  'OFFER_LETTER',
   'OTHER',
 ] as const
 export type DocumentType = (typeof DOCUMENT_TYPES)[number]
@@ -60,6 +61,7 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   TRAINING_CERTIFICATE: 'Training Certificate',
   PAYSLIP: 'Payslip',
   AUDIT_REPORT: 'Audit Report',
+  OFFER_LETTER: 'Offer Letter',
   OTHER: 'Other',
 }
 

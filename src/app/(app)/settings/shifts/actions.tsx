@@ -155,11 +155,11 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button type="button" className="min-h-11" disabled={companies.length === 0}>
+        <Button type="button" data-tour="shift-add-button" className="min-h-11" disabled={companies.length === 0}>
           <Plus className="h-4 w-4 mr-1.5" /> New Shift
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
+      <DialogContent data-tour="shift-dialog" className="sm:max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>New Shift</DialogTitle>
         </DialogHeader>
@@ -240,7 +240,7 @@ export function NewShiftButton({ companies }: { companies: CompanyOption[] }) {
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={isSubmitting} className="min-h-11">
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting} className="flex-1 min-h-11">
+            <Button type="submit" data-tour="shift-submit-button" disabled={isSubmitting} className="flex-1 min-h-11">
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />} Create Shift
             </Button>
           </div>

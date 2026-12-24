@@ -1,11 +1,20 @@
 import { Prisma } from '@prisma/client'
-import { FEE_KIND, FEE_STATUS } from '@/lib/constants'
+import { FEE_KIND, FEE_STATUS, todayISO } from '@/lib/constants'
+import {
+  allocatePaymentsToInstallments,
+  computeAccountBalance,
+  computeAccountTotalPayable,
+  toDateKey,
+  type InstallmentInputRow,
+} from '@/lib/institute/fee-calculations'
 import { netConfirmedFromRows, serializeFeePayment } from '@/lib/institute/fee-ledger'
 import { add, serializeMoney, toDecimal, ZERO } from '@/lib/shared/money'
 
 export interface StudentFeePaymentInput {
   id: string
   courseId: string | null
+  feeAccountId?: string | null
+  category?: string
   kind: string
   status: string
   amount: Prisma.Decimal | string | number
@@ -47,8 +56,63 @@ export interface StudentFeeEnrollmentInput {
   }
 }
 
+export interface StudentFeeChargeInput {
+  id: string
+  category: string
+  label: string
+  amount: Prisma.Decimal | string | number
+  gstMode: string
+  gstRate: Prisma.Decimal | string | number
+  gstAmount: Prisma.Decimal | string | number
+  totalAmount: Prisma.Decimal | string | number
+  note: string | null
+  isVoided: boolean
+  voidedAt: Date | string | null
+  voidReason: string | null
+  createdAt: Date | string
+}
+
+export interface StudentFeeAccountInput {
+  id: string
+  courseId: string
+  baseFee: Prisma.Decimal | string | number
+  discountType: string | null
+  discountValue: Prisma.Decimal | string | number
+  discountAmount: Prisma.Decimal | string | number
+  discountReason: string | null
+  taxableAmount: Prisma.Decimal | string | number
+  gstMode: string
+  gstRate: Prisma.Decimal | string | number
+  gstAmount: Prisma.Decimal | string | number
+  netAgreedFee: Prisma.Decimal | string | number
+  paymentPlan: string
+  status: string
+  settledAt: Date | string | null
+  settlementWaivedAmount: Prisma.Decimal | string | number | null
+  settlementReason: string | null
+  remarks: string | null
+  course: { id: string; code: string; name: string; fee: Prisma.Decimal | string | number }
+  charges: ReadonlyArray<StudentFeeChargeInput>
+  installments: ReadonlyArray<InstallmentInputRow>
+}
+
+export interface StudentFeeReminderInput {
+  id: string
+  feeAccountId: string | null
+  installmentId: string | null
+  channel: string
+  followUpDate: Date | string
+  message: string
+  status: string
+  completedAt: Date | string | null
+  createdAt: Date | string
+  createdBy?: { name: string } | null
+}
+
 export interface StudentFeeLedgerRow {
   id: string
+  feeAccountId: string | null
+  category: string
   receiptNo: string
   invoiceNo: string
   kind: string
@@ -76,6 +140,77 @@ export interface StudentFeeLedgerRow {
   receivedByName: string | null
 }
 
+export interface StudentFeeAccountView {
+  id: string
+  courseId: string
+  course: { id: string; code: string; name: string; listFee: string }
+  baseFee: string
+  discountType: string | null
+  discountValue: string
+  discountAmount: string
+  discountReason: string | null
+  taxableAmount: string
+  gstMode: string
+  gstRate: string
+  gstAmount: string
+  netAgreedFee: string
+  activeChargesTotal: string
+  totalPayable: string
+  confirmedPaid: string
+  pendingCheques: string
+  settlementWaivedAmount: string | null
+  settlementReason: string | null
+  settledAt: string | null
+  outstanding: string
+  totalOverdue: string
+  overdueCount: number
+  paymentPlan: string
+  status: string
+  remarks: string | null
+  charges: Array<{
+    id: string
+    category: string
+    label: string
+    amount: string
+    gstMode: string
+    gstRate: string
+    gstAmount: string
+    totalAmount: string
+    note: string | null
+    isVoided: boolean
+    voidedAt: string | null
+    voidReason: string | null
+    createdAt: string
+  }>
+  installments: Array<{
+    id: string
+    sequenceNo: number
+    label: string | null
+    amount: string
+    paidAmount: string
+    remainingAmount: string
+    dueDate: string
+    originalDueDate: string
+    status: string
+    isOverdue: boolean
+    rescheduleHistory: unknown
+    note: string | null
+  }>
+}
+
+export interface StudentFeeReminderView {
+  id: string
+  feeAccountId: string | null
+  installmentId: string | null
+  channel: string
+  followUpDate: string
+  message: string
+  status: string
+  completedAt: string | null
+  createdAt: string
+  createdByName: string | null
+}
+
 export interface StudentEnrolledCourseFeeRef {
   courseId: string
   code: string
@@ -85,13 +220,13 @@ export interface StudentEnrolledCourseFeeRef {
 }
 
 export interface StudentFeesSummary {
-  /** Authoritative student-level agreed fee is not stored in the current schema (Course.fee is list price only). */
-  totalAgreedFee: null
-  totalAgreedFeeAvailable: false
+  totalAgreedFee: string | null
+  totalAgreedFeeAvailable: boolean
   amountPaid: string
-  /** Authoritative outstanding balance cannot be derived without an agreed student fee. */
-  outstanding: null
-  outstandingAvailable: false
+  outstanding: string | null
+  outstandingAvailable: boolean
+  totalOverdue: string
+  overdueCount: number
   pendingChequeAmount: string
   confirmedPaymentCount: number
   confirmedRefundCount: number
@@ -105,6 +240,8 @@ export interface StudentFeesResponseData {
   studentId: string
   timeZone: string
   summary: StudentFeesSummary
+  feeAccounts: StudentFeeAccountView[]
+  reminders: StudentFeeReminderView[]
   payments: StudentFeeLedgerRow[]
 }
 
@@ -117,19 +254,24 @@ function toIsoOrNull(value: Date | string | null | undefined): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
-/**
- * Builds the read-only student fee ledger response using the authoritative
- * `netConfirmedFromRows` and `serializeFeePayment` helpers from `fee-ledger.ts`.
- * Does not assume Course.fee is the student's agreed fee and never double-counts
- * payments or course fees across multiple batch enrollments.
- */
 export function buildStudentFeesResponse(params: {
   studentId: string
   timeZone?: string
   payments: ReadonlyArray<StudentFeePaymentInput>
   enrollments: ReadonlyArray<StudentFeeEnrollmentInput>
+  feeAccounts?: ReadonlyArray<StudentFeeAccountInput>
+  reminders?: ReadonlyArray<StudentFeeReminderInput>
+  todayKey?: string
 }): StudentFeesResponseData {
-  const { studentId, timeZone = 'Asia/Kolkata', payments, enrollments } = params
+  const {
+    studentId,
+    timeZone = 'Asia/Kolkata',
+    payments,
+    enrollments,
+    feeAccounts = [],
+    reminders = [],
+  } = params
+  const todayKey = params.todayKey ?? todayISO(timeZone)
 
   const amountPaid = serializeMoney(netConfirmedFromRows([...payments]))
 
@@ -140,13 +282,29 @@ export function buildStudentFeesResponse(params: {
   let bouncedCount = 0
   let voidCount = 0
 
+  const confirmedByCourse = new Map<string, Prisma.Decimal>()
+  const pendingByCourse = new Map<string, Prisma.Decimal>()
+
   for (const row of payments) {
+    const amt = toDecimal(row.amount)
     if (row.status === FEE_STATUS.CONFIRMED) {
-      if (row.kind === FEE_KIND.PAYMENT) confirmedPaymentCount++
-      else if (row.kind === FEE_KIND.REFUND) confirmedRefundCount++
+      if (row.kind === FEE_KIND.PAYMENT) {
+        confirmedPaymentCount++
+        if (row.courseId) {
+          confirmedByCourse.set(row.courseId, add(confirmedByCourse.get(row.courseId) ?? ZERO, amt))
+        }
+      } else if (row.kind === FEE_KIND.REFUND) {
+        confirmedRefundCount++
+        if (row.courseId) {
+          confirmedByCourse.set(row.courseId, add(confirmedByCourse.get(row.courseId) ?? ZERO, amt.neg()))
+        }
+      }
     } else if (row.status === FEE_STATUS.PENDING && row.kind === FEE_KIND.PAYMENT) {
       pendingChequeCount++
-      pendingCheque = add(pendingCheque, toDecimal(row.amount))
+      pendingCheque = add(pendingCheque, amt)
+      if (row.courseId) {
+        pendingByCourse.set(row.courseId, add(pendingByCourse.get(row.courseId) ?? ZERO, amt))
+      }
     } else if (row.status === FEE_STATUS.BOUNCED) {
       bouncedCount++
     } else if (row.status === FEE_STATUS.VOID) {
@@ -154,7 +312,107 @@ export function buildStudentFeesResponse(params: {
     }
   }
 
-  // Deduplicate courses by course.id so multiple batch enrollments in the same course never double-count fees
+  let totalAgreedSum = ZERO
+  let totalOutstandingSum = ZERO
+  let totalOverdueSum = ZERO
+  let totalOverdueCount = 0
+
+  const accountViews: StudentFeeAccountView[] = feeAccounts.map((acc) => {
+    const confirmedPaid = confirmedByCourse.get(acc.courseId) ?? ZERO
+    const pendingForCourse = pendingByCourse.get(acc.courseId) ?? ZERO
+
+    let activeChargesTotal = ZERO
+    for (const ch of acc.charges) {
+      if (!ch.isVoided) {
+        activeChargesTotal = add(activeChargesTotal, toDecimal(ch.totalAmount))
+      }
+    }
+
+    const totalPayable = computeAccountTotalPayable(acc.netAgreedFee, acc.charges)
+    const balance = computeAccountBalance({
+      totalPayable,
+      confirmedPaid,
+      settlementWaived: acc.settlementWaivedAmount,
+      status: acc.status,
+    })
+
+    const alloc = allocatePaymentsToInstallments({
+      installments: acc.installments,
+      confirmedPaid,
+      todayKey,
+      accountSettled: acc.status === 'SETTLED',
+    })
+
+    totalAgreedSum = add(totalAgreedSum, totalPayable)
+    totalOutstandingSum = add(totalOutstandingSum, balance.outstanding)
+    totalOverdueSum = add(totalOverdueSum, alloc.totalOverdue)
+    totalOverdueCount += alloc.overdueCount
+
+    return {
+      id: acc.id,
+      courseId: acc.courseId,
+      course: {
+        id: acc.course.id,
+        code: acc.course.code,
+        name: acc.course.name,
+        listFee: serializeMoney(acc.course.fee),
+      },
+      baseFee: serializeMoney(acc.baseFee),
+      discountType: acc.discountType,
+      discountValue: serializeMoney(acc.discountValue),
+      discountAmount: serializeMoney(acc.discountAmount),
+      discountReason: acc.discountReason,
+      taxableAmount: serializeMoney(acc.taxableAmount),
+      gstMode: acc.gstMode,
+      gstRate: serializeMoney(acc.gstRate),
+      gstAmount: serializeMoney(acc.gstAmount),
+      netAgreedFee: serializeMoney(acc.netAgreedFee),
+      activeChargesTotal: serializeMoney(activeChargesTotal),
+      totalPayable: serializeMoney(totalPayable),
+      confirmedPaid: serializeMoney(confirmedPaid),
+      pendingCheques: serializeMoney(pendingForCourse),
+      settlementWaivedAmount:
+        acc.settlementWaivedAmount != null ? serializeMoney(acc.settlementWaivedAmount) : null,
+      settlementReason: acc.settlementReason,
+      settledAt: toIsoOrNull(acc.settledAt),
+      outstanding: serializeMoney(balance.outstanding),
+      totalOverdue: serializeMoney(alloc.totalOverdue),
+      overdueCount: alloc.overdueCount,
+      paymentPlan: acc.paymentPlan,
+      status: acc.status,
+      remarks: acc.remarks,
+      charges: acc.charges.map((ch) => ({
+        id: ch.id,
+        category: ch.category,
+        label: ch.label,
+        amount: serializeMoney(ch.amount),
+        gstMode: ch.gstMode,
+        gstRate: serializeMoney(ch.gstRate),
+        gstAmount: serializeMoney(ch.gstAmount),
+        totalAmount: serializeMoney(ch.totalAmount),
+        note: ch.note,
+        isVoided: ch.isVoided,
+        voidedAt: toIsoOrNull(ch.voidedAt),
+        voidReason: ch.voidReason,
+        createdAt: toIsoOrNull(ch.createdAt) ?? new Date(0).toISOString(),
+      })),
+      installments: alloc.rows.map((inst) => ({
+        id: inst.id,
+        sequenceNo: inst.sequenceNo,
+        label: inst.label,
+        amount: serializeMoney(inst.amount),
+        paidAmount: serializeMoney(inst.paidAmount),
+        remainingAmount: serializeMoney(inst.remainingAmount),
+        dueDate: inst.dueDateKey,
+        originalDueDate: inst.originalDueDateKey,
+        status: inst.status,
+        isOverdue: inst.isOverdue,
+        rescheduleHistory: inst.rescheduleHistory,
+        note: inst.note,
+      })),
+    }
+  })
+
   const courseMap = new Map<string, StudentEnrolledCourseFeeRef>()
   for (const en of enrollments) {
     if (en.status === 'DROPPED') continue
@@ -178,6 +436,8 @@ export function buildStudentFeesResponse(params: {
   const serializedPayments: StudentFeeLedgerRow[] = payments.map((p) => {
     const base = serializeFeePayment({
       id: p.id,
+      feeAccountId: p.feeAccountId ?? null,
+      category: p.category ?? 'COURSE',
       kind: p.kind,
       status: p.status,
       amount: p.amount,
@@ -211,15 +471,19 @@ export function buildStudentFeesResponse(params: {
     }
   })
 
+  const hasAccounts = accountViews.length > 0
+
   return {
     studentId,
     timeZone,
     summary: {
-      totalAgreedFee: null,
-      totalAgreedFeeAvailable: false,
+      totalAgreedFee: hasAccounts ? serializeMoney(totalAgreedSum) : null,
+      totalAgreedFeeAvailable: hasAccounts,
       amountPaid,
-      outstanding: null,
-      outstandingAvailable: false,
+      outstanding: hasAccounts ? serializeMoney(totalOutstandingSum) : null,
+      outstandingAvailable: hasAccounts,
+      totalOverdue: serializeMoney(totalOverdueSum),
+      overdueCount: totalOverdueCount,
       pendingChequeAmount: serializeMoney(pendingCheque),
       confirmedPaymentCount,
       confirmedRefundCount,
@@ -228,6 +492,19 @@ export function buildStudentFeesResponse(params: {
       voidCount,
       enrolledCourses: Array.from(courseMap.values()),
     },
+    feeAccounts: accountViews,
+    reminders: reminders.map((r) => ({
+      id: r.id,
+      feeAccountId: r.feeAccountId,
+      installmentId: r.installmentId,
+      channel: r.channel,
+      followUpDate: toDateKey(r.followUpDate),
+      message: r.message,
+      status: r.status,
+      completedAt: toIsoOrNull(r.completedAt),
+      createdAt: toIsoOrNull(r.createdAt) ?? new Date(0).toISOString(),
+      createdByName: r.createdBy?.name ?? null,
+    })),
     payments: serializedPayments,
   }
 }
