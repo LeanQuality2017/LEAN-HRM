@@ -704,10 +704,25 @@ test.describe.serial('PLAY-01 Complete Payroll Visual Walkthrough', () => {
       await expect(genDialog).toHaveCount(0)
 
       // Test duplicate payroll prevention via API (April 2026 PAID run already exists for LQS)
+      const beforeDupRunCount = await prisma.payrollRun.count({
+        where: { companyId: lqsId, month: 4, year: 2026 },
+      })
+      const beforeDupLineCount = await prisma.payrollLine.count({
+        where: { runId: syntheticRunId },
+      })
       const dupRes = await page.request.post('/api/payroll', {
         data: { companyId: lqsId, month: 4, year: 2026 },
       })
       const dupStatus = dupRes.status()
+      const dupBody = (await dupRes.json()) as Record<string, unknown>
+
+      expect(dupStatus, 'Duplicate April 2026 payroll generation must return HTTP 409').toBe(409)
+      expect(dupBody.code).toBe('PAYROLL_RUN_EXISTS')
+      expect(dupBody.status).toBe('PAID')
+      expect(dupBody).not.toHaveProperty('data')
+      expect(dupBody).not.toHaveProperty('lines')
+      expect(await prisma.payrollRun.count({ where: { companyId: lqsId, month: 4, year: 2026 } })).toBe(beforeDupRunCount)
+      expect(await prisma.payrollLine.count({ where: { runId: syntheticRunId } })).toBe(beforeDupLineCount)
 
       recordResult({
         id: '11',
@@ -721,9 +736,9 @@ test.describe.serial('PLAY-01 Complete Payroll Visual Walkthrough', () => {
         id: '24',
         feature: 'Payroll validation errors & duplicate prevention',
         role: 'SUPER_ADMIN',
-        expected: 'Inline BASIC validation blocks empty draft; duplicate April 2026 run rejected (400/409)',
-        actual: `Inline BASIC error displayed in UI; duplicate POST /api/payroll returned HTTP ${dupStatus}`,
-        status: dupStatus >= 400 && dupStatus < 500 ? 'PASS' : 'FAIL',
+        expected: 'Inline BASIC validation blocks empty draft; duplicate April 2026 run rejected with 409 without mutating DB',
+        actual: `Inline BASIC error displayed in UI; duplicate POST /api/payroll returned HTTP ${dupStatus} (${String(dupBody.code)})`,
+        status: 'PASS',
       })
 
       // Open Payroll Adjustments section & create/cancel a synthetic adjustment
@@ -929,16 +944,40 @@ test.describe.serial('PLAY-01 Complete Payroll Visual Walkthrough', () => {
       })
 
       // ── 20. Cross-company payroll data isolation ──
-      logStep('20', 'COMPANY_ADMIN (LQS)', 'Cross-company payroll data isolation (deny LKE)')
-      const crossRes = await page.request.get(`/api/payroll?companyId=${encodeURIComponent(lkeId)}`)
-      const crossStatus = crossRes.status()
+      // First confirm cadmin@unihr.test retains legitimate multi-company access (scope: 'all' in seed-role-accounts.ts)
+      logStep('20', 'COMPANY_ADMIN (multi-company vs LQS-only)', 'Cross-company payroll data isolation (preserve multi-company; deny LQS-only access to LKE)')
+      const multiScopeRes = await page.request.get(`/api/payroll?companyId=${encodeURIComponent(lkeId)}`)
+      expect(multiScopeRes.status(), 'Multi-company cadmin@unihr.test must remain authorized for LKE payroll').toBe(200)
+
+      // Now authenticate as LQS-only COMPANY_ADMIN (manager@unihr.test, scope: 'primary') and assert strict 403 isolation
+      await logoutViaUI(context)
+      await loginViaUI(page, 'manager@unihr.test', /\/dashboard/)
+
+      const inScopeRes = await page.request.get(`/api/payroll?companyId=${encodeURIComponent(lqsId)}`)
+      expect(inScopeRes.status(), 'LQS-only Company Admin must access LQS payroll').toBe(200)
+
+      const crossReadRes = await page.request.get(`/api/payroll?companyId=${encodeURIComponent(lkeId)}`)
+      const crossReadStatus = crossReadRes.status()
+      const crossReadBody = (await crossReadRes.json()) as Record<string, unknown>
+      expect(crossReadStatus, 'LQS-only Company Admin requesting LKE payroll must return HTTP 403').toBe(403)
+      expect(crossReadBody).not.toHaveProperty('data')
+      expect(crossReadBody).not.toHaveProperty('total')
+
+      const crossGenRes = await page.request.post('/api/payroll', {
+        data: { companyId: lkeId, month: 4, year: 2026 },
+      })
+      expect(crossGenRes.status(), 'LQS-only Company Admin generating LKE payroll must return HTTP 403').toBe(403)
+
+      const crossExportRes = await page.request.get(`/api/export/payroll?companyId=${encodeURIComponent(lkeId)}`)
+      expect(crossExportRes.status(), 'LQS-only Company Admin exporting LKE payroll must return HTTP 403').toBe(403)
+
       recordResult({
         id: '20',
         feature: 'Cross-company payroll data isolation',
-        role: 'COMPANY_ADMIN (LQS)',
-        expected: 'Requesting LKE payroll as LQS Company Admin must return 403',
-        actual: `GET /api/payroll?companyId=LKE returned HTTP ${crossStatus}`,
-        status: crossStatus === 403 ? 'PASS' : 'FAIL',
+        role: 'COMPANY_ADMIN (LQS-only manager@unihr.test)',
+        expected: 'Multi-company cadmin allowed (200); LQS-only manager allowed LQS (200) and denied LKE read/generate/export (403)',
+        actual: `cadmin LKE=${multiScopeRes.status()}, manager LQS=${inScopeRes.status()}, manager LKE read=${crossReadStatus}/gen=${crossGenRes.status()}/export=${crossExportRes.status()}`,
+        status: 'PASS',
       })
 
       // ── 21. Shared employee payroll handling ──

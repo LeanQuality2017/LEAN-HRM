@@ -60,6 +60,15 @@ export async function GET(req: Request) {
     }
 
     const isPayrollAdmin = auth.role === ROLES.SUPER_ADMIN || auth.role === ROLES.COMPANY_ADMIN
+    if (runId && isPayrollAdmin) {
+      const targetRun = await db.payrollRun.findUnique({
+        where: { id: runId },
+        select: { companyId: true },
+      })
+      if (targetRun) {
+        assertCompanyInScope(targetRun.companyId, scopedIds)
+      }
+    }
     const { page, pageSize, skip } = parsePaginationParams(url)
 
     // Build PayrollLine query filter
@@ -130,8 +139,8 @@ export async function GET(req: Request) {
       }),
     ])
 
-    // If new v2 lines exist, return them with backwards-compatible aliases
-    if (totalLines > 0) {
+    // If new v2 lines exist, or when filtering by a specific V2 runId, never fall back to legacy rows
+    if (totalLines > 0 || runId) {
       const serialized = lines.map((l) => {
         const { basic, allowances } = parseEarningsBreakdown(l.componentBreakdown)
         return {
@@ -267,7 +276,8 @@ export async function POST(req: Request) {
       throw new ApiError(400, 'Month not yet ended')
     }
 
-    // Idempotency check: re-running for the same company/month/year returns the existing run
+    // Reject duplicate payroll run generation for the same company/month/year.
+    // Authorized draft recalculation happens through recalculateDraftEmployeeLine, not duplicate POST.
     const existingRun = await db.payrollRun.findUnique({
       where: {
         companyId_month_year: {
@@ -276,42 +286,21 @@ export async function POST(req: Request) {
           year,
         },
       },
-      include: {
-        lines: {
-          include: {
-            employee: {
-              select: {
-                employeeCode: true,
-                user: { select: { name: true, email: true } },
-              },
-            },
-          },
-        },
+      select: {
+        id: true,
+        status: true,
       },
     })
 
     if (existingRun) {
-      // LOCKED, PROCESSED, or PAID blocks recompute; DRAFT returns existing run idempotently
-      return Response.json({
-        ok: true,
-        data: {
-          id: existingRun.id,
-          companyId: existingRun.companyId,
-          month: existingRun.month,
-          year: existingRun.year,
-          status: existingRun.status,
-          // money fields: string by contract (serializeMoney)
-          totalGross: serializeMoney(existingRun.totalGross),
-          totalDeductions: serializeMoney(existingRun.totalDeductions),
-          totalStatutory: serializeMoney(existingRun.totalStatutory),
-          totalNet: serializeMoney(existingRun.totalNet),
-          created: 0,
-          skipped: [], // array, never omitted
-          skippedCount: existingRun.lines.length,
-          lines: existingRun.lines,
-          isIdempotent: true,
-          recomputeBlocked: existingRun.status !== PAYROLL_STATUS.DRAFT,
-        },
+      const message =
+        existingRun.status === PAYROLL_STATUS.DRAFT
+          ? 'A draft payroll run already exists for this company and period. Recalculate or update the existing draft instead of generating a duplicate.'
+          : `Payroll run already exists for this company and period in ${existingRun.status} status and cannot be regenerated`
+      throw new ApiError(409, message, {
+        code: 'PAYROLL_RUN_EXISTS',
+        existingRunId: existingRun.id,
+        status: existingRun.status,
       })
     }
 
