@@ -328,10 +328,11 @@ test.describe('Phase 02C.1: Student Directory Redesign & Phase 02B Refinements',
       await expect(page.locator('[data-avatar-variant="female"]').first()).toBeVisible()
       await expect(page.locator('[data-avatar-variant="neutral"]').first()).toBeVisible()
 
-      // Screenshot 1: Desktop Student Directory
+      // Screenshot 1: Desktop Student Directory (preserve caret style so Playwright does not mutate DOM during hydration)
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '01-desktop-student-directory.png'),
         fullPage: false,
+        caret: 'initial',
       })
 
       // Screenshot 3: Statistics Strip close-up

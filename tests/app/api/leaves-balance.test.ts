@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { Prisma } from '@prisma/client'
-import { ROLES, LEAVE_STATUS, todayISO } from '@/lib/constants'
+import { ROLES, LEAVE_STATUS } from '@/lib/constants'
 import type { AuthContext } from '@/lib/api-auth'
 import { POST as applyLeave } from '@/app/api/leaves/route'
 import { PATCH as updateLeave } from '@/app/api/leaves/[id]/route'
@@ -109,7 +109,8 @@ vi.mock('@/lib/api-auth', async (importOriginal) => {
 })
 
 describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
-  const todayStr = todayISO()
+  // Deterministic weekday clock (Monday 2026-06-15 IST 11:30) so tests never flake on Saturdays or Dec->Jan rollover.
+  const todayStr = '2026-06-15'
   const today = new Date(`${todayStr}T00:00:00.000Z`)
   const tomorrow = new Date(today.getTime() + 86400000)
   const tomorrowStr = tomorrow.toISOString().split('T')[0]
@@ -117,6 +118,8 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
   const dayAfterStr = dayAfter.toISOString().split('T')[0]
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-15T06:00:00.000Z'))
     vi.clearAllMocks()
     mockDb.$transaction.mockImplementation(async (cb: any) => cb(mockDb))
     mockDb.employeeCompanyAssignment.findMany.mockResolvedValue([{ companyId: 'company_alpha' }])
@@ -133,6 +136,10 @@ describe('Leave Balance Enforcement & Management (Spec 5.a–5.h)', () => {
         isUnpaid: false,
       })
     )
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('5.a: Apply within balance -> 201, used not yet incremented (pending only)', async () => {

@@ -247,7 +247,7 @@ test.describe('Phase 08B.4D.4B Salary Export, Template Archival & Mobile Touch T
       // 5. Template Archived tab
       await page.setViewportSize({ width: 1440, height: 900 })
       await tplDrawer.getByRole('tab', { name: /Archived/i }).click()
-      await expect(tplDrawer.getByText(tplName)).toBeVisible()
+      await expect(tplDrawer.getByText(tplName, { exact: true })).toBeVisible()
       await page.waitForTimeout(150)
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, '05-template-archived-tab.png') })
 
