@@ -33,6 +33,12 @@ export function OnboardingDialog({
   const [selectedMode, setSelectedMode] = useState<LearningMode>(defaultMode)
 
   useEffect(() => {
+    if (open) {
+      setSelectedMode(defaultMode)
+    }
+  }, [open, defaultMode])
+
+  useEffect(() => {
     if (!open) return
     const el = cardRef.current
     if (!el || prefersReducedMotion()) return
@@ -70,7 +76,7 @@ export function OnboardingDialog({
       data-onboarding-dialog=""
       role="region"
       aria-label="First-login welcome guide"
-      className="fixed bottom-3 right-3 left-3 sm:left-auto sm:bottom-4 sm:right-4 z-[85] sm:w-[404px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-card text-card-foreground shadow-xl"
+      className="fixed bottom-3 right-3 left-3 sm:left-auto sm:bottom-4 sm:right-4 z-[85] sm:w-[404px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-card text-card-foreground shadow-xl"
     >
       <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3.5">
         <div className="flex items-start gap-2.5 min-w-0">

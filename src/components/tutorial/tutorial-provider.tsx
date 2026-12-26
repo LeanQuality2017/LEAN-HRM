@@ -88,10 +88,6 @@ export interface TutorialController {
 
 const TutorialContext = createContext<TutorialController | null>(null)
 
-function legacyCompletionKey(role: string, tutorialId: string): string {
-  return `unihr:tutorial:v1:${role}:${tutorialId}`
-}
-
 function scopedCompletionKey(
   userId: string,
   role: string,
@@ -159,7 +155,7 @@ export function TutorialProvider({
   const missionSessionRef = useRef<MissionSessionState | null>(null)
   const pathnameRef = useRef<string>(pathname)
   const pendingTutorialIdRef = useRef<string | null>(null)
-  const [preferredMode, setPreferredModeState] = useState<LearningMode>('explore')
+  const [preferredMode, setPreferredModeState] = useState<LearningMode>('practice')
   const [missionStatuses, setMissionStatuses] = useState<Record<string, MissionStatus>>({})
   const [learningHubOpen, setLearningHubOpen] = useState(false)
   const [onboardingStatus, setOnboardingStatus] = useState<OnboardingStatus>('completed')
@@ -321,17 +317,26 @@ export function TutorialProvider({
     }
   }, [onboardingKey, onboardingSnoozeKey])
 
-  // Load completed spotlight tours (scoped v2 + legacy v1 fallback)
+  // Clear active tutorial/mission overlays when the authenticated identity changes.
+  const identityKeyRef = useRef<string>(`${userId}:${role}:${companyKey}`)
+  useEffect(() => {
+    const nextIdentity = `${userId}:${role}:${companyKey}`
+    if (identityKeyRef.current !== nextIdentity) {
+      identityKeyRef.current = nextIdentity
+      pendingTutorialIdRef.current = null
+      applySession(null)
+      applyMissionSession(null)
+    }
+  }, [applyMissionSession, applySession, companyKey, role, userId])
+
+  // Load completed spotlight tours (strictly scoped by userId + role + companyKey)
   useEffect(() => {
     const next = new Set<string>()
     const storage = getSafeStorage()
     if (storage) {
       for (const tutorial of availableTutorials) {
         try {
-          if (
-            storage.getItem(scopedCompletionKey(userId, role, companyKey, tutorial.id)) ||
-            storage.getItem(legacyCompletionKey(role, tutorial.id))
-          ) {
+          if (storage.getItem(scopedCompletionKey(userId, role, companyKey, tutorial.id))) {
             next.add(tutorial.id)
           }
         } catch {
@@ -407,6 +412,7 @@ export function TutorialProvider({
 
   const startTutorial = useCallback(
     (tutorialId: string): boolean => {
+      pendingTutorialIdRef.current = null
       const next = buildSession(tutorialId)
       if (!next) return false
       if (missionSessionRef.current && missionSessionRef.current.status === 'in_progress') {
@@ -427,7 +433,7 @@ export function TutorialProvider({
     [applyMissionSession, applySession, buildSession, persistMissionState]
   )
 
-  // Launch a pending spotlight tour after cross-route navigation settles.
+  // Launch a pending spotlight tour once cross-route navigation and target hydration settle.
   useEffect(() => {
     const pendingId = pendingTutorialIdRef.current
     if (!pendingId) return
@@ -437,12 +443,56 @@ export function TutorialProvider({
       return
     }
     if (!matchesRoute(pathname, definition.route)) return
-    pendingTutorialIdRef.current = null
-    const timer = window.setTimeout(() => {
+
+    let cancelled = false
+    let observer: MutationObserver | null = null
+    let timeoutId: number | null = null
+    let rafId: number | null = null
+
+    const tryLaunch = () => {
+      if (cancelled) return false
+      if (pendingTutorialIdRef.current !== pendingId) return true
+      const resolved = resolveTutorialSteps(definition, {
+        role,
+        pathname,
+        displayName,
+        greeting,
+      })
+      const hasReadyTarget = resolved.some((step) => hasVisibleTutorialTarget(step))
+      if (!hasReadyTarget) return false
+      pendingTutorialIdRef.current = null
       startTutorial(pendingId)
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [pathname, startTutorial])
+      return true
+    }
+
+    if (!tryLaunch()) {
+      observer = new MutationObserver(() => {
+        if (rafId !== null) return
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null
+          if (tryLaunch()) {
+            observer?.disconnect()
+            if (timeoutId !== null) window.clearTimeout(timeoutId)
+          }
+        })
+      })
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true })
+      timeoutId = window.setTimeout(() => {
+        observer?.disconnect()
+        if (!cancelled && pendingTutorialIdRef.current === pendingId) {
+          pendingTutorialIdRef.current = null
+          startTutorial(pendingId)
+        }
+      }, 2500)
+    }
+
+    return () => {
+      cancelled = true
+      observer?.disconnect()
+      if (timeoutId !== null) window.clearTimeout(timeoutId)
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    }
+  }, [displayName, greeting, pathname, role, startTutorial])
 
   const handleStartTutorialFromHub = useCallback(
     (tutorial: TutorialDefinition) => {
@@ -458,31 +508,30 @@ export function TutorialProvider({
   )
 
   const skipTutorial = useCallback(() => {
+    pendingTutorialIdRef.current = null
     applySession(null)
     restoreFocus()
   }, [applySession, restoreFocus])
 
   const finishTutorial = useCallback(() => {
     const current = sessionRef.current
-    if (current) {
-      const storage = getSafeStorage()
-      const stamp = new Date().toISOString()
-      try {
-        storage?.setItem(scopedCompletionKey(userId, role, companyKey, current.tutorial.id), stamp)
-        storage?.setItem(legacyCompletionKey(role, current.tutorial.id), stamp)
-      } catch {
-        // Completion tracking is best effort and never blocks closing the tutorial.
-      }
-      setCompletedIds((previous) => {
-        const next = new Set(previous)
-        next.add(current.tutorial.id)
-        return next
-      })
-      if (current.tutorial.id === onboardingContent.recommendedTutorialId) {
-        setOnboardingState('completed')
-      }
-    }
+    if (!current) return
     applySession(null)
+    const storage = getSafeStorage()
+    const stamp = new Date().toISOString()
+    try {
+      storage?.setItem(scopedCompletionKey(userId, role, companyKey, current.tutorial.id), stamp)
+    } catch {
+      // Completion tracking is best effort and never blocks closing the tutorial.
+    }
+    setCompletedIds((previous) => {
+      const next = new Set(previous)
+      next.add(current.tutorial.id)
+      return next
+    })
+    if (current.tutorial.id === onboardingContent.recommendedTutorialId) {
+      setOnboardingState('completed')
+    }
     restoreFocus()
   }, [applySession, companyKey, onboardingContent.recommendedTutorialId, restoreFocus, role, setOnboardingState, userId])
 

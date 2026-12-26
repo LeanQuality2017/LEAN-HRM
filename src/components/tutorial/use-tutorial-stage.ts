@@ -192,38 +192,78 @@ export function useTutorialStage({ step, onMissing }: TutorialStageInput): Tutor
 
   useLayoutEffect(() => {
     cancelMotion()
-    const target = findVisibleTutorialTarget(step)
-    if (!target) {
-      onMissing(step.id)
-      return
-    }
-    targetElRef.current = target
-    ensureTutorialTargetVisible(target, prefersReducedMotion())
-    measureTooltip()
-    const rect = toRect(target.getBoundingClientRect())
-    const firstStep = displayedRef.current === null
-    if (firstStep) {
-      const viewport = { width: window.innerWidth, height: window.innerHeight }
-      displayedRef.current = expandRect(rect, 28, viewport)
-    }
-    animateTo(rect, firstStep ? 380 : 340, true)
+    let cancelled = false
+    let waitObserver: MutationObserver | null = null
+    let waitTimer: ReturnType<typeof setTimeout> | null = null
+    let waitRaf: number | null = null
 
-    enterAnimationRef.current?.cancel()
-    const cardEl = cardRef.current
-    if (cardEl && !prefersReducedMotion()) {
-      enterAnimationRef.current = cardEl.animate(
-        [
-          { opacity: 0, transform: 'translateY(6px) scale(0.985)' },
-          { opacity: 1, transform: 'translateY(0) scale(1)' },
-        ],
-        {
-          duration: 220,
-          easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
-          fill: 'both',
+    const mountTarget = (target: HTMLElement) => {
+      if (cancelled) return
+      targetElRef.current = target
+      ensureTutorialTargetVisible(target, prefersReducedMotion())
+      measureTooltip()
+      const rect = toRect(target.getBoundingClientRect())
+      const firstStep = displayedRef.current === null
+      if (firstStep) {
+        const viewport = { width: window.innerWidth, height: window.innerHeight }
+        displayedRef.current = expandRect(rect, 28, viewport)
+      }
+      animateTo(rect, firstStep ? 380 : 340, true)
+
+      enterAnimationRef.current?.cancel()
+      const cardEl = cardRef.current
+      if (cardEl && !prefersReducedMotion()) {
+        enterAnimationRef.current = cardEl.animate(
+          [
+            { opacity: 0, transform: 'translate3d(0, 6px, 0) scale(0.985)' },
+            { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+          ],
+          {
+            duration: 220,
+            easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+            fill: 'both',
+          }
+        )
+      } else if (cardEl) {
+        cardEl.style.opacity = '1'
+      }
+    }
+
+    const immediate = findVisibleTutorialTarget(step)
+    if (immediate) {
+      mountTarget(immediate)
+    } else {
+      // Wait briefly for hydration, tab/drawer transitions, or async mounts before skipping.
+      waitObserver = new MutationObserver(() => {
+        if (waitRaf !== null) return
+        waitRaf = requestAnimationFrame(() => {
+          waitRaf = null
+          const found = findVisibleTutorialTarget(step)
+          if (found) {
+            waitObserver?.disconnect()
+            if (waitTimer !== null) clearTimeout(waitTimer)
+            mountTarget(found)
+          }
+        })
+      })
+      waitObserver.observe(document.body, { childList: true, subtree: true, attributes: true })
+      waitTimer = setTimeout(() => {
+        waitObserver?.disconnect()
+        if (cancelled) return
+        const found = findVisibleTutorialTarget(step)
+        if (found) {
+          mountTarget(found)
+        } else {
+          onMissing(step.id)
         }
-      )
-    } else if (cardEl) {
-      cardEl.style.opacity = '1'
+      }, 450)
+    }
+
+    return () => {
+      cancelled = true
+      waitObserver?.disconnect()
+      if (waitTimer !== null) clearTimeout(waitTimer)
+      if (waitRaf !== null) cancelAnimationFrame(waitRaf)
     }
   }, [step, animateTo, cancelMotion, measureTooltip, onMissing])
 
