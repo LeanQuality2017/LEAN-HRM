@@ -1,10 +1,26 @@
 import { Prisma } from '@prisma/client'
+import type { z } from 'zod'
 import { canAdminFullyScopeEmployee } from '@/lib/employees/profile-policy'
 import { db } from '@/lib/db'
-import { ApiError } from '@/lib/api-auth'
-import { AUDIT_ACTIONS, EMPLOYMENT_TYPES, HR_ROLES, PROBATION_STATUS, ROLES, WORK_MODES, type ProbationStatus } from '@/lib/constants'
-import { logAudit } from '@/lib/audit'
+import { ApiError, assertCompanyInScope, type AuthContext } from '@/lib/api-auth'
 import {
+  AUDIT_ACTIONS,
+  EMPLOYMENT_REASON_MIN,
+  EMPLOYMENT_TYPES,
+  HR_ROLES,
+  PROBATION_STATUS,
+  ROLES,
+  WORK_MODES,
+  todayISO,
+  type ProbationStatus,
+} from '@/lib/constants'
+import { logAudit } from '@/lib/audit'
+import { isLoginProvisioned } from '@/lib/account'
+import { serializeMoney } from '@/lib/shared/money'
+import type { employeeUpdateSchema } from '@/lib/validation'
+import {
+  employmentAssignmentUpdateSchema,
+  isFutureEffectiveDate,
   parseIsoDateStrict,
   toIsoDateOnly,
   validateJoiningDates,
@@ -1180,4 +1196,953 @@ export async function applyDueEmploymentChanges(options: {
   }
 
   return { applied, conflicts, skipped }
+}
+
+export interface ValidateCompanyManagerInput {
+  employeeId: string
+  companyId: string
+  managerId: string
+  administeredIds?: string[] | null
+  checkAdminScope?: boolean
+  selfErrorMessage?: string
+  notFoundErrorMessage?: string
+  notInCompanyErrorMessage?: string
+  cycleErrorMessage?: string
+}
+
+/**
+ * Validates that a reporting manager is active in the target company, within the
+ * caller's administrative scope when required, and does not introduce a cycle.
+ */
+export async function validateCompanyManagerAssignment(
+  tx: TxClient,
+  input: ValidateCompanyManagerInput
+): Promise<void> {
+  if (input.managerId === input.employeeId) {
+    throw new ApiError(400, input.selfErrorMessage ?? 'An employee cannot report to themselves')
+  }
+
+  await lockCompanyHierarchy(tx, input.companyId)
+
+  if (input.checkAdminScope) {
+    const candidateManager = await tx.employee.findUnique({
+      where: { id: input.managerId },
+      select: {
+        id: true,
+        assignments: {
+          where: { isActive: true },
+          select: { companyId: true },
+        },
+      },
+    })
+    if (!candidateManager) {
+      throw new ApiError(400, input.notFoundErrorMessage ?? 'Selected reporting manager not found')
+    }
+    if (input.administeredIds !== undefined && input.administeredIds !== null) {
+      const managerInScope = candidateManager.assignments.some((a) =>
+        input.administeredIds!.includes(a.companyId)
+      )
+      if (!managerInScope) {
+        throw new ApiError(403, 'Forbidden: reporting manager is outside administrative scope')
+      }
+    }
+    const managerInCompany = candidateManager.assignments.some(
+      (a) => a.companyId === input.companyId
+    )
+    if (!managerInCompany) {
+      throw new ApiError(
+        400,
+        input.notInCompanyErrorMessage ??
+          'Selected reporting manager must be an active employee of this company'
+      )
+    }
+  } else {
+    const mgrAssignment = await tx.employeeCompanyAssignment.findFirst({
+      where: {
+        employeeId: input.managerId,
+        companyId: input.companyId,
+        isActive: true,
+      },
+      select: { id: true },
+    })
+    if (!mgrAssignment) {
+      throw new ApiError(
+        400,
+        input.notInCompanyErrorMessage ??
+          'Selected reporting manager must be an active employee of this company'
+      )
+    }
+  }
+
+  const companyEdges = await loadActiveCompanyManagerEdges(tx, input.companyId)
+  if (wouldCreateAssignmentCycle(input.employeeId, input.managerId, companyEdges)) {
+    throw new ApiError(
+      400,
+      input.cycleErrorMessage ?? 'Reporting hierarchy cycle detected: cannot assign this manager'
+    )
+  }
+}
+
+/**
+ * Orchestrates legacy PATCH /api/employees?id= updates inside a serialized
+ * transaction, preserving self-edit, partial-scope, role/scope sync, and
+ * effective-dated primary assignment change invariants.
+ */
+export async function updateEmployeeLegacy(input: {
+  auth: AuthContext
+  id: string
+  body: z.infer<typeof employeeUpdateSchema>
+  administeredIds: string[] | null
+}): Promise<void> {
+  const { auth, id, body, administeredIds } = input
+
+  await db.$transaction(async (tx) => {
+    await lockEmployeeEmployment(tx, id)
+
+    const employee = await tx.employee.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        userId: true,
+        managerId: true,
+        designation: true,
+        baseSalary: true,
+        user: { select: { id: true, role: true, isActive: true, passwordHash: true, tokenVersion: true } },
+        assignments: {
+          where: { isActive: true },
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            companyId: true,
+            isPrimary: true,
+            managerId: true,
+            designation: true,
+            designationId: true,
+          },
+        },
+      },
+    })
+    if (!employee) throw new ApiError(404, 'Employee not found')
+
+    const currentAssignmentCompanyIds = employee.assignments.map((a) => a.companyId)
+
+    if (administeredIds) {
+      const hasCurrentAdministeredCompany = currentAssignmentCompanyIds.some((cid) => administeredIds.includes(cid))
+      if (!hasCurrentAdministeredCompany) {
+        throw new ApiError(403, 'Forbidden: employee out of administrative scope')
+      }
+    }
+
+    const isSelf = auth.userId === employee.userId || (auth.employeeId && auth.employeeId === employee.id)
+    if (isSelf && body.baseSalary !== undefined) {
+      throw new ApiError(403, `Forbidden: ${auth.role} cannot self-modify sensitive field 'baseSalary'`)
+    }
+    if (isSelf && auth.role !== 'SUPER_ADMIN') {
+      const forbiddenSelfFields = [
+        'baseSalary',
+        'designation',
+        'status',
+        'role',
+        'companyIds',
+        'administeredCompanyIds',
+        'managerId',
+        'isActive',
+        'name',
+        'phone',
+      ] as const
+      for (const field of forbiddenSelfFields) {
+        if (body[field] !== undefined) {
+          throw new ApiError(403, `Forbidden: ${auth.role} cannot self-modify sensitive field '${field}'`)
+        }
+      }
+    }
+
+    const globalFields = [
+      'baseSalary',
+      'designation',
+      'status',
+      'managerId',
+      'name',
+      'phone',
+      'role',
+      'isActive',
+      'administeredCompanyIds',
+    ] as const
+
+    const hasGlobalMutation = globalFields.some((f) => body[f] !== undefined)
+    const isPartialScopeAdmin =
+      administeredIds !== null &&
+      !currentAssignmentCompanyIds.every((cid) => administeredIds.includes(cid))
+
+    if (hasGlobalMutation && isPartialScopeAdmin) {
+      throw new ApiError(
+        403,
+        'Forbidden: cannot modify global employee fields for a shared employee without administrative scope over all assigned companies'
+      )
+    }
+
+    if (auth.role === ROLES.HR && body.role !== undefined) {
+      throw new ApiError(403, 'Forbidden: HR cannot modify user roles')
+    }
+    if (body.isActive !== undefined && auth.role !== ROLES.SUPER_ADMIN) {
+      throw new ApiError(403, 'Forbidden: only Super Admin can activate or deactivate login accounts')
+    }
+
+    if (body.isActive === true && !isLoginProvisioned(employee.user.passwordHash)) {
+      throw new ApiError(409, 'This account has no login password. Provision it via /api/users first.')
+    }
+
+    const currentRole = employee.user.role
+    const newRole = body.role
+    let syncAdminScopes: string[] | null = null
+
+    if (newRole !== undefined && newRole !== currentRole) {
+      if (newRole === ROLES.SUPER_ADMIN && currentRole !== ROLES.SUPER_ADMIN) {
+        throw new ApiError(
+          403,
+          'Forbidden: ordinary employees cannot be converted into Super Admin owner accounts.'
+        )
+      }
+      if (auth.role === 'SUPER_ADMIN') {
+        // Allowed
+      } else if (auth.role === 'COMPANY_ADMIN') {
+        if (!['HR', 'EMPLOYEE'].includes(newRole)) {
+          throw new ApiError(403, 'Forbidden: Company Admin may patch only HR or Employee roles')
+        }
+        if (currentRole === 'SUPER_ADMIN' || currentRole === 'COMPANY_ADMIN') {
+          throw new ApiError(403, 'Forbidden: Cannot modify Admin accounts')
+        }
+      } else {
+        throw new ApiError(403, 'Forbidden: HR cannot modify user roles')
+      }
+
+      if (newRole === 'COMPANY_ADMIN' || newRole === 'HR') {
+        if (!Array.isArray(body.administeredCompanyIds) || body.administeredCompanyIds.length === 0) {
+          throw new ApiError(400, 'administeredCompanyIds array is required when promoting to administrative role')
+        }
+        syncAdminScopes = Array.from(new Set(body.administeredCompanyIds))
+        for (const cid of syncAdminScopes) {
+          assertCompanyInScope(cid, administeredIds)
+        }
+      }
+    } else if (body.administeredCompanyIds !== undefined) {
+      const effectiveRole = newRole ?? currentRole
+      if (effectiveRole === 'COMPANY_ADMIN' || effectiveRole === 'HR') {
+        syncAdminScopes = Array.from(new Set(body.administeredCompanyIds))
+        for (const cid of syncAdminScopes) {
+          assertCompanyInScope(cid, administeredIds)
+        }
+      }
+    }
+
+    const isSuperAdminDeactivation =
+      employee.user.role === ROLES.SUPER_ADMIN &&
+      employee.user.isActive &&
+      body.isActive === false
+    const isSuperAdminDemotion =
+      employee.user.role === ROLES.SUPER_ADMIN &&
+      employee.user.isActive &&
+      newRole !== undefined &&
+      newRole !== ROLES.SUPER_ADMIN
+
+    if (isSuperAdminDeactivation || isSuperAdminDemotion) {
+      const activeSuperAdmins = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "User"
+        WHERE role = 'SUPER_ADMIN' AND "isActive" = true
+        FOR UPDATE
+      `
+      if (
+        activeSuperAdmins.length <= 1 &&
+        activeSuperAdmins.some((u) => u.id === employee.userId)
+      ) {
+        throw new ApiError(409, 'Cannot deactivate or demote the last active Super Admin')
+      }
+    }
+
+    let toDeleteCompanyIds: string[] = []
+    let toAddCompanyIds: string[] = []
+
+    if (Array.isArray(body.companyIds)) {
+      const requestedCompanyIds = Array.from(new Set(body.companyIds))
+      const currentOutsideScopeCompanyIds = currentAssignmentCompanyIds.filter(
+        (cid) => administeredIds !== null && !administeredIds.includes(cid)
+      )
+
+      for (const cid of requestedCompanyIds) {
+        if (!currentOutsideScopeCompanyIds.includes(cid)) {
+          assertCompanyInScope(cid, administeredIds)
+        }
+      }
+
+      if (administeredIds === null) {
+        toDeleteCompanyIds = currentAssignmentCompanyIds.filter((cid) => !requestedCompanyIds.includes(cid))
+        toAddCompanyIds = requestedCompanyIds.filter((cid) => !currentAssignmentCompanyIds.includes(cid))
+      } else {
+        const requestedInScope = requestedCompanyIds.filter((cid) => administeredIds.includes(cid))
+        toDeleteCompanyIds = currentAssignmentCompanyIds.filter(
+          (cid) => administeredIds.includes(cid) && !requestedInScope.includes(cid)
+        )
+        toAddCompanyIds = requestedInScope.filter((cid) => !currentAssignmentCompanyIds.includes(cid))
+      }
+    }
+
+    const initialPrimaryAssignment = employee.assignments.find((a) => a.isPrimary) ?? null
+
+    if (Array.isArray(body.companyIds)) {
+      if (toDeleteCompanyIds.length > 0) {
+        const removingPrimary = employee.assignments.some(
+          (a) => a.isPrimary && toDeleteCompanyIds.includes(a.companyId)
+        )
+        if (removingPrimary && auth.role !== ROLES.SUPER_ADMIN) {
+          throw new ApiError(
+            403,
+            'Forbidden: removing a primary company assignment requires Super Admin approval'
+          )
+        }
+        await tx.employeeCompanyAssignment.updateMany({
+          where: { employeeId: id, companyId: { in: toDeleteCompanyIds }, isActive: true },
+          data: { isActive: false, isPrimary: false, endedAt: new Date() },
+        })
+      }
+      if (toAddCompanyIds.length > 0) {
+        for (const cid of toAddCompanyIds) {
+          await tx.employeeCompanyAssignment.upsert({
+            where: { employeeId_companyId: { employeeId: id, companyId: cid } },
+            create: { employeeId: id, companyId: cid, isPrimary: false, isActive: true },
+            update: { isActive: true, endedAt: null },
+          })
+        }
+      }
+
+      const remaining = await tx.employeeCompanyAssignment.findMany({
+        where: { employeeId: id, isActive: true },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, isPrimary: true },
+      })
+      if (remaining.length > 0 && !remaining.some((a) => a.isPrimary)) {
+        await tx.employeeCompanyAssignment.update({
+          where: { id: remaining[0].id },
+          data: { isPrimary: true },
+        })
+      }
+    }
+
+    const primaryAssignment = await tx.employeeCompanyAssignment.findFirst({
+      where: { employeeId: id, isPrimary: true, isActive: true },
+      select: {
+        id: true,
+        companyId: true,
+        managerId: true,
+        designation: true,
+        designationId: true,
+      },
+    })
+
+    const primaryChanged =
+      (initialPrimaryAssignment?.id ?? null) !== (primaryAssignment?.id ?? null)
+
+    if (primaryChanged) {
+      if (body.managerId === undefined) {
+        if (primaryAssignment) {
+          await syncLegacyPrimaryManager(tx, id)
+        } else {
+          await tx.employee.update({ where: { id }, data: { managerId: null } })
+        }
+      }
+      if (body.designation === undefined && primaryAssignment) {
+        await syncLegacyPrimaryDesignation(tx, id)
+      }
+    }
+
+    const legacyState = await tx.employee.findUnique({
+      where: { id },
+      select: { managerId: true, designation: true },
+    })
+    const currentManagerId = primaryAssignment
+      ? (primaryAssignment.managerId ?? legacyState?.managerId ?? null)
+      : null
+    const currentDesignation = primaryAssignment
+      ? (primaryAssignment.designation ?? legacyState?.designation ?? null)
+      : (legacyState?.designation ?? null)
+
+    let normalizedManagerId: string | null | undefined = undefined
+    if (body.managerId !== undefined) {
+      const trimmedManagerId = body.managerId?.trim() ?? ''
+      normalizedManagerId = trimmedManagerId ? trimmedManagerId : null
+    }
+    const requestedDesignation =
+      body.designation !== undefined ? body.designation.trim() : undefined
+
+    const managerChanged =
+      normalizedManagerId !== undefined && normalizedManagerId !== currentManagerId
+    const designationChanged =
+      requestedDesignation !== undefined && requestedDesignation !== currentDesignation
+
+    if ((managerChanged || designationChanged) && !primaryAssignment) {
+      throw new ApiError(400, 'Employee has no active primary company assignment')
+    }
+
+    if (managerChanged && normalizedManagerId !== null) {
+      if (!primaryAssignment) {
+        throw new ApiError(400, 'Employee has no active primary company assignment')
+      }
+      await validateCompanyManagerAssignment(tx, {
+        employeeId: id,
+        companyId: primaryAssignment.companyId,
+        managerId: normalizedManagerId!,
+        administeredIds,
+        checkAdminScope: true,
+        selfErrorMessage: 'Employee cannot report to themselves',
+        notInCompanyErrorMessage:
+          'Selected reporting manager must be an active employee of the primary company',
+        cycleErrorMessage: 'Reporting cycle detected: selected manager reports to this employee',
+      })
+    }
+
+    let effectiveDateObj: Date | null = null
+    let changeReason = ''
+    let isFutureChange = false
+
+    if (managerChanged || designationChanged) {
+      const rawEffectiveDate = body.effectiveDate?.trim() ?? ''
+      effectiveDateObj = parseIsoDateStrict(rawEffectiveDate)
+      if (!effectiveDateObj) {
+        throw new ApiError(
+          400,
+          'Valid effective date (YYYY-MM-DD) is required for manager or designation changes'
+        )
+      }
+      changeReason = body.reason?.trim() ?? ''
+      if (changeReason.length < EMPLOYMENT_REASON_MIN) {
+        throw new ApiError(
+          400,
+          `A change reason of at least ${EMPLOYMENT_REASON_MIN} characters is required for manager or designation changes`
+        )
+      }
+      isFutureChange = isFutureEffectiveDate(rawEffectiveDate, todayISO())
+    }
+
+    const employmentChanges: Array<{
+      changeType: string
+      previousValue: Prisma.InputJsonValue
+      newValue: Prisma.InputJsonValue
+    }> = []
+
+    if (managerChanged) {
+      employmentChanges.push({
+        changeType: 'MANAGER_CHANGE',
+        previousValue: { managerId: currentManagerId },
+        newValue: { managerId: normalizedManagerId ?? null },
+      })
+    }
+    if (designationChanged) {
+      employmentChanges.push({
+        changeType: 'DESIGNATION_CHANGE',
+        previousValue: {
+          designationId: primaryAssignment!.designationId,
+          designation: currentDesignation,
+        },
+        newValue: {
+          designationId: null,
+          designation: requestedDesignation ?? null,
+        },
+      })
+    }
+
+    if (employmentChanges.length > 0 && primaryAssignment && effectiveDateObj) {
+      if (!isFutureChange) {
+        await tx.employeeCompanyAssignment.update({
+          where: { id: primaryAssignment.id },
+          data: {
+            ...(managerChanged ? { managerId: normalizedManagerId ?? null } : {}),
+            ...(designationChanged
+              ? { designation: requestedDesignation ?? null, designationId: null }
+              : {}),
+          },
+        })
+        if (managerChanged) {
+          await syncLegacyPrimaryManager(tx, id)
+        }
+        if (designationChanged) {
+          await syncLegacyPrimaryDesignation(tx, id)
+        }
+      }
+
+      for (const change of employmentChanges) {
+        await tx.employmentChangeRecord.create({
+          data: {
+            employeeId: employee.id,
+            companyId: primaryAssignment.companyId,
+            assignmentId: primaryAssignment.id,
+            changeType: change.changeType,
+            previousValue: change.previousValue,
+            newValue: change.newValue,
+            effectiveDate: effectiveDateObj,
+            appliedAt: isFutureChange ? null : new Date(),
+            reason: changeReason,
+            actorUserId: auth.userId,
+          },
+        })
+      }
+
+      await logAudit(
+        tx,
+        auth.userId,
+        AUDIT_ACTIONS.EMPLOYMENT_ASSIGNMENT_UPDATE,
+        'EmployeeCompanyAssignment',
+        primaryAssignment.id,
+        {
+          employeeId: employee.id,
+          companyId: primaryAssignment.companyId,
+          effectiveDate: body.effectiveDate,
+          scheduled: isFutureChange,
+          changeTypes: employmentChanges.map((c) => c.changeType),
+          via: 'legacy-employee-patch',
+        }
+      )
+    }
+
+    const employeeUpdateData: Prisma.EmployeeUncheckedUpdateInput = {}
+    if (body.status !== undefined) employeeUpdateData.status = body.status
+    if (body.baseSalary != null && auth.role !== ROLES.HR) {
+      employeeUpdateData.baseSalary = new Prisma.Decimal(String(body.baseSalary))
+    }
+    if (Object.keys(employeeUpdateData).length > 0) {
+      await tx.employee.update({ where: { id }, data: employeeUpdateData })
+    }
+
+    const userUpdate: Record<string, unknown> = {}
+    if (body.role !== undefined) userUpdate.role = body.role
+    if (body.isActive !== undefined) {
+      userUpdate.isActive = Boolean(body.isActive)
+      if (body.isActive === false && employee.user.isActive) {
+        userUpdate.tokenVersion = { increment: 1 }
+      }
+    }
+    if (Object.keys(userUpdate).length > 0) {
+      await tx.user.update({ where: { id: employee.userId }, data: userUpdate })
+    }
+
+    if (newRole !== undefined && newRole !== currentRole) {
+      if (newRole === 'COMPANY_ADMIN' || newRole === 'HR') {
+        await tx.userCompanyScope.deleteMany({ where: { userId: employee.userId } })
+        if (syncAdminScopes && syncAdminScopes.length > 0) {
+          await tx.userCompanyScope.createMany({
+            data: syncAdminScopes.map((cid: string) => ({ userId: employee.userId, companyId: cid })),
+          })
+        }
+      } else if (currentRole === 'COMPANY_ADMIN' || currentRole === 'HR') {
+        await tx.userCompanyScope.deleteMany({ where: { userId: employee.userId } })
+      }
+    } else if (syncAdminScopes !== null) {
+      await tx.userCompanyScope.deleteMany({ where: { userId: employee.userId } })
+      if (syncAdminScopes.length > 0) {
+        await tx.userCompanyScope.createMany({
+          data: syncAdminScopes.map((cid: string) => ({ userId: employee.userId, companyId: cid })),
+        })
+      }
+    }
+
+    if (body.baseSalary != null && auth.role !== ROLES.HR) {
+      const prevBase = new Prisma.Decimal(employee.baseSalary.toString())
+      const nextBase = new Prisma.Decimal(String(body.baseSalary))
+      if (!prevBase.equals(nextBase)) {
+        await logAudit(tx, auth.userId, AUDIT_ACTIONS.EMPLOYEE_SALARY_UPDATE, 'Employee', id, {
+          employeeId: id,
+          previousBase: serializeMoney(prevBase),
+          newBase: serializeMoney(nextBase),
+        })
+      }
+    }
+    if (body.role !== undefined) {
+      await logAudit(tx, auth.userId, AUDIT_ACTIONS.USER_ROLE_CHANGE, 'User', employee.userId, {
+        employeeId: id,
+        newRole: body.role,
+        administeredCompanyIds: syncAdminScopes ?? undefined,
+      })
+    }
+    if (body.isActive === false && employee.user.isActive) {
+      await logAudit(tx, auth.userId, AUDIT_ACTIONS.USER_DEACTIVATE, 'User', employee.userId, {
+        employeeId: id,
+      })
+    } else if (body.isActive === true && !employee.user.isActive) {
+      await logAudit(tx, auth.userId, AUDIT_ACTIONS.USER_ACTIVATE, 'User', employee.userId, {
+        employeeId: id,
+      })
+    }
+  })
+}
+
+/**
+ * Orchestrates PATCH /api/employees/[id]/employment updates inside a serialized
+ * transaction, validating masters/managers, recording effective-dated history,
+ * and applying live changes only when effectiveDate <= today.
+ */
+export async function updateEmploymentAssignment(input: {
+  auth: AuthContext
+  employeeId: string
+  body: z.infer<typeof employmentAssignmentUpdateSchema>
+  administeredIds: string[] | null
+}) {
+  const { auth, employeeId: id, body, administeredIds } = input
+
+  const today = todayISO()
+  const isFuture = isFutureEffectiveDate(body.effectiveDate, today)
+  const effectiveDateObj = parseIsoDateStrict(body.effectiveDate)
+  if (!effectiveDateObj) throw new ApiError(400, 'Invalid effective date')
+
+  return db.$transaction(async (tx) => {
+    await lockEmployeeEmployment(tx, id)
+    await lockCompanyHierarchy(tx, body.companyId)
+
+    const employee = await tx.employee.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        userId: true,
+        designation: true,
+        joinedAt: true,
+        groupJoinedAt: true,
+        managerId: true,
+        assignments: {
+          select: {
+            id: true,
+            companyId: true,
+            isPrimary: true,
+            isActive: true,
+            departmentId: true,
+            designationId: true,
+            designation: true,
+            managerId: true,
+            joinedAt: true,
+            employmentType: true,
+            locationId: true,
+            workMode: true,
+          },
+        },
+      },
+    })
+    if (!employee) throw new ApiError(404, 'Employee not found')
+
+    if (auth.userId === employee.userId || auth.employeeId === employee.id) {
+      throw new ApiError(403, 'Forbidden: cannot modify your own employment record')
+    }
+
+    const assignment = employee.assignments.find((a) => a.companyId === body.companyId)
+    if (!assignment) {
+      throw new ApiError(404, 'Employee is not assigned to the specified company')
+    }
+    if (!assignment.isActive) {
+      throw new ApiError(400, 'Cannot edit an inactive company assignment')
+    }
+
+    const nextGroupJoined = body.groupJoinedAt ?? toIsoDateOnly(employee.groupJoinedAt ?? employee.joinedAt)
+    const nextCompanyJoined = body.companyJoinedAt !== undefined ? body.companyJoinedAt : toIsoDateOnly(assignment.joinedAt)
+    const joinErr = validateJoiningDates({
+      groupJoinedAt: nextGroupJoined,
+      companyJoinedAt: nextCompanyJoined,
+    })
+    if (joinErr) throw new ApiError(400, joinErr)
+
+    let nextDeptLabel: string | null | undefined = undefined
+    if (body.departmentId !== undefined && body.departmentId !== null && body.departmentId !== assignment.departmentId) {
+      const dept = await tx.department.findUnique({
+        where: { id: body.departmentId },
+        select: { id: true, companyId: true, isActive: true, name: true },
+      })
+      if (!dept || dept.companyId !== body.companyId) {
+        throw new ApiError(400, 'Selected department does not belong to this company')
+      }
+      if (!dept.isActive) {
+        throw new ApiError(400, 'Cannot assign an inactive department')
+      }
+      nextDeptLabel = dept.name
+    }
+
+    let nextDesigName: string | null | undefined = undefined
+    if (body.designationId !== undefined && body.designationId !== null && body.designationId !== assignment.designationId) {
+      const desig = await tx.designation.findUnique({
+        where: { id: body.designationId },
+        select: { id: true, companyId: true, isActive: true, name: true },
+      })
+      if (!desig || desig.companyId !== body.companyId) {
+        throw new ApiError(400, 'Selected designation does not belong to this company')
+      }
+      if (!desig.isActive) {
+        throw new ApiError(400, 'Cannot assign an inactive designation')
+      }
+      nextDesigName = desig.name
+    }
+
+    let nextLocationLabel: string | null | undefined = undefined
+    if (body.locationId !== undefined && body.locationId !== null && body.locationId !== assignment.locationId) {
+      const loc = await tx.officeLocation.findUnique({
+        where: { id: body.locationId },
+        select: { id: true, companyId: true, isActive: true, name: true, city: true },
+      })
+      if (!loc || loc.companyId !== body.companyId) {
+        throw new ApiError(400, 'Selected office location does not belong to this company')
+      }
+      if (!loc.isActive) {
+        throw new ApiError(400, 'Cannot assign an inactive office location')
+      }
+      nextLocationLabel = `${loc.name} (${loc.city})`
+    }
+
+    if (body.managerId !== undefined && body.managerId !== null) {
+      await validateCompanyManagerAssignment(tx, {
+        employeeId: employee.id,
+        companyId: body.companyId,
+        managerId: body.managerId,
+        checkAdminScope: false,
+      })
+    }
+
+    let nextShiftName: string | null = null
+    let currentShiftId: string | null = null
+    if (body.shiftId !== undefined) {
+      const currentShift = await tx.employeeShiftAssignment.findFirst({
+        where: { employeeId: employee.id, effectiveTo: null, shift: { companyId: body.companyId } },
+        orderBy: { effectiveFrom: 'desc' },
+        select: { id: true, shiftId: true, shift: { select: { name: true } } },
+      })
+      currentShiftId = currentShift?.shiftId ?? null
+      if (body.shiftId !== null) {
+        const shift = await tx.shift.findUnique({
+          where: { id: body.shiftId },
+          select: { id: true, companyId: true, name: true },
+        })
+        if (!shift || shift.companyId !== body.companyId) {
+          throw new ApiError(400, 'Selected shift does not belong to this company')
+        }
+        nextShiftName = shift.name
+      }
+    }
+
+    const changes: Array<{
+      changeType: string
+      previousValue: Record<string, unknown>
+      newValue: Record<string, unknown>
+    }> = []
+
+    const effectiveAssignmentManagerId =
+      assignment.managerId ?? (assignment.isPrimary ? employee.managerId : null)
+    const effectiveAssignmentDesignation =
+      assignment.designation ?? (assignment.isPrimary ? employee.designation : null)
+
+    if (body.departmentId !== undefined && body.departmentId !== assignment.departmentId) {
+      changes.push({
+        changeType: 'DEPARTMENT_CHANGE',
+        previousValue: { departmentId: assignment.departmentId },
+        newValue: { departmentId: body.departmentId, name: nextDeptLabel ?? null },
+      })
+    }
+
+    const resolvedDesigText =
+      nextDesigName ??
+      (body.designationText !== undefined ? body.designationText : undefined)
+
+    if (
+      (body.designationId !== undefined && body.designationId !== assignment.designationId) ||
+      (resolvedDesigText !== undefined && resolvedDesigText !== effectiveAssignmentDesignation)
+    ) {
+      changes.push({
+        changeType: body.isPromotion ? 'PROMOTION' : 'DESIGNATION_CHANGE',
+        previousValue: {
+          designationId: assignment.designationId,
+          designation: effectiveAssignmentDesignation,
+        },
+        newValue: {
+          designationId: body.designationId !== undefined ? body.designationId : assignment.designationId,
+          designation: resolvedDesigText ?? effectiveAssignmentDesignation,
+        },
+      })
+    }
+
+    if (body.managerId !== undefined && body.managerId !== effectiveAssignmentManagerId) {
+      changes.push({
+        changeType: 'MANAGER_CHANGE',
+        previousValue: { managerId: effectiveAssignmentManagerId },
+        newValue: { managerId: body.managerId },
+      })
+    }
+
+    if (body.locationId !== undefined && body.locationId !== assignment.locationId) {
+      changes.push({
+        changeType: 'LOCATION_CHANGE',
+        previousValue: { locationId: assignment.locationId },
+        newValue: { locationId: body.locationId, label: nextLocationLabel ?? null },
+      })
+    }
+
+    if (body.workMode !== undefined && body.workMode !== assignment.workMode) {
+      changes.push({
+        changeType: 'WORK_MODE_CHANGE',
+        previousValue: { workMode: assignment.workMode },
+        newValue: { workMode: body.workMode },
+      })
+    }
+
+    if (body.employmentType !== undefined && body.employmentType !== assignment.employmentType) {
+      changes.push({
+        changeType: 'EMPLOYMENT_TYPE_CHANGE',
+        previousValue: { employmentType: assignment.employmentType },
+        newValue: { employmentType: body.employmentType },
+      })
+    }
+
+    if (body.companyJoinedAt !== undefined && body.companyJoinedAt !== toIsoDateOnly(assignment.joinedAt)) {
+      changes.push({
+        changeType: 'JOINING_DATE_CHANGE',
+        previousValue: { companyJoinedAt: toIsoDateOnly(assignment.joinedAt) },
+        newValue: { companyJoinedAt: body.companyJoinedAt },
+      })
+    }
+
+    if (body.shiftId !== undefined && body.shiftId !== currentShiftId) {
+      changes.push({
+        changeType: 'SHIFT_CHANGE',
+        previousValue: { shiftId: currentShiftId },
+        newValue: { shiftId: body.shiftId, shiftName: nextShiftName },
+      })
+    }
+
+    if (body.groupJoinedAt !== undefined) {
+      const currentGroupJoined = toIsoDateOnly(employee.groupJoinedAt ?? employee.joinedAt)
+      if (body.groupJoinedAt !== currentGroupJoined) {
+        const coversAll =
+          auth.role === ROLES.SUPER_ADMIN ||
+          canAdminFullyScopeEmployee(
+            administeredIds,
+            employee.assignments.filter((a) => a.isActive).map((a) => a.companyId)
+          )
+        if (!coversAll) {
+          throw new ApiError(403, 'Forbidden: cannot modify group joining date of a shared employee with partial scope')
+        }
+        changes.push({
+          changeType: 'JOINING_DATE_CHANGE',
+          previousValue: { groupJoinedAt: currentGroupJoined },
+          newValue: { groupJoinedAt: body.groupJoinedAt },
+        })
+      }
+    }
+
+    if (changes.length === 0) {
+      throw new ApiError(400, 'No employment changes detected')
+    }
+
+    const appliedAt = isFuture ? null : new Date()
+
+    for (const ch of changes) {
+      const isGroupJoin = ch.changeType === 'JOINING_DATE_CHANGE' && 'groupJoinedAt' in ch.newValue
+      await tx.employmentChangeRecord.create({
+        data: {
+          employeeId: employee.id,
+          companyId: isGroupJoin ? null : body.companyId,
+          assignmentId: isGroupJoin ? null : assignment.id,
+          changeType: ch.changeType,
+          previousValue: ch.previousValue as object,
+          newValue: ch.newValue as object,
+          effectiveDate: effectiveDateObj,
+          appliedAt,
+          reason: body.reason,
+          actorUserId: auth.userId,
+        },
+      })
+    }
+
+    let updatedAssignment = assignment
+    if (!isFuture) {
+      const nextDesig =
+        body.designationId === null && body.designationText === undefined
+          ? effectiveAssignmentDesignation
+          : resolvedDesigText ?? effectiveAssignmentDesignation
+
+      updatedAssignment = await tx.employeeCompanyAssignment.update({
+        where: { id: assignment.id },
+        data: {
+          departmentId: body.departmentId !== undefined ? body.departmentId : undefined,
+          designationId: body.designationId !== undefined ? body.designationId : undefined,
+          designation: nextDesig ?? undefined,
+          managerId: body.managerId !== undefined ? body.managerId : undefined,
+          joinedAt:
+            body.companyJoinedAt !== undefined
+              ? body.companyJoinedAt
+                ? parseIsoDateStrict(body.companyJoinedAt)
+                : null
+              : undefined,
+          employmentType: body.employmentType !== undefined ? body.employmentType : undefined,
+          locationId: body.locationId !== undefined ? body.locationId : undefined,
+          workMode: body.workMode !== undefined ? body.workMode : undefined,
+        },
+        select: {
+          id: true,
+          companyId: true,
+          isPrimary: true,
+          isActive: true,
+          departmentId: true,
+          designationId: true,
+          designation: true,
+          managerId: true,
+          joinedAt: true,
+          employmentType: true,
+          locationId: true,
+          workMode: true,
+        },
+      })
+
+      if (assignment.isPrimary) {
+        await syncLegacyPrimaryFields(tx, employee.id)
+      }
+      if (body.groupJoinedAt !== undefined) {
+        await tx.employee.update({
+          where: { id: employee.id },
+          data: { groupJoinedAt: body.groupJoinedAt ? parseIsoDateStrict(body.groupJoinedAt) : null },
+        })
+      }
+
+      if (body.shiftId !== undefined && body.shiftId !== currentShiftId) {
+        const dayBefore = new Date(effectiveDateObj.getTime() - 24 * 60 * 60 * 1000)
+        await tx.employeeShiftAssignment.updateMany({
+          where: {
+            employeeId: employee.id,
+            effectiveTo: null,
+            shift: { companyId: body.companyId },
+          },
+          data: { effectiveTo: dayBefore },
+        })
+        if (body.shiftId) {
+          await tx.employeeShiftAssignment.create({
+            data: {
+              employeeId: employee.id,
+              shiftId: body.shiftId,
+              effectiveFrom: effectiveDateObj,
+              effectiveTo: null,
+            },
+          })
+        }
+      }
+    }
+
+    await logAudit(
+      tx,
+      auth.userId,
+      AUDIT_ACTIONS.EMPLOYMENT_ASSIGNMENT_UPDATE,
+      'EmployeeCompanyAssignment',
+      assignment.id,
+      {
+        employeeId: employee.id,
+        companyId: body.companyId,
+        effectiveDate: body.effectiveDate,
+        scheduled: isFuture,
+        changeTypes: changes.map((c) => c.changeType),
+      }
+    )
+
+    return {
+      scheduled: isFuture,
+      changeCount: changes.length,
+      assignment: updatedAssignment,
+    }
+  })
 }

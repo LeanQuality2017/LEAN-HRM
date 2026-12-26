@@ -9,7 +9,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
   const db: any = {
     payrollAdjustment: {
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'adj_1', status: 'DROPPED' }),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     latePunchQueue: {
       update: vi.fn(),
@@ -17,6 +19,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'aud_1' }),
     },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 
@@ -106,9 +109,9 @@ describe('F9: Adjustment Drop Mandatory Reason & Soft Drop', () => {
     const res = await dropAdjustment(req, { params: Promise.resolve({ id: 'adj_1' }) })
     expect(res.status).toBe(200)
 
-    expect(mockDb.payrollAdjustment.update).toHaveBeenCalledWith(
+    expect(mockDb.payrollAdjustment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'adj_1' },
+        where: expect.objectContaining({ id: 'adj_1', status: 'PENDING' }),
         data: expect.objectContaining({ status: 'DROPPED', appliedRunId: null }),
       })
     )

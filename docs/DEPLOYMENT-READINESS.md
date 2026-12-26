@@ -1,0 +1,67 @@
+# UniHR — Production Deployment Readiness Assessment (DEP-01A)
+
+**Created:** 2026-12-26 (DEP-01A + OPT-01F; updated DEP-01B)  
+**Worktree / Branch:** `C:\Users\nithi\unihr-worktrees\release-hrms-core-readiness` (`release/hrms-core-readiness` branched from `origin/main @ 56ad2a0`, reconciled with uncommitted `DEMO-02`, `TUT-08/TUT-08.1`, `SK-01`, `OPT-01A..F`, `DEP-01A`, and `DEP-01B` Phase 1–4 fixes)  
+**Release Verdict:** **BLOCKED** (DEP-01B release candidate verification **PASS** on `unihr_test:5433` — `256/256` Vitest `1,583/1,583`, `165/165` Playwright, `103/103` `npm run build`, Docker smoke PASS; production release remains blocked pending `DEP-01C` hosting/network/MFA hardening, production secrets/topology, populated-DB migration rehearsal, and owner policy/CA sign-offs)
+
+> Companion documents:
+> - [`docs/PRODUCTION-ENV-CHECKLIST.md`](PRODUCTION-ENV-CHECKLIST.md) — complete environment variable inventory
+> - [`docs/PRODUCTION-MIGRATION-PLAN.md`](PRODUCTION-MIGRATION-PLAN.md) — 55-migration inventory, preflight SQL, upgrade & rollback plan
+> - [`docs/DEPLOYMENT-ROLLBACK-RUNBOOK.md`](DEPLOYMENT-ROLLBACK-RUNBOOK.md) — release preconditions, smoke checks, rollback matrix, backup/restore
+> - [`docs/OWNER-INPUT-REQUIRED.md`](OWNER-INPUT-REQUIRED.md) — consolidated owner manual actions & decisions
+
+---
+
+## 1. Infrastructure & Runtime Readiness
+
+- **Node.js & Container:** `Dockerfile` uses a 3-stage `node:24-slim` build (`.nvmrc` = `24`, `package.json` `engines.node >= 24.0.0`), non-root user `nextjs:nodejs` (`1001`), `output: "standalone"` (`next.config.ts`), strips `/app/.env*`, and runs `CMD ["node", "server.js"]`. Note: `package.json` `"start"` invokes `bun` (not installed/declared in Docker) — follow-up cleanup tracked in `docs/OWNER-INPUT-REQUIRED.md` §7.
+- **Database & Migrations:** `docker-compose.yml` provisions `postgres:16-alpine` bound to `127.0.0.1:5432`, runs one-shot `migrate` (`npx prisma migrate deploy`), and starts `app` (`restart: always`) after `db` healthy + `migrate` completed.
+- **Reverse Proxy & TLS:** `deploy/Caddyfile` proxies TLS to `127.0.0.1:3000`; `next.config.ts` sets `Strict-Transport-Security: max-age=31536000; includeSubDomains` and security headers; `src/proxy.ts` sets nonce-based CSP. **Critical requirement:** reverse proxy **must overwrite** `X-Forwarded-For` because `src/lib/rate-limit.ts` trusts the first forwarded IP hop.
+- **Health Check:** `GET /api/health` (`src/app/api/health/route.ts`) runs `SELECT 1` with a `2000ms` timeout and returns `200`/`503` with `Cache-Control: no-store`.
+- **Hosting, Domain & Network Requirements (Targeted for `DEP-01C` — Not Implemented in `DEP-01B`):**
+  - Existing GoDaddy domain: `leanqualitysolutions.com`.
+  - Proposed HRMS hostname: `hrms.leanqualitysolutions.com`, pending final confirmation.
+  - Existing GoDaddy managed Node.js hosting compatibility remains unverified.
+  - PostgreSQL external connectivity and hosting capacity require validation.
+  - Employees currently use Zoho Mail.
+  - Office internet: Airtel PPPoE with observed CGNAT; Dedicated Static Public IPv4 confirmation pending.
+  - **Security guard:** Do NOT store or hardcode the currently observed public IP as a trusted production address.
+  - Keep these requirements documented for `DEP-01C`; do NOT implement network restrictions during `DEP-01B`.
+
+---
+
+## 2. Authentication, Security & Isolation Posture
+
+- **Super Admin Owner Bootstrap & Protection:** `src/lib/bootstrap-superadmin.ts` provides idempotent CLI-only first-owner creation (`SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_INITIAL_PASSWORD` 12–256 chars, `mustChangePassword: true`, `FOR UPDATE` single-active guard). Last-active `SUPER_ADMIN` protection (`FOR UPDATE`) is enforced in `users/[id]/status`, `employees/[id]/lifecycle/disable-login`, and `employment-service.ts`.
+- **Sessions & Rate Limiting:** JWT 7-day sessions (`useSecureCookies` when `NEXTAUTH_URL` is `https://`; `src/lib/auth.ts:41` refuses non-HTTPS in production), live DB revalidation in `session()` (`isActive`, `tokenVersion`, `mustChangePassword`), and durable PostgreSQL login rate limiting (`src/lib/rate-limit.ts`, 5 attempts / 15 min per `email:ip`).
+- **Gaps / Owner Decisions:**
+  - **Network Access Policy (`DEP-01C`):** Employees, HR, and Company Admin require office-network-only access (pending Dedicated Static Public IPv4 confirmation; do NOT store or hardcode the currently observed CGNAT public IP, and do NOT implement network restrictions during `DEP-01B`).
+  - **Remote Owner Access & MFA (`DEP-01C`):** Super Admin remote access is approved, subject to security hardening; Remote Owner MFA (`SUPER_ADMIN` MFA) requires implementation/approval before release.
+  - `src/lib/auth.ts:14-28,97-99` retains `LEGACY_PERSON_NAMES` demo remapping (review/remove before production data cutover).
+  - Demo/test routes & seeds are fail-closed in production (`prisma/seed.ts` triple-guarded; `/api/documents/mock-upload` returns `404` when `NODE_ENV=production` or S3 configured; `ENABLE_DEMO_MODULES` must remain unset).
+
+---
+
+## 3. Database Migration & External Integration Readiness
+
+- **Migrations:** `55` migrations in `prisma/migrations/` (latest: `20261224120000_sa05_company_mail_owner_support`). From the documented `36`-migration baseline, `19` migrations are pending; `unihr_test:5433` is up to date at `55`, while live dev/demo/prod status is unverified. Highest-risk migration: `20261222120000_l01_leave_request_deductible_days` (drops `LeaveRequest.days` after backfill). See [`docs/PRODUCTION-MIGRATION-PLAN.md`](PRODUCTION-MIGRATION-PLAN.md) for preflight SQL (including corrected `MANAGER` cardinality check counting **all** `EmployeeCompanyAssignment` rows).
+- **External Integrations (All OFF by Default):**
+  - Zoho Company Mail (`ENABLE_COMPANY_MAIL=false`; employees currently use Zoho Mail), Resend (`EMAIL_ENABLED=false`), S3 document storage (`503` without credentials in production), and salary-effective notifications cron (`503` unless `SALARY_JOB_SECRET` ≥32 chars + `SALARY_NOTIFICATIONS_FROM`) remain inert until owner-configured and tested.
+
+---
+
+## 4. Minimum Safe Production Release Strategy
+
+Deploy **Core HRMS only** first:
+- Keep `ENABLE_PAYROLL=false`, `ENABLE_INSTITUTE=false`, `ENABLE_COMPANY_MAIL=false`, `EMAIL_ENABLED=false`, `ENABLE_DEMO_MODULES` unset, and `LEAVE_ACCRUAL_LEDGER_START` unset.
+- **Safe to enable after prerequisites:** Core Auth & Owner Dashboard, Employee Directory/Profile/Employment Management, Attendance & Regularisation, Leave Requests/Approvals (without ledger cutover), Work Reports, Performance/KPIs, Announcements, and Audit Logs.
+- **Must remain disabled pending owner/CA sign-off:** Payroll (`K1–K10`), Institute (`ENABLE_INSTITUTE` + `T2.1–T2.5`), Company Mail (`ENABLE_COMPANY_MAIL`), Live Email (`EMAIL_ENABLED`), and Leave Accrual Ledger (`LEAVE_ACCRUAL_LEDGER_START`).
+
+---
+
+## 5. PR / CI Backlog Item (Investigated & Reconciled in `DEP-01B`)
+
+- **Git Status:** `origin/main` is at `56ad2a0` (`Feat/super admin owner pr (#58)`), which already merged SA-02..SA-08.2 (`HEAD^{tree}` === `origin/main^{tree}` for `feat/demo02-tut08 @ 25c7316`). `DEP-01B` reconciled the genuinely new uncommitted work (`DEMO-02`, `TUT-08/TUT-08.1`, `SK-01`, `OPT-01A..F`, `DEP-01A`, and `DEP-01B` fixes) into clean worktree `C:\Users\nithi\unihr-worktrees\release-hrms-core-readiness` on `release/hrms-core-readiness`.
+- **Previous GitHub CI Failure (Root-Caused & Fixed in `DEP-01B`):**
+  - Earlier GitHub Actions failure (`Playwright Tests` run `51910983150`, job `160495983735` on `main @ 56ad2a0`: `1170/1170` unit tests, `371/372` integration tests, `2 errors and 2 warnings`) was root-caused via GitHub Actions API annotations: `tests/integration/api-contract.test.ts:562` failed on `/api/employees/directory` and `/api/employees/managers` because `.github/workflows/playwright.yml` runs `npm run preflight` after `prisma migrate deploy` on an **unseeded** CI database before `prisma/seed.ts`, and `api-contract.test.ts` only seeded `contract_probe_emp` linked to `SUPER_ADMIN` (filtered out by `EXCLUDE_OWNER_EMPLOYEE_WHERE`).
+  - **Fix applied (`DEP-01B` Phase 4):** Updated `tests/integration/api-contract.test.ts` to seed an active non-owner `EMPLOYEE` (`${PREFIX}staff_user` / `${PREFIX}staff_emp`) in `beforeAll` and clean it up in `afterAll`, without weakening any contract assertions.

@@ -1,7 +1,28 @@
+import { z } from 'zod'
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
+import { requireAuth, handle, ApiError, getScopedCompanyIds, parseJsonBody } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
 import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
+import { validateBody } from '@/lib/validation'
+
+const companyPatchSchema = z
+  .record(z.string(), z.unknown())
+  .superRefine((obj, ctx) => {
+    if (Object.keys(obj).some((k) => k !== 'isActive')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Only isActive can be changed',
+      })
+      return
+    }
+    if (typeof obj.isActive !== 'boolean') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'isActive boolean required',
+      })
+    }
+  })
+  .transform((obj) => ({ isActive: obj.isActive as boolean }))
 
 // GET /api/companies - list companies (scoped to user)
 export async function GET() {
@@ -24,19 +45,7 @@ export async function PATCH(req: Request) {
     const id = new URL(req.url).searchParams.get('id')
     if (!id) throw new ApiError(400, 'id required')
 
-    const raw = await req.json().catch(() => null)
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      throw new ApiError(400, 'Invalid JSON body')
-    }
-
-    const body = raw as Record<string, unknown>
-    if (Object.keys(body).some((k) => k !== 'isActive')) {
-      throw new ApiError(400, 'Only isActive can be changed')
-    }
-    if (typeof body.isActive !== 'boolean') {
-      throw new ApiError(400, 'isActive boolean required')
-    }
-    const isActive = body.isActive
+    const { isActive } = validateBody(companyPatchSchema, await parseJsonBody(req))
 
     const data = await db.$transaction(async (tx) => {
       const existing = await tx.company.findUnique({ where: { id } })

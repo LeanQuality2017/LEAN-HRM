@@ -16,7 +16,7 @@ import {
 } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, leaveCancelRequestSchema, leaveCancelReviewSchema } from '@/lib/validation'
-import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
 import { formatLeaveDays } from '@/lib/leave'
 import { executeApprovedLeaveCancellationReconciliation } from '@/lib/leave/cancellation-runner'
 import { dateKeyToUtcDate, DEFAULT_TIMEZONE, normalizeDateKey } from '@/lib/shared/timezone'
@@ -114,6 +114,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           d = new Date(d.getTime() + 86400000)
         ) {
           const day = dateKeyToUtcDate(normalizeDateKey(d, tz))
+          await lockPayrollRunForDate(tx, leaveCompanyId, day)
           await assertAttendanceNotLocked(leaveCompanyId, day, tx)
         }
 
@@ -275,6 +276,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         d = new Date(d.getTime() + 86400000)
       ) {
         const day = dateKeyToUtcDate(normalizeDateKey(d, tz))
+        await lockPayrollRunForDate(tx, leaveCompanyId, day)
         await assertAttendanceNotLocked(leaveCompanyId, day, tx)
       }
 

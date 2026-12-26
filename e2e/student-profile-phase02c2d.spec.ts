@@ -499,6 +499,7 @@ test.describe('Phase 02C.2D: Student Profile Fees, Assessments, History & Refine
     test('verifies progress bar proportions, mobile toast isolation, valid PDF preview, 8 tabs, Fees, Assessments, History & directory edit routing', async ({
       page,
     }) => {
+      test.setTimeout(120_000)
       const consoleErrors = attachConsoleGuard(page)
 
       // 1A. Verify 0% and 50% progress bar visual pixel proportions

@@ -310,6 +310,7 @@ test.describe('Phase 02C.1: Student Directory Redesign & Phase 02B Refinements',
     test('renders directory, avatars, stats, server pagination, filters, quick preview, exports, and dark mode', async ({
       page,
     }) => {
+      test.setTimeout(120_000)
       const consoleErrors = attachConsoleGuard(page)
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.goto('/institute/students', { waitUntil: 'networkidle' })

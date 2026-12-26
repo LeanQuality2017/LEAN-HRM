@@ -18,7 +18,12 @@ import {
   assertCanApply,
   serializeDeductionPayload,
 } from '@/lib/leave'
-import { normalizeDateKey } from '@/lib/shared/timezone'
+import {
+  dateKeyToUtcDate,
+  DEFAULT_TIMEZONE,
+  normalizeDateKey,
+  zonedDateKey,
+} from '@/lib/shared/timezone'
 
 // POST /api/leaves - apply for leave (employee or HR on behalf)
 export async function POST(req: Request) {
@@ -43,44 +48,19 @@ export async function POST(req: Request) {
       throw new ApiError(400, 'leaveTypeId, startDate, endDate, reason are required')
     }
 
-    const targetEmployee = await db.employee.findUnique({
-      where: { id: targetEmployeeId },
-      select: { id: true, user: { select: { role: true } } },
-    })
-    if (!targetEmployee) {
-      throw new ApiError(404, 'Employee not found')
-    }
-    if (isOwnerRole(targetEmployee.user.role)) {
-      throw new ApiError(403, 'Forbidden: business owner accounts are excluded from personal leave applications')
-    }
-
-    const start = new Date(body.startDate)
-    const end = new Date(body.endDate)
-    start.setHours(0, 0, 0, 0)
-    end.setHours(0, 0, 0, 0)
-
-    if (end < start) throw new ApiError(400, 'End date must be after start date')
-    const calendarDays = Math.round((end.getTime() - start.getTime()) / 86400000) + 1
-    if (calendarDays <= 0) throw new ApiError(400, 'Leave days must be greater than 0')
-
-    // Past-date leave policy:
-    // HR_ROLES may backdate up to 7 days.
-    // Non-HR applications must have startDate >= today.
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    if (HR_ROLES.includes(auth.role)) {
-      const minDate = new Date(today.getTime() - 7 * 86400000)
-      if (start < minDate) {
-        throw new ApiError(400, 'Leave backdating cannot exceed 7 days')
-      }
-    } else {
-      if (start < today) {
-        throw new ApiError(400, 'Leave start date cannot be in the past')
-      }
-    }
-
-    // Wrap read + balance check + overlap + create in a transaction to prevent race conditions
+    // Wrap eligibility, timezone date validation, advisory lock, balance check, overlap, and create in one transaction
     const leave = await db.$transaction(async (tx) => {
+      const targetEmployee = await tx.employee.findUnique({
+        where: { id: targetEmployeeId },
+        select: { id: true, status: true, user: { select: { role: true } } },
+      })
+      if (!targetEmployee) {
+        throw new ApiError(404, 'Employee not found')
+      }
+      if (isOwnerRole(targetEmployee.user.role)) {
+        throw new ApiError(403, 'Forbidden: business owner accounts are excluded from personal leave applications')
+      }
+
       // Validate leaveTypeId exists, is active, and belongs to a company with an ACTIVE assignment
       const leaveType = await tx.leaveType.findFirst({
         where: {
@@ -92,6 +72,9 @@ export async function POST(req: Request) {
             },
           },
         },
+        include: {
+          company: { select: { timezone: true } },
+        },
       })
       if (!leaveType) {
         throw new ApiError(400, 'Invalid leave type')
@@ -102,9 +85,36 @@ export async function POST(req: Request) {
         assertCompanyInScope(leaveType.companyId, administeredIds)
       }
 
+      const tz = leaveType.company?.timezone || DEFAULT_TIMEZONE
+      const startKey = normalizeDateKey(body.startDate, tz)
+      const endKey = normalizeDateKey(body.endDate, tz)
+      const start = dateKeyToUtcDate(startKey)
+      const end = dateKeyToUtcDate(endKey)
+
+      if (end < start) throw new ApiError(400, 'End date must be after start date')
+      const calendarDays = Math.round((end.getTime() - start.getTime()) / 86400000) + 1
+      if (calendarDays <= 0) throw new ApiError(400, 'Leave days must be greater than 0')
+
+      // Past-date leave policy evaluated in company timezone:
+      // HR_ROLES may backdate up to 7 days; non-HR applications require startDate >= today.
+      const todayKey = zonedDateKey(new Date(), tz)
+      const today = dateKeyToUtcDate(todayKey)
+      if (HR_ROLES.includes(auth.role)) {
+        const minDate = new Date(today.getTime() - 7 * 86400000)
+        if (start < minDate) {
+          throw new ApiError(400, 'Leave backdating cannot exceed 7 days')
+        }
+      } else {
+        if (start < today) {
+          throw new ApiError(400, 'Leave start date cannot be in the past')
+        }
+      }
+
+      // Serialize concurrent leave applications/reviews per employee & company
+      const lockKey = `leave_emp_${targetEmployeeId}_${leaveType.companyId}`
+      await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))) AS _lock`
+
       // L01 / L01.1: shared calendar-aware calculation (identical engine as preview and approval).
-      const startKey = normalizeDateKey(start)
-      const endKey = normalizeDateKey(end)
       const preview = await computeLeavePreview({
         employeeId: targetEmployeeId,
         leaveTypeId: body.leaveTypeId,

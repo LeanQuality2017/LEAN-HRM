@@ -72,6 +72,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       create: vi.fn(),
     },
     $executeRaw: vi.fn().mockResolvedValue(1),
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 

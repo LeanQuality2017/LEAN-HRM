@@ -11,7 +11,7 @@ export const SUPER_ADMIN_FRESH_START_MISSION_ID = 'super-admin-fresh-start'
  */
 export const superAdminFreshStartMission: MissionDefinition = {
   id: SUPER_ADMIN_FRESH_START_MISSION_ID,
-  title: 'Fresh Start: Management Setup (Option A)',
+  title: 'Fresh Start: Management Setup',
   objective:
     'Review the three preserved companies (LQS, LKE, YBW), confirm masters and policies, register your first employee, provision Company Admin/HR logins, and verify salary and audit readiness.',
   roles: ['SUPER_ADMIN'],
@@ -19,7 +19,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
   depth: 'navigation',
   category: 'setup',
   emptyStateNote:
-    'Designed for Option A handover: LQS, LKE, and YBW companies plus one active SUPER_ADMIN login are preserved with zero sample employees, students, or transactions.',
+    'Designed for fresh-start handover: LQS, LKE, and YBW companies plus one active Super Admin login are preserved with zero sample employees, students, or transactions.',
   prerequisites: [
     'LQS, LKE, and YBW company records preserved.',
     'One active SUPER_ADMIN login.',
@@ -31,7 +31,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-owner-dashboard',
       title: '1. Explore Owner Dashboard',
-      instruction: 'Open Dashboard (/dashboard) to review consolidated KPIs, company comparison, analytics, Pending Action Center, and masked financial reveal.',
+      instruction: 'Open Dashboard to review consolidated KPIs, company comparison, analytics, Pending Action Center, and masked financial reveal.',
       hint: 'Use the company filter for All Companies vs. LQS/LKE/YBW. Click Reveal amounts only when you want to view payroll or fee figures.',
       action: 'navigate',
       target: 'dashboard-welcome',
@@ -42,8 +42,8 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-companies',
       title: '2. Review Preserved Companies',
-      instruction: 'Open Companies (/companies) to verify the preserved LQS, LKE, and YBW company records and drill into details.',
-      hint: 'Option A preserves all three companies. Do not recreate them.',
+      instruction: 'Open Companies to verify the preserved LQS, LKE, and YBW company records and inspect their details.',
+      hint: 'All three companies are already preserved—no need to recreate them.',
       action: 'navigate',
       target: 'nav-companies',
       fallbackTarget: 'mobile-menu',
@@ -53,7 +53,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-employment-masters',
       title: '3. Departments, Designations & Locations',
-      instruction: 'Open Employment Masters (/settings/employment) to verify or add departments, designations, and office locations.',
+      instruction: 'Open Employment Masters to verify or add departments, designations, and office locations.',
       hint: 'Use the interactive "Configure Departments & Designations" mission for dialog-level guidance.',
       action: 'navigate',
       target: 'nav-employment-masters',
@@ -64,7 +64,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-shifts',
       title: '4. Verify Shifts',
-      instruction: 'Open Shifts (/settings/shifts) to confirm working hours and each company’s default shift.',
+      instruction: 'Open Shifts to confirm working hours and each company’s default shift.',
       hint: 'Attendance late marks and half-day classification rely on shift definitions.',
       action: 'navigate',
       target: 'nav-shifts',
@@ -75,7 +75,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-week-off',
       title: '5. Verify Week-Off & Saturdays',
-      instruction: 'Open Week-Off Policy (/settings/week-off) to verify Sundays and Saturday rules.',
+      instruction: 'Open Week-Off Policy to verify Sundays and Saturday rules.',
       hint: 'Week-off settings feed directly into the Working Calendar and leave calculations.',
       action: 'navigate',
       target: 'nav-week-off-policy',
@@ -86,7 +86,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-holidays',
       title: '6. Verify Holidays',
-      instruction: 'Open Holidays (/settings/holidays) to review declared national and company holidays.',
+      instruction: 'Open Holidays to review declared national and company holidays.',
       hint: 'Holidays prevent accidental leave deductions on non-working dates.',
       action: 'navigate',
       target: 'nav-holidays',
@@ -97,7 +97,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-leave-types',
       title: '7. Verify Leave Types',
-      instruction: "Open Leave Types (/settings/leave-types) to confirm your company's configured leave types and policy flags.",
+      instruction: "Open Leave Types to confirm your company's configured leave types and policy flags.",
       hint: 'Emergency on-behalf leave for owners requires an explicit eligible employee and mandatory reason.',
       action: 'navigate',
       target: 'nav-leave-types',
@@ -108,7 +108,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-leave-accrual',
       title: '8. Review Leave Accrual',
-      instruction: 'Open Leave Accrual (/settings/leave-accrual) to confirm accrual policy rules.',
+      instruction: 'Open Leave Accrual to confirm accrual policy rules.',
       hint: 'Tutorials never trigger accrual runs automatically. Owners are excluded from accrual.',
       action: 'navigate',
       target: 'nav-leave-accrual',
@@ -119,7 +119,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-register-employee',
       title: '9. Register First Employee',
-      instruction: 'Open Register Employee (/employees/register) to register your first real employee before provisioning logins.',
+      instruction: 'Open Register Employee to register your first real employee before provisioning logins.',
       hint: 'Owners do not need their own Employee record to register and manage staff.',
       action: 'navigate',
       target: 'register-employee-link',
@@ -130,7 +130,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-accounts',
       title: '10. Provision Owners, Admin & HR Accounts',
-      instruction: 'Open Accounts (/accounts) to create independent Super Admin owners or provision delegated Company Admin and HR logins.',
+      instruction: 'Open Accounts to create independent Super Admin owners or provision delegated Company Admin and HR logins.',
       hint: 'UserCompanyScope grants administration; EmployeeCompanyAssignment represents employment only.',
       action: 'navigate',
       target: 'nav-accounts',
@@ -141,7 +141,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-payroll-settings',
       title: '11. Review Salary & Payroll Policy',
-      instruction: 'Open Payroll Settings (/settings/payroll) to review future-effective pay rules, then configure salary structures.',
+      instruction: 'Open Payroll Settings to review future-effective pay rules, then configure salary structures.',
       hint: 'Salary amounts remain masked by default. Tutorials never execute payroll.',
       action: 'navigate',
       target: 'nav-payroll-settings',
@@ -152,7 +152,7 @@ export const superAdminFreshStartMission: MissionDefinition = {
     {
       id: 'fs-audit',
       title: '12. Verify Audit Trail',
-      instruction: 'Open Audit Log (/audit) to confirm administrative setup actions are recorded.',
+      instruction: 'Open Audit Log to confirm administrative setup actions are recorded.',
       hint: 'Sensitive salary and mail metadata stay redacted automatically.',
       action: 'navigate',
       target: 'nav-audit-log',

@@ -241,14 +241,14 @@ export function EmploymentMastersClient({ companies }: { companies: CompanyOptio
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       {/* Top toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-3 flex-wrap min-w-0">
           <div className="w-full sm:w-64">
             <Label htmlFor="master-company" className="sr-only">Company</Label>
             <Select value={companyId} onValueChange={setCompanyId}>
-              <SelectTrigger id="master-company" data-tour="master-company-select" className="min-h-10 bg-card">
+              <SelectTrigger id="master-company" data-tour="master-company-select" className="w-full min-h-10 bg-card">
                 <SelectValue placeholder="Select company" />
               </SelectTrigger>
               <SelectContent>
@@ -294,7 +294,7 @@ export function EmploymentMastersClient({ companies }: { companies: CompanyOptio
               aria-selected={isSelected}
               onClick={() => setActiveTab(tabKey)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`px-4 py-2.5 text-sm font-medium whitespace-nowrap border-b-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`px-2 sm:px-4 py-2.5 text-xs sm:text-sm font-medium whitespace-nowrap border-b-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 isSelected
                   ? 'border-primary text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -325,7 +325,7 @@ export function EmploymentMastersClient({ companies }: { companies: CompanyOptio
       )}
 
       {/* List */}
-      <div role="tabpanel" data-tour="master-table" className="border border-border rounded-lg bg-card overflow-x-auto">
+      <div role="tabpanel" data-tour="master-table" className="relative border border-border rounded-lg bg-card overflow-x-auto">
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

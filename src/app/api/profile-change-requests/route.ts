@@ -347,46 +347,58 @@ export async function POST(req: Request) {
           }
         )
 
-        return reqRow
-      })
+        // Lock eligible reviewers FOR KEY SHARE in deterministic id order so concurrent
+        // user deletions in parallel tests/requests cannot cause a P2003 FK race in createMany.
+        const eligibleUsers = await tx.$queryRaw<Array<{ id: string; role: string }>>`
+          SELECT u."id", u."role"
+          FROM "User" u
+          WHERE u."isActive" = true
+            AND u."id" <> ${auth.userId}
+            AND (
+              u."role" = ${ROLES.SUPER_ADMIN}
+              OR (
+                u."role" IN (${ROLES.COMPANY_ADMIN}, ${ROLES.HR})
+                AND EXISTS (
+                  SELECT 1
+                  FROM "UserCompanyScope" s
+                  WHERE s."userId" = u."id"
+                    AND s."companyId" = ANY(${empCompanyIds}::text[])
+                )
+              )
+            )
+          ORDER BY u."id" ASC
+          FOR KEY SHARE OF u
+        `
 
-      // Notify ONLY reviewers authorized to act on this request:
-      // - active SUPER_ADMINs (excluding requester)
-      // - active HR/COMPANY_ADMINs whose scope covers ALL assigned companies (never partial-scope)
-      const [superAdmins, candidateAdmins] = await Promise.all([
-        db.user.findMany({
-          where: { role: ROLES.SUPER_ADMIN, isActive: true, id: { not: auth.userId } },
-          select: { id: true },
-        }),
-        db.user.findMany({
-          where: {
-            role: { in: [ROLES.COMPANY_ADMIN, ROLES.HR] },
-            isActive: true,
-            id: { not: auth.userId },
-            companyScopes: { some: { companyId: { in: empCompanyIds } } },
-          },
-          select: {
-            id: true,
-            companyScopes: { select: { companyId: true } },
-          },
-        }),
-      ])
+        const superAdminIds = eligibleUsers
+          .filter((u) => u.role === ROLES.SUPER_ADMIN)
+          .map((u) => u.id)
+        const candidateAdminIds = eligibleUsers
+          .filter((u) => u.role !== ROLES.SUPER_ADMIN)
+          .map((u) => u.id)
 
-      const fullScopeAdminIds = candidateAdmins
-        .filter((admin) =>
-          canAdminFullyScopeEmployee(
-            admin.companyScopes.map((s) => s.companyId),
-            empCompanyIds
-          )
+        const candidateScopes =
+          candidateAdminIds.length > 0
+            ? await tx.userCompanyScope.findMany({
+                where: { userId: { in: candidateAdminIds } },
+                select: { userId: true, companyId: true },
+              })
+            : []
+
+        const scopesByAdmin = new Map<string, string[]>()
+        for (const row of candidateScopes) {
+          const list = scopesByAdmin.get(row.userId) ?? []
+          list.push(row.companyId)
+          scopesByAdmin.set(row.userId, list)
+        }
+
+        const fullScopeAdminIds = candidateAdminIds.filter((id) =>
+          canAdminFullyScopeEmployee(scopesByAdmin.get(id) ?? [], empCompanyIds)
         )
-        .map((admin) => admin.id)
 
-      const recipientIds = Array.from(
-        new Set([...superAdmins.map((u) => u.id), ...fullScopeAdminIds])
-      )
-      if (recipientIds.length > 0) {
-        await db.notification
-          .createMany({
+        const recipientIds = Array.from(new Set([...superAdminIds, ...fullScopeAdminIds]))
+        if (recipientIds.length > 0) {
+          await tx.notification.createMany({
             data: recipientIds.map((userId) => ({
               userId,
               title: 'Profile change request submitted',
@@ -394,8 +406,10 @@ export async function POST(req: Request) {
               link: `/employees/${employee.id}?tab=requests`,
             })),
           })
-          .catch(() => {})
-      }
+        }
+
+        return reqRow
+      })
 
       return Response.json({ ok: true, data: created }, { status: 201 })
     } catch (err) {

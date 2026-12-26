@@ -247,7 +247,7 @@ export function MissionPanel({
                 ? `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`
                 : undefined,
           }}
-          className="pointer-events-auto fixed bottom-0 left-0 right-0 sm:left-auto sm:bottom-4 sm:right-4 z-[95] sm:w-[400px] max-h-[82dvh] sm:max-h-[calc(100dvh-5rem)] flex flex-col rounded-t-2xl sm:rounded-xl border border-border bg-card text-card-foreground shadow-xl transition-opacity duration-200 ease-out motion-reduce:transition-none"
+          className="pointer-events-auto fixed bottom-0 left-0 right-0 sm:left-auto sm:bottom-4 sm:right-4 z-[95] sm:w-[400px] max-h-[72dvh] sm:max-h-[calc(100dvh-5rem)] flex flex-col rounded-t-2xl sm:rounded-xl border border-border bg-card text-card-foreground shadow-xl transition-opacity duration-200 ease-out motion-reduce:transition-none"
         >
           {/* Header (drag handle on desktop) */}
           <div
@@ -344,7 +344,7 @@ export function MissionPanel({
           </div>
 
           {/* Body */}
-          <div ref={stepContentRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+          <div ref={stepContentRef} className="flex-1 overflow-y-auto px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-2.5 sm:space-y-3">
             {isCompleted ? (
               <div className="space-y-3" data-mission-complete="">
                 <div className="flex items-start gap-2.5">
@@ -618,6 +618,7 @@ export function MissionPanel({
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     </Button>
+                    <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
                     <Button
                       type="button"
                       variant="ghost"
@@ -626,6 +627,7 @@ export function MissionPanel({
                       className="min-h-9 px-2 text-xs text-muted-foreground hover:text-foreground active:scale-[0.97] motion-reduce:transform-none"
                       onClick={onExit}
                     >
+                      <X className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
                       Exit Guide
                     </Button>
                   </div>

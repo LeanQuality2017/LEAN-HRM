@@ -7,6 +7,7 @@ import { validateBody, workReportCreateSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
 import { resolveAttendanceCompanyId } from '@/lib/attendance'
 import { dateKeyToUtcDate, DEFAULT_TIMEZONE, normalizeDateKey } from '@/lib/shared/timezone'
+import { redactErrorForLog } from '@/lib/log-safe'
 
 // POST /api/work-reports - submit daily EOD report
 export async function POST(req: Request) {
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
     try {
       companyId = await resolveAttendanceCompanyId(employeeId)
     } catch (err) {
-      console.error('[attendance-scope]', err)
+      console.error('[attendance-scope]', redactErrorForLog(err))
       throw new ApiError(400, 'No company assignment found')
     }
 

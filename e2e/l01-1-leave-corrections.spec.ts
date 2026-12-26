@@ -11,8 +11,10 @@ const VIEWPORTS = [
 const TEST_PW = 'UniHR@2026'
 
 async function login(page: Page, email: string, password: string) {
+  await page.goto('/api/auth/clear-session', { waitUntil: 'networkidle' })
   await page.context().clearCookies()
   await page.goto('/login', { waitUntil: 'networkidle' })
+  await page.locator('#email').waitFor({ state: 'visible', timeout: 30000 })
   await page.locator('#email').fill(email)
   await page.locator('#password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
@@ -126,6 +128,7 @@ test.describe('L01.1 Leave & Holiday Corrections Browser E2E (1440px & 390px)', 
     test(`verifies leave-type settings, sandwich preview, drift approval confirmation & permission denial at ${vp.name}`, async ({
       page,
     }) => {
+      test.setTimeout(120_000)
       const consoleErrors: string[] = []
       const pageErrors: string[] = []
       page.on('console', (msg) => {

@@ -1,4 +1,4 @@
-import { requireAuth, handle, getScopedCompanyIds } from '@/lib/api-auth'
+import { requireAuth, handle, getScopedCompanyIds, parseJsonBody } from '@/lib/api-auth'
 import { MANAGEMENT_ROLES } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import {
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(MANAGEMENT_ROLES)
-    const body = validateBody(announcementCreateSchema, await req.json())
+    const body = validateBody(announcementCreateSchema, await parseJsonBody(req))
 
     const scopedIds = await getScopedCompanyIds(auth)
     const ann = await createAnnouncement(auth, scopedIds, body)

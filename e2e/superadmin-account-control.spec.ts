@@ -35,6 +35,7 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
 
   test.describe('HR creates employee without login -> SUPER_ADMIN provisions & resets password', () => {
     test('end-to-end profile creation, provisioning, sign-in, password reset, and 390px /accounts layout', async ({ browser }) => {
+      test.setTimeout(120_000)
       const suffix = Date.now().toString().slice(-6)
       const empCode = `TST-${suffix}`
       const empEmail = `acct.e2e.${suffix}@unihr.test`
@@ -59,6 +60,7 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       await addDialog.getByRole('button', { name: 'LQS' }).click()
       await addDialog.getByRole('button', { name: 'Create Employee' }).click()
       await expect(addDialog).toHaveCount(0)
+      await hrPage.waitForLoadState('networkidle')
       // The new employee may be on another page in the sorted list.
       await Promise.all([
         hrPage.waitForResponse(

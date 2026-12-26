@@ -33,6 +33,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     calendarOverride: {
       findUnique: vi.fn().mockResolvedValue(null),
     },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 

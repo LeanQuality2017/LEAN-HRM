@@ -46,3 +46,12 @@ Assumes **`LQS`, `LKE`, and `YBW`** companies, approved system settings/role def
 - Pre-existing unrelated CUID regex assertion in `tests/integration/salary-templates-phase08b4d4a.test.ts:292` was left untouched (out of TUT-07 scope).
 - `unihr_demo:5434` (`http://localhost:3001`) was left running untouched; its `.demo/next` runtime bundle was not rebuilt or restarted in this turn to preserve the owner's live demo state until requested.
 - `mission-employee-lifecycle` remains a guided navigation mission (3 screens) to avoid mutating live lifecycle status records.
+
+## TUT-08 UX Refinement & Verification (2026-12-25)
+- **Fixes applied:**
+  1. Strict account/company scoping for spotlight tour completion in `src/components/tutorial/tutorial-provider.tsx` (removed cross-account `legacyCompletionKey` reads/writes; clears active overlays on identity change).
+  2. Bounded DOM-readiness waiting (`MutationObserver` + `rAF`) for cross-route tour launches (`tutorial-provider.tsx`) and lazy/tabbed step targets (`use-tutorial-stage.ts`).
+  3. `OnboardingDialog` mode sync with `preferredMode` (`practice` default) and `max-h-[calc(100dvh-1.5rem)] overflow-y-auto` mobile overflow protection (`onboarding-dialog.tsx`).
+  4. `MissionPanel` footer separation between `Restart` and `Exit Guide` (`X` icon + divider in `mission-panel.tsx`).
+  5. Friendly non-technical copy in `super-admin-fresh-start.ts` (removed `(Option A)` and raw `/route` strings from user-facing instructions).
+- **Verification:** `e2e/tut08-ux-refinement.spec.ts` **4/4** (`1440px` & `390px` across `SUPER_ADMIN`, `COMPANY_ADMIN`, `HR`, `EMPLOYEE`, cross-account isolation, and cross-route Learning Center launch); Full Vitest **247/247 files, 1,542/1,542 tests PASS**; Full Playwright **154/156 PASS** (all `tut06`, `tut07`, `tut08` green).

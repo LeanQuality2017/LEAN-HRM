@@ -101,14 +101,14 @@ export default async function LeaveAccrualPage() {
             }
 
             return (
-              <Card key={company.id}>
-                <CardHeader className="pb-3">
-                  <div className="flex items-start justify-between gap-2">
+              <Card key={company.id} className="min-w-0">
+                <CardHeader className="pb-3 min-w-0 grid-cols-1">
+                  <div className="flex items-start justify-between gap-2 min-w-0">
                     <div className="min-w-0">
                       <CardTitle className="text-base truncate">
                         <span className="font-mono">{company.code}</span> · {company.name}
                       </CardTitle>
-                      <CardDescription>{tz}</CardDescription>
+                      <CardDescription className="truncate">{tz}</CardDescription>
                     </div>
                     {!company.isActive && (
                       <span className="text-xs font-medium text-muted-foreground shrink-0">
@@ -117,13 +117,13 @@ export default async function LeaveAccrualPage() {
                     )}
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-4">
+                <CardContent className="space-y-4 min-w-0">
                   <div className="grid grid-cols-2 gap-3 rounded-md border p-3 text-sm">
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs text-muted-foreground">{currentYear} Balance Rows</p>
                       <p className="font-semibold tabular-nums">{summary.rowCount}</p>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs text-muted-foreground">Total Credited</p>
                       <p className="font-semibold tabular-nums">{summary.creditedSum.toFixed(2)}</p>
                     </div>

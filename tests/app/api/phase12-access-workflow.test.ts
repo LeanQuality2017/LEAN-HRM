@@ -127,6 +127,7 @@ const mockDb = {
     findFirst: vi.fn(),
   },
   $executeRaw: vi.fn(),
+  $queryRaw: vi.fn().mockResolvedValue([]),
   $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(mockDb)),
 }
 

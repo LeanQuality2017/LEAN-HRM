@@ -100,6 +100,21 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Parses a JSON request body and converts malformed JSON SyntaxErrors
+ * into HTTP 400 ApiError while propagating non-parse errors untouched.
+ */
+export async function parseJsonBody<T = unknown>(req: Request): Promise<T> {
+  try {
+    return (await req.json()) as T
+  } catch (err) {
+    if (err instanceof SyntaxError) {
+      throw new ApiError(400, 'Invalid JSON body')
+    }
+    throw err
+  }
+}
+
 // Wrap route handlers with unified error handling
 export async function handle(fn: () => Promise<Response>): Promise<Response> {
   try {

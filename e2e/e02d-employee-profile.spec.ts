@@ -277,7 +277,7 @@ test.describe('E02D.2 employee profile, legacy edit, correction & real E02C phot
       await page.getByRole('button', { name: 'Edit Preferred Name' }).click()
       await page.getByRole('textbox', { name: 'Preferred Name' }).fill(`Mee-${vp.name}`)
       await page.getByRole('button', { name: 'Save Preferred Name' }).click()
-      await expect(page.getByText(`Mee-${vp.name}`)).toBeVisible({ timeout: 10000 })
+      await expect(page.getByRole('tabpanel').getByText(`Mee-${vp.name}`)).toBeVisible({ timeout: 10000 })
 
       await page.getByRole('tab', { name: 'Address' }).click()
       await page.getByRole('button', { name: 'Request Address Change' }).click()

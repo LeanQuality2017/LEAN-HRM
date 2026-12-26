@@ -1,9 +1,25 @@
+import { z } from 'zod'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
 import { isPayrollEnabled } from '@/lib/feature-gates'
 import { ROLES, PAYROLL_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { serializeMoney } from '@/lib/payroll/money'
+import { lockPayrollRunRow } from '@/lib/attendance/lock'
+import { validateBody } from '@/lib/validation'
+
+const adjustmentDropBodySchema = z
+  .object({
+    reason: z.string().optional(),
+  })
+  .strict()
+
+const adjustmentDropReasonSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(3, 'Reason is required (at least 3 characters) to drop an adjustment'),
+})
 
 // DELETE /api/payroll/adjustments/[id] (SUPER_ADMIN, COMPANY_ADMIN only)
 export async function DELETE(
@@ -19,11 +35,20 @@ export async function DELETE(
     if (!id) throw new ApiError(400, 'id is required')
 
     const url = new URL(req.url)
-    const rawBody = await req.json().catch(() => ({}))
-    const reason = (typeof rawBody?.reason === 'string' ? rawBody.reason : url.searchParams.get('reason') || '').trim()
-    if (!reason || reason.length < 3) {
-      throw new ApiError(400, 'Reason is required (at least 3 characters) to drop an adjustment')
+    const rawText = await req.text()
+    let bodyReason: string | undefined
+    if (rawText.trim().length > 0) {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(rawText)
+      } catch {
+        throw new ApiError(400, 'Invalid JSON body')
+      }
+      bodyReason = validateBody(adjustmentDropBodySchema, parsed).reason
     }
+    const { reason } = validateBody(adjustmentDropReasonSchema, {
+      reason: bodyReason ?? url.searchParams.get('reason') ?? '',
+    })
 
     const adjustment = await db.payrollAdjustment.findUnique({
       where: { id },
@@ -53,13 +78,32 @@ export async function DELETE(
     }
 
     const dropped = await db.$transaction(async (tx) => {
-      const updated = await tx.payrollAdjustment.update({
-        where: { id },
+      if (adjustment.appliedRunId) {
+        await lockPayrollRunRow(tx, adjustment.appliedRunId)
+      }
+      await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "PayrollAdjustment" WHERE id = ${id} FOR UPDATE
+      `
+
+      const claimed = await tx.payrollAdjustment.updateMany({
+        where: {
+          id,
+          status: 'PENDING',
+          OR: [
+            { appliedRunId: null },
+            { appliedRun: { status: PAYROLL_STATUS.DRAFT } },
+          ],
+        },
         data: {
           status: 'DROPPED',
           appliedRunId: null,
         },
       })
+      if (claimed.count === 0) {
+        throw new ApiError(409, 'Adjustment was already applied, finalized, or dropped')
+      }
+
+      const updated = await tx.payrollAdjustment.findUniqueOrThrow({ where: { id } })
 
       if (adjustment.sourceLatePunchId) {
         await tx.latePunchQueue.update({

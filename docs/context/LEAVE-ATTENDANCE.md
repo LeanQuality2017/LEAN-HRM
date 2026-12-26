@@ -1,14 +1,14 @@
 # Leave, Attendance, Shifts & Calendar
 
-**Last verified revision:** `feat/super-admin-owner @ 2d29476` + SA-02–SA-05 (2026-12-24).
+**Last verified revision:** `feat/demo02-tut08` + OPT-01B (`LOGIC-01`, `LOGIC-02`, `LOGIC-03`, `LOGIC-05`) + OPT-01E (`ARCH-03`, `ARCH-04`) (2026-12-26).
 
 ## Purpose
 Handles daily web/biometric attendance punches, shift resolution, late-mark/LOP escalation, regularisation approvals, working calendars (holidays, week-off, Saturday rules, overrides), leave types, decimal leave balances, calendar-aware sandwich deductions, monthly accrual/carry-forward, cancellation, and encashment.
 
 ## Key Entry Points
-- **Attendance (`src/lib/attendance/`):** `classify.ts` (`classifyDay()`), `resolveShift.ts` (`resolveShiftForDate()`), `companyScope.ts`, `late-marks.ts`, `lock.ts`, `timezone.ts`.
+- **Attendance (`src/lib/attendance/`):** `classify.ts` (`classifyDay()`), `resolveShift.ts` (`resolveShiftForDate()`), `punch-service.ts` (`toClassificationPersistence()`, `persistWebAttendancePunch()`, `persistBiometricPunch()`), `companyScope.ts`, `late-marks.ts`, `lock.ts`, `timezone.ts`.
 - **Calendar & config (`src/lib/`):** `calendar/*`, `shifts/*`, `holidays/*`, `shared/timezone.ts` (`startOfZonedDay`, `toZonedParts`, `zonedDateKey`, default `Asia/Kolkata`).
-- **Leave (`src/lib/leave/`):** pure domain `accrual.ts`, `calendar.ts`, `carry-forward.ts`, `errors.ts`; transactional DB runners `accrual-runner.ts`, `calendar-runner.ts`, `cancellation-runner.ts`, `carry-forward-runner.ts`, `preview-runner.ts`.
+- **Leave (`src/lib/leave/`):** pure domain `accrual.ts`, `calendar.ts`, `carry-forward.ts`, `errors.ts`; transactional DB runners `accrual-runner.ts`, `calendar-runner.ts`, `cancellation-runner.ts`, `carry-forward-runner.ts`, `preview-runner.ts`, `review-runner.ts`.
 - **Pages:** `/attendance`, `/calendar`, `/leaves`, `/leaves/approvals`, `/settings/{shifts,holidays,week-off,leave-types,leave-accrual}`.
 - **APIs:** `/api/attendance/**` (incl. `sync`, `late-marks`, `late-punches`, `regularisation`), `/api/calendar/**`, `/api/shifts/**`, `/api/shift-assignments`, `/api/holidays/**`, `/api/leave-types/**`, `/api/leaves/**` (incl. `preview`, `balance`, `[id]/cancel`), `/api/leave/{accrual,carry-forward,encashment}/**`.
 
@@ -25,7 +25,7 @@ Handles daily web/biometric attendance punches, shift resolution, late-mark/LOP 
 - **Biometric sync:** `POST /api/attendance/sync` uses machine key `x-api-key` (`BIOMETRIC_API_KEY`).
 
 ## Important Tests
-- `tests/integration/l02-l03-l04-leave-attendance.test.ts`, `tests/integration/sa03-owner-exclusions.test.ts`, `tests/integration/sa03-1-closure.test.ts`
+- `tests/integration/l02-l03-l04-leave-attendance.test.ts`, `tests/integration/sa03-owner-exclusions.test.ts`, `tests/integration/sa03-1-closure.test.ts`, `tests/integration/opt01e-leave-architecture.test.ts`, `tests/integration/opt01e-attendance-architecture.test.ts`
 - `tests/lib/leave/{calendar,l01-1-sandwich,l02-l04}.test.ts`, `tests/lib/attendance/resolve-shift.test.ts`, `tests/lib/calendar/week-off.test.ts`
 - `tests/app/api/leaves-balance.test.ts`
 
