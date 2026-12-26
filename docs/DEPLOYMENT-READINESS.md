@@ -18,15 +18,12 @@
 - **Database & Migrations:** `docker-compose.yml` provisions `postgres:16-alpine` bound to `127.0.0.1:5432`, runs one-shot `migrate` (`npx prisma migrate deploy`), and starts `app` (`restart: always`) after `db` healthy + `migrate` completed.
 - **Reverse Proxy & TLS:** `deploy/Caddyfile` proxies TLS to `127.0.0.1:3000`; `next.config.ts` sets `Strict-Transport-Security: max-age=31536000; includeSubDomains` and security headers; `src/proxy.ts` sets nonce-based CSP. **Critical requirement:** reverse proxy **must overwrite** `X-Forwarded-For` because `src/lib/rate-limit.ts` trusts the first forwarded IP hop.
 - **Health Check:** `GET /api/health` (`src/app/api/health/route.ts`) runs `SELECT 1` with a `2000ms` timeout and returns `200`/`503` with `Cache-Control: no-store`.
-- **Hosting, Domain & Network Requirements (Targeted for `DEP-01C` — Not Implemented in `DEP-01B`):**
-  - Existing GoDaddy domain: `leanqualitysolutions.com`.
-  - Proposed HRMS hostname: `hrms.leanqualitysolutions.com`, pending final confirmation.
-  - Existing GoDaddy managed Node.js hosting compatibility remains unverified.
-  - PostgreSQL external connectivity and hosting capacity require validation.
-  - Employees currently use Zoho Mail.
-  - Office internet: Airtel PPPoE with observed CGNAT; Dedicated Static Public IPv4 confirmation pending.
-  - **Security guard:** Do NOT store or hardcode the currently observed public IP as a trusted production address.
-  - Keep these requirements documented for `DEP-01C`; do NOT implement network restrictions during `DEP-01B`.
+- **DEP-01C / DEP-01C.1 Status (2026-12-26, branch `feat/dep01c-network-owner-mfa`):**
+  - Hosting compatibility audit completed ([`docs/DEP-01C-HOSTING-COMPATIBILITY.md`](DEP-01C-HOSTING-COMPATIBILITY.md)): GoDaddy Web Hosting Deluxe is **NOT RECOMMENDED** (1 GB RAM LVE limit across account, no native PostgreSQL, unverified Node 24). Recommended path is an affordable Linux VPS with Docker Compose + PostgreSQL 16 + Caddy 2.
+  - Office Network Access Control implemented & verified ([`docs/OFFICE-NETWORK-ACCESS.md`](OFFICE-NETWORK-ACCESS.md)): `SUPER_ADMIN` remote with MFA only (`mfaVerified === true` + live DB check — office-authenticated Owner sessions without MFA cannot gain remote access); `COMPANY_ADMIN`/`HR`/`EMPLOYEE` office-only; fail-closed production enforcement; zero hardcoded CGNAT/public IPs.
+  - Super Admin TOTP MFA + local QR integration implemented & verified ([`docs/SUPER-ADMIN-MFA.md`](SUPER-ADMIN-MFA.md)): RFC 6238 TOTP (`node:crypto`), owner-approved `qrcode@^1.5.4` (MIT) local PNG data-URL QR generation, 15-min `pendingExpiresAt` invalidation, AES-256-GCM secret storage, single-use HMAC-SHA256 recovery codes, atomic replay/redemption guards, session rotation, sanitized audit logs. Additive migration `20261226180000_dep01c_super_admin_mfa` applied to `unihr_test:5433` (`56` migrations up to date).
+  - **Verification (`unihr_test:5433`, `EMAIL_ENABLED=false`):** `2×` network/MFA tests (`3/3` files, `18/18` tests × 2), full uninterrupted Vitest (**259/259 files, 1,601/1,601 tests PASS**, `113.72s`), uninterrupted full Playwright (**164/167 PASS**, `21.3m`; 3 assertion-copy/strict-mode fixes → targeted rerun **10/10 PASS**, `56.4s`, incl. full synthetic Owner QR/MFA/replay/recovery-code login lifecycle at `1440px`/`390px`), `prisma migrate status` (`56` up to date), `tsc --noEmit` PASS, `eslint .` PASS, `git diff --check` PASS, `npm run build` (`108/108` routes), Docker smoke PASS (`nextjs`, `/app/.env*` stripped, `/login` `200`, `/api/health` `503`).
+  - **Remaining release prerequisites:** Dedicated Static Public IPv4 (or VPN gateway) confirmation from Airtel; hosting selection & provisioning; production secrets (`MFA_ENCRYPTION_KEY`, `OFFICE_ALLOWED_CIDRS`, `TRUSTED_PROXY_MODE`, `NEXTAUTH_SECRET`, `POSTGRES_PASSWORD`); populated-DB migration rehearsal; pending business/CA decisions (`K1–K10`, `T2.1–T2.5`).
 
 ---
 

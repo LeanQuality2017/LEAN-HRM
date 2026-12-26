@@ -1,10 +1,10 @@
 # Current Task & Checkpoint
 
-**Last updated:** 2026-12-26
-**Active worktree:** `C:\Users\nithi\unihr-worktrees\release-hrms-core-readiness` (original `X:\LEAN-HRM` working tree preserved untouched)
-**Active branch:** `release/hrms-core-readiness` (branched from `origin/main @ 56ad2a0`, reconciled from `feat/demo02-tut08` uncommitted `DEMO-02`, `TUT-08/TUT-08.1`, `SK-01`, `OPT-01A..F`, `DEP-01A`, and `DEP-01B` fixes)
-**Last completed task:** **DEP-01B Phases 1–6** (all 11 Phase 5 verification gates passed; see [`docs/DEPLOYMENT-READINESS.md`](../DEPLOYMENT-READINESS.md) and [`docs/OWNER-INPUT-REQUIRED.md`](../OWNER-INPUT-REQUIRED.md)).
-**Current status:** **DEP-01B PHASES 1–6 COMPLETE — READY FOR PHASE 7 GIT DELIVERY & OWNER REVIEW** on `release/hrms-core-readiness`.
+**Last updated:** 2026-12-27
+**Active worktree:** `C:\Users\nithi\unihr-worktrees\dep01c-network-owner-mfa` (original `X:\LEAN-HRM` and `release-hrms-core-readiness` preserved untouched)
+**Active branch:** `feat/dep01c-network-owner-mfa` (branched from `release/hrms-core-readiness @ 0921487`, PR base: `release/hrms-core-readiness`)
+**Last completed task:** **DEP-01C.2** (Full Vitest `259/259` `1,601/1,601`, uninterrupted Playwright `164/167` + `10/10` targeted rerun covering full synthetic Owner MFA lifecycle, scoped commits & push for PR review).
+**Current status:** **DEP-01C.2 COMPLETE — PUSHED FOR OWNER PR REVIEW** (production release still pending Airtel Static IPv4/VPN, hosting selection, production secrets, populated-DB migration rehearsal, and CA/business sign-offs).
 - **DEP-01B Phase 1 (Recovery & Git Preflight):** DONE — external recovery backup at `C:\Users\nithi\unihr-recovery-backup\dep01b-20261226-160627` (`32/32` SHA-256 verified); confirmed `origin/main @ 56ad2a0` (PR #58) already merged `SA-02..SA-08.2` (`HEAD^{tree}` === `origin/main^{tree}` for `25c7316`), isolating genuinely new uncommitted changes.
 - **DEP-01B Phase 2 (Test DB Isolation on `unihr_test:5433`):** DONE — backed up (`C:\Users\nithi\unihr-recovery-backup\dep01b-unihr-test-orphans-backup.json`) and transactionally deleted `8` orphaned synthetic companies (`LQS`, `LKE`, `YBW` preserved); hardened `beforeAll`/`afterAll` teardowns in `opt01b-logic-hardening`, `opt01e-employee-architecture`, `opt01e-leave-architecture`, and `opt01f-concurrency-interleaving`; verified `2×` Vitest (`4/4` files, `24/24` tests, `3` companies) and `e2e/rbac-and-scoping.spec.ts` (`5/5` PASS).
 - **DEP-01B Phase 3 (CI & Browser Timeout Investigation):** DONE — root-caused GitHub CI run `51910983150` (`api-contract.test.ts:562` failed on unseeded CI DB before `prisma/seed.ts` due to `SUPER_ADMIN` owner exclusion); verified local CI-equivalent checks (`tsc`, `eslint`, unit `177/177` files `1,170/1,170`, integration `79/79` files `413/413`) and `e07` + `l01-1` (`6/6` PASS).
