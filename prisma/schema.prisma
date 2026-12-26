@@ -161,6 +161,38 @@ model LoginRateLimit {
   @@index([resetAt])
 }
 
+model UserMfaFactor {
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  secretEnc        String
+  pendingSecretEnc String?
+  pendingExpiresAt DateTime?
+  isEnabled        Boolean   @default(false)
+  enabledAt        DateTime?
+  lastUsedStep     Int?
+  failedAttempts   Int       @default(0)
+  lockedUntil      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isEnabled])
+}
+
+model UserMfaRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@index([userId, usedAt])
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -191,6 +223,8 @@ model User {
   companyScopes      UserCompanyScope[]
   auditLogs          AuditLog[]
   passwordResetTokens PasswordResetToken[]
+  mfaFactor           UserMfaFactor?
+  mfaRecoveryCodes    UserMfaRecoveryCode[]
   salaryRevisionsGiven EmployeeSalaryRevision[] @relation("SalaryReviser")
   payrollRunsRun     PayrollRun[]              @relation("PayrollRunner")
   payrollRunsPrepared PayrollRun[]             @relation("PayrollPreparer")

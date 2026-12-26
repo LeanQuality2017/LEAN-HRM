@@ -13,6 +13,12 @@ import {
   resetLoginRateLimitDb,
   getClientIp,
 } from '@/lib/rate-limit'
+import {
+  OFFICE_NETWORK_ERROR_MESSAGE,
+  evaluateOfficeNetworkAccess,
+  isOfficeNetworkEnforced,
+  isRoleExemptFromOfficeNetwork,
+} from '@/lib/security/network-access'
 import { Prisma, type User } from '@prisma/client'
 
 export interface AuthContext {
@@ -24,6 +30,7 @@ export interface AuthContext {
   firstName?: string | null
   preferredName?: string | null
   mustChangePassword?: boolean
+  mfaVerified?: boolean
 }
 
 // Request-scoped session & user lookups for React Server Components (falls back to direct invocation in Route Handlers)
@@ -39,6 +46,11 @@ export const getLiveUser = cache(async (userId: string) => {
       role: true,
       isActive: true,
       mustChangePassword: true,
+      mfaFactor: {
+        select: {
+          isEnabled: true,
+        },
+      },
       employee: {
         select: {
           id: true,
@@ -69,6 +81,10 @@ export async function getAuth(): Promise<AuthContext | null> {
     firstName: liveUser.employee?.firstName ?? null,
     preferredName: liveUser.employee?.preferredName ?? null,
     mustChangePassword: Boolean(liveUser.mustChangePassword),
+    mfaVerified: Boolean(
+      (session.user as { mfaVerified?: boolean }).mfaVerified &&
+        liveUser.mfaFactor?.isEnabled
+    ),
   }
 }
 
@@ -81,6 +97,23 @@ export async function requireAuth(
   if (!auth) throw new ApiError(401, 'Unauthorized')
   if (roles && roles.length > 0 && !roles.includes(auth.role)) {
     throw new ApiError(403, 'Forbidden: insufficient permissions')
+  }
+  if (isOfficeNetworkEnforced()) {
+    const { headers } = await import('next/headers')
+    const hdrs = await headers()
+    const networkDecision = evaluateOfficeNetworkAccess(hdrs)
+    if (!networkDecision.allowed) {
+      if (!isRoleExemptFromOfficeNetwork(auth.role)) {
+        throw new ApiError(403, OFFICE_NETWORK_ERROR_MESSAGE, {
+          code: 'OFFICE_NETWORK_REQUIRED',
+        })
+      }
+      if (!auth.mfaVerified) {
+        throw new ApiError(403, OFFICE_NETWORK_ERROR_MESSAGE, {
+          code: 'MFA_REQUIRED',
+        })
+      }
+    }
   }
   if (auth.mustChangePassword && !options?.allowPasswordChangePending) {
     throw new ApiError(403, 'Password change required before accessing this resource', {

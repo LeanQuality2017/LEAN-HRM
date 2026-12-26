@@ -18,24 +18,51 @@ function LoginForm() {
   const initialError = searchParams?.get('error')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [mfaRequired, setMfaRequired] = useState(false)
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false)
+  const [totpCode, setTotpCode] = useState('')
+  const [recoveryCode, setRecoveryCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(
-    initialError?.includes('Too many attempts') ? 'Too many attempts, try again later' : null
+    initialError?.includes('Too many attempts')
+      ? 'Too many attempts, try again later'
+      : initialError === 'NetworkRestricted'
+        ? 'Access is restricted from this network. Please connect from an authorized office network.'
+        : null
   )
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
     setErrorMessage(null)
-    const res = await signIn('credentials', { email, password, redirect: false })
+    const res = await signIn('credentials', {
+      email,
+      password,
+      ...(mfaRequired
+        ? useRecoveryCode
+          ? { recoveryCode }
+          : { totpCode }
+        : {}),
+      redirect: false,
+    })
     setLoading(false)
     if (res?.error) {
+      if (res.error === 'MFA_REQUIRED' || res.error.includes('MFA_REQUIRED')) {
+        setMfaRequired(true)
+        setErrorMessage('Enter the 6-digit code from your authenticator app to continue.')
+        return
+      }
+      if (res.error === 'MFA_INVALID' || res.error.includes('MFA_INVALID')) {
+        setMfaRequired(true)
+        setErrorMessage('Invalid or expired verification code. Try again.')
+        return
+      }
       if (res.error === 'Too many attempts, try again later' || res.error.includes('Too many attempts')) {
         setErrorMessage('Too many attempts, try again later')
         toast({ title: 'Too many attempts, try again later', description: 'Account locked due to multiple failed attempts.', variant: 'destructive' })
       } else {
-        setErrorMessage('Invalid email or password.')
-        toast({ title: 'Login failed', description: 'Invalid email or password.', variant: 'destructive' })
+        setErrorMessage('Invalid email or password, or sign-in is not permitted from this network.')
+        toast({ title: 'Login failed', description: 'Invalid email or password, or sign-in is not permitted from this network.', variant: 'destructive' })
       }
     } else {
       clearOnboardingSnoozeKeys(typeof window !== 'undefined' ? window.sessionStorage : null)
@@ -179,6 +206,59 @@ function LoginForm() {
               />
             </div>
 
+            {/* MFA challenge field (shown only after primary password check succeeds for MFA-enabled Owner) */}
+            {mfaRequired && (
+              <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Label
+                    htmlFor={useRecoveryCode ? 'recoveryCode' : 'totpCode'}
+                    className="font-sans font-medium text-sm text-foreground"
+                  >
+                    {useRecoveryCode ? 'Recovery code' : 'Authenticator code'}
+                  </Label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseRecoveryCode((prev) => !prev)
+                      setTotpCode('')
+                      setRecoveryCode('')
+                      setErrorMessage(null)
+                    }}
+                    className="text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                  >
+                    {useRecoveryCode ? 'Use authenticator app' : 'Use recovery code'}
+                  </button>
+                </div>
+                {useRecoveryCode ? (
+                  <Input
+                    id="recoveryCode"
+                    type="text"
+                    placeholder="XXXX-XXXX-XXXX"
+                    value={recoveryCode}
+                    onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
+                    required
+                    autoComplete="one-time-code"
+                    spellCheck={false}
+                    className="min-h-11 font-mono text-base tracking-wider border-input"
+                  />
+                ) : (
+                  <Input
+                    id="totpCode"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    placeholder="000000"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    required
+                    autoComplete="one-time-code"
+                    className="min-h-11 font-mono text-base tracking-[0.25em] border-input"
+                  />
+                )}
+              </div>
+            )}
+
             {/* Submit button */}
             <div className="login-field-submit pt-1">
               <Button
@@ -191,7 +271,7 @@ function LoginForm() {
                            [@media(pointer:coarse)]:min-h-12"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-                Sign in
+                {mfaRequired ? 'Verify and sign in' : 'Sign in'}
               </Button>
             </div>
           </form>

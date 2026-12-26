@@ -6,6 +6,11 @@ import { getCachedSession, getLiveUser, getScopedCompanyIds } from '@/lib/api-au
 import { isPayrollEnabled, isInstituteEnabled, isCompanyMailEnabled } from '@/lib/feature-gates'
 import { isInstituteModuleVisible } from '@/lib/nav'
 import { assertPageAccess } from '@/lib/page-guard'
+import {
+  evaluateOfficeNetworkAccess,
+  isOfficeNetworkEnforced,
+  isRoleExemptFromOfficeNetwork,
+} from '@/lib/security/network-access'
 import { AppShell } from '@/components/app-shell'
 import { TutorialProvider } from '@/components/tutorial/tutorial-provider'
 import { resolveDisplayName } from '@/lib/display-name'
@@ -24,6 +29,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     headers(),
   ])
   if (!live || !live.isActive) redirect('/api/auth/clear-session')
+  if (isOfficeNetworkEnforced()) {
+    if (!evaluateOfficeNetworkAccess(headersList).allowed) {
+      const hasRemoteMfa = Boolean(
+        isRoleExemptFromOfficeNetwork(live.role) &&
+          (session.user as { mfaVerified?: boolean }).mfaVerified &&
+          live.mfaFactor?.isEnabled
+      )
+      if (!hasRemoteMfa) {
+        redirect('/api/auth/clear-session?reason=network')
+      }
+    }
+  }
   if (live.mustChangePassword) redirect('/change-password')
 
   const pathname = headersList.get('x-pathname') || ''

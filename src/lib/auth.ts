@@ -2,7 +2,8 @@ import type { NextAuthOptions } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import { db } from '@/lib/db'
 import { verifyPassword } from '@/lib/password'
-import { ROLE_LABELS, STAFF_ROLES } from '@/lib/constants'
+import { ROLE_LABELS, STAFF_ROLES, ROLES, AUDIT_ACTIONS } from '@/lib/constants'
+import { logAudit } from '@/lib/audit'
 import {
   buildRateLimitKey,
   isLoginRateLimitedDb,
@@ -10,6 +11,11 @@ import {
   resetLoginRateLimitDb,
   getClientIp,
 } from '@/lib/rate-limit'
+import {
+  evaluateOfficeNetworkAccess,
+  isRoleExemptFromOfficeNetwork,
+} from '@/lib/security/network-access'
+import { isSuperAdminMfaEnabled, verifyMfaChallenge } from '@/lib/security/mfa-service'
 
 const LEGACY_PERSON_NAMES = [
   'Vikram Chandra',
@@ -36,7 +42,12 @@ export const authOptions: NextAuthOptions = {
   providers: [
     CredentialsProvider({
       name: 'Credentials',
-      credentials: { email: { label: 'Email' }, password: { label: 'Password' } },
+      credentials: {
+        email: { label: 'Email' },
+        password: { label: 'Password' },
+        totpCode: { label: 'Authenticator Code' },
+        recoveryCode: { label: 'Recovery Code' },
+      },
       async authorize(credentials, req) {
         if (process.env.NODE_ENV === 'production' && !process.env.NEXTAUTH_URL?.startsWith('https://')) {
           throw new Error('FATAL: NEXTAUTH_URL must be a canonical HTTPS URL in production.')
@@ -45,6 +56,7 @@ export const authOptions: NextAuthOptions = {
         if (!credentials?.email || !credentials?.password) return null
 
         const ip = getClientIp(req)
+        const networkDecision = evaluateOfficeNetworkAccess(req)
         const rateLimitKey = buildRateLimitKey(credentials.email, ip)
 
         if (await isLoginRateLimitedDb(rateLimitKey)) {
@@ -70,6 +82,55 @@ export const authOptions: NextAuthOptions = {
           return null
         }
 
+        // DEP-01C: Enforce office network restriction without role disclosure or account enumeration.
+        // Non-SUPER_ADMIN accounts are strictly office-network-only (no emergency remote bypass).
+        if (!networkDecision.allowed && !isRoleExemptFromOfficeNetwork(user.role)) {
+          await logAudit(db, user.id, AUDIT_ACTIONS.NETWORK_ACCESS_DENIED, 'Auth', user.id, {
+            reason: networkDecision.reason,
+            ip: networkDecision.clientIp ?? ip,
+            surface: 'LOGIN',
+          }).catch(() => {})
+          await recordFailedLoginDb(rateLimitKey)
+          return null
+        }
+
+        // DEP-01C: Super Admin TOTP MFA enforcement.
+        // - If MFA is enabled: require valid TOTP or single-use recovery code on login.
+        // - If MFA is NOT enabled and request is remote (not on authorized office network): fail closed.
+        let mfaVerified = false
+        if (user.role === ROLES.SUPER_ADMIN) {
+          const mfaEnabled = await isSuperAdminMfaEnabled(user.id)
+          if (mfaEnabled) {
+            const totpCode = typeof credentials.totpCode === 'string' ? credentials.totpCode.trim() : ''
+            const recoveryCode = typeof credentials.recoveryCode === 'string' ? credentials.recoveryCode.trim() : ''
+            if (!totpCode && !recoveryCode) {
+              throw new Error('MFA_REQUIRED')
+            }
+            const challenge = await verifyMfaChallenge(
+              user.id,
+              { totpCode, recoveryCode },
+              networkDecision.clientIp ?? ip
+            )
+            if (!challenge.ok) {
+              await recordFailedLoginDb(rateLimitKey)
+              if (challenge.reason === 'LOCKED') {
+                throw new Error('Too many attempts, try again later')
+              }
+              throw new Error('MFA_INVALID')
+            }
+            mfaVerified = true
+          } else if (!networkDecision.allowed) {
+            // Remote SUPER_ADMIN access without enrolled MFA is denied (fail closed).
+            await logAudit(db, user.id, AUDIT_ACTIONS.NETWORK_ACCESS_DENIED, 'Auth', user.id, {
+              reason: 'SUPER_ADMIN_REMOTE_MFA_REQUIRED',
+              ip: networkDecision.clientIp ?? ip,
+              surface: 'LOGIN',
+            }).catch(() => {})
+            await recordFailedLoginDb(rateLimitKey)
+            return null
+          }
+        }
+
         await resetLoginRateLimitDb(rateLimitKey)
 
         return {
@@ -81,6 +142,7 @@ export const authOptions: NextAuthOptions = {
           employeeCode: user.employee?.employeeCode ?? null,
           tokenVersion: user.tokenVersion,
           mustChangePassword: Boolean(user.mustChangePassword),
+          mfaVerified,
         }
       },
     }),
@@ -93,6 +155,7 @@ export const authOptions: NextAuthOptions = {
         token.employeeCode = (user as { employeeCode: string | null }).employeeCode
         token.tokenVersion = (user as { tokenVersion?: number }).tokenVersion ?? 1
         token.mustChangePassword = Boolean((user as { mustChangePassword?: boolean }).mustChangePassword)
+        token.mfaVerified = Boolean((user as { mfaVerified?: boolean }).mfaVerified)
       }
       if (token.name && LEGACY_PERSON_NAMES.includes(token.name as string)) {
         token.name = ROLE_LABELS[token.role as string] ?? 'User'
@@ -126,6 +189,7 @@ export const authOptions: NextAuthOptions = {
         session.user.employeeId = (token.employeeId as string | null) ?? null
         session.user.employeeCode = (token.employeeCode as string | null) ?? null
         session.user.mustChangePassword = Boolean(liveUser.mustChangePassword)
+        ;(session.user as { mfaVerified?: boolean }).mfaVerified = Boolean(token.mfaVerified)
         if (!token.name || LEGACY_PERSON_NAMES.includes(token.name as string)) {
           session.user.name = ROLE_LABELS[liveUser.role] ?? 'User'
         }
