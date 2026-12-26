@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { PageHeader } from '@/components/page-header'
 import { EmployeeProfileWorkspace } from '@/components/employees/profile/employee-profile-workspace'
 import { ProfileForms, ChangePasswordForm } from './profile-forms'
+import { MfaSettingsCard } from '@/components/security/mfa-settings-card'
 import {
   EMPLOYEE_PROFILE_SELECT,
   serializeEmployeeProfile,
@@ -118,6 +119,7 @@ export default async function ProfilePage() {
       </Card>
 
       <ProfileForms name={user.name} phone={user.phone ?? ''} email={user.email} isSuperAdmin={user.role === ROLES.SUPER_ADMIN} />
+      {user.role === ROLES.SUPER_ADMIN && <MfaSettingsCard />}
     </div>
   )
 }

@@ -1,5 +1,11 @@
 import { redirect } from 'next/navigation'
+import { headers } from 'next/headers'
 import { getCachedSession, getLiveUser, getAdministeredCompanyIds, getEmployedCompanyIds } from '@/lib/api-auth'
+import {
+  evaluateOfficeNetworkAccess,
+  isOfficeNetworkEnforced,
+  isRoleExemptFromOfficeNetwork,
+} from '@/lib/security/network-access'
 
 export interface PageAuthContext {
   userId: string
@@ -25,6 +31,19 @@ export async function requirePageAuth(allowedRoles?: string[]): Promise<PageAuth
   }
 
   const role = live.role
+  if (isOfficeNetworkEnforced()) {
+    const hdrs = await headers()
+    if (!evaluateOfficeNetworkAccess(hdrs).allowed) {
+      const hasRemoteMfa = Boolean(
+        isRoleExemptFromOfficeNetwork(role) &&
+          (session.user as { mfaVerified?: boolean }).mfaVerified &&
+          live.mfaFactor?.isEnabled
+      )
+      if (!hasRemoteMfa) {
+        redirect('/api/auth/clear-session?reason=network')
+      }
+    }
+  }
   if (allowedRoles && !allowedRoles.includes(role)) {
     redirect('/dashboard')
   }
