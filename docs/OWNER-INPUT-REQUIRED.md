@@ -16,15 +16,10 @@
 
 ## 2. Deployment Target & Operations
 
-- [ ] **[BLOCKER / DEP-01C]** Confirm production topology & hosting compatibility:
-  - Existing GoDaddy domain: `leanqualitysolutions.com`.
-  - Proposed HRMS hostname: `hrms.leanqualitysolutions.com`, pending final confirmation (also provide canonical `https://` `NEXTAUTH_URL`).
-  - Existing GoDaddy managed Node.js hosting compatibility remains unverified (validate Node 24 / standalone Next.js support vs Docker Compose `docker-compose.yml` + VPS).
-  - PostgreSQL external connectivity and hosting capacity require validation (confirm host/VPS sizing and `DATABASE_URL` `connection_limit`).
-- [ ] **[BLOCKER / DEP-01C]** Confirm office internet & static IPv4 for network-restricted access:
-  - Office internet is Airtel PPPoE with observed CGNAT; Dedicated Static Public IPv4 confirmation is pending.
-  - **Do NOT store or hardcode the currently observed public IP as a trusted production address.**
-  - Keep network restrictions documented for `DEP-01C`; do NOT implement network restrictions during `DEP-01B`.
+- [ ] **[BLOCKER / DEP-01C]** Approve hosting decision ([`docs/DEP-01C-HOSTING-COMPATIBILITY.md`](DEP-01C-HOSTING-COMPATIBILITY.md)): GoDaddy Deluxe (1 GB shared LVE RAM, no native PostgreSQL, unverified Node 24) is **not recommended**. Approve Linux VPS (e.g. Hostinger KVM 2 ~₹799/mo intro + GST or DigitalOcean 4 GB ~$24/mo; AWS excluded) with Docker Compose + PostgreSQL 16 + Caddy 2, or ask GoDaddy support the 6 verification questions in §6.
+- [ ] **[BLOCKER / DEP-01C]** Confirm Dedicated Static Public IPv4 with Airtel (or approve WireGuard/Tailscale office VPN fallback documented in [`docs/OFFICE-NETWORK-ACCESS.md`](OFFICE-NETWORK-ACCESS.md)). Provide final `OFFICE_ALLOWED_CIDRS` and `TRUSTED_PROXY_MODE` for production.
+- [ ] **[BLOCKER / DEP-01C]** Generate and store `MFA_ENCRYPTION_KEY` (32 bytes / 64 hex chars) separately from DB backups. *(Owner-approved `qrcode@^1.5.4` + `@types/qrcode@^1.5.5` MIT packages are installed and integrated locally in `DEP-01C.1`.)*
+- [x] **[DEP-01C.2]** Full Vitest (`259/259`, `1,601/1,601`), uninterrupted Playwright (`164/167` + `3/3` fixed specs `10/10` PASS), full synthetic MFA browser lifecycle (`QR`/`OTP`/`replay`/`recovery code`/`session rotation`), `108/108` build, and Docker smoke completed on `feat/dep01c-network-owner-mfa`. Ready for PR against `release/hrms-core-readiness`.
 - [ ] **[BLOCKER]** Confirm the reverse proxy terminates TLS and **overwrites** `X-Forwarded-For` (rate limiting trusts the first forwarded hop; `src/lib/rate-limit.ts:84-106`). Confirm HSTS behavior.
 - [ ] **[BLOCKER]** Approve monitoring/alerting targets (health endpoint, container restarts, error logs) and log access controls.
 - [ ] **[BLOCKER]** Approve encrypted backup destination, retention, and off-host copy (`scripts/backup.ps1` default `X:\backups` is local-only).

@@ -33,6 +33,17 @@
 
 ---
 
+## 2.1 Network Access Control & Super Admin MFA (DEP-01C)
+
+| Variable | Required in production | Default / Failure Mode | Notes |
+| --- | --- | --- | --- |
+| `OFFICE_ALLOWED_CIDRS` | **Yes** | **Fail closed** if missing or any entry invalid | Comma-separated authorized office IPv4/IPv6 addresses or CIDR ranges (e.g. `<OFFICE_STATIC_IPV4>/32`). Never hardcode an observed CGNAT/public IP. |
+| `TRUSTED_PROXY_MODE` | **Yes** | Defaults to `X_FORWARDED_FOR_FIRST`; invalid fails closed | Must match reverse proxy header overwrite mode: `X_REAL_IP`, `X_FORWARDED_FOR_FIRST`, `X_FORWARDED_FOR_LAST`, `CF_CONNECTING_IP`, or `DIRECT`. |
+| `NETWORK_ACCESS_POLICY` | Dev/test only | Production **always enforces** (ignores `DISABLED`) | Set `ENFORCE` in non-production environments to test office network restrictions locally. |
+| `MFA_ENCRYPTION_KEY` | **Yes (for Super Admin MFA)** | Fails closed if missing/invalid | 32-byte key (64 hex chars or base64) used for AES-256-GCM TOTP secret encryption and HMAC-SHA256 recovery code hashing. Back up separately — losing it requires break-glass MFA reset. |
+
+---
+
 ## 3. Feature Gates (Default OFF in Production)
 
 | Variable | Production default | Behaviour | Release rule |
