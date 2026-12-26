@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE, isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { db } from '@/lib/db'
@@ -220,11 +221,11 @@ export async function loadSalaryExportDataset(
       throw new ApiError(400, 'Too many selected employees in a single export (maximum 500)')
     }
 
-    // Strict validation: reject missing or cross-company employees rather than silently dropping
+    // Strict validation: reject missing, cross-company, or non-historical owner accounts
     const [existingEmployees, companyAssignments] = await Promise.all([
       db.employee.findMany({
         where: { id: { in: uniqueIds } },
-        select: { id: true },
+        select: { id: true, user: { select: { role: true } } },
       }),
       db.employeeCompanyAssignment.findMany({
         where: { companyId: company.id, employeeId: { in: uniqueIds } },
@@ -232,17 +233,24 @@ export async function loadSalaryExportDataset(
       }),
     ])
 
-    const existingSet = new Set(existingEmployees.map((e) => e.id))
+    const existingMap = new Map(existingEmployees.map((e) => [e.id, e]))
     const assignedSet = new Set(companyAssignments.map((a) => a.employeeId))
 
     for (const empId of uniqueIds) {
-      if (!existingSet.has(empId)) {
+      const emp = existingMap.get(empId)
+      if (!emp) {
         throw new ApiError(404, 'One or more selected employees were not found')
       }
       if (!assignedSet.has(empId)) {
         throw new ApiError(
           403,
           'Forbidden: One or more selected employees do not belong to the selected company'
+        )
+      }
+      if (params.version !== 'HISTORICAL' && isOwnerRole(emp.user.role)) {
+        throw new ApiError(
+          403,
+          'Forbidden: business owner accounts are excluded from active and scheduled salary exports'
         )
       }
     }
@@ -270,6 +278,8 @@ export async function loadSalaryExportDataset(
     companyId: company.id, // Strictly company-owned approved structures only (never NULL legacy)
     employee: {
       assignments: { some: { companyId: company.id } },
+      // Exclude SUPER_ADMIN owners from active/scheduled exports; preserve legitimate historical records
+      ...(params.version !== 'HISTORICAL' ? EXCLUDE_OWNER_EMPLOYEE_WHERE : {}),
       ...(selectedIds ? { id: { in: selectedIds } } : {}),
       ...(trimmedSearch
         ? {

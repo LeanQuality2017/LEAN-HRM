@@ -52,7 +52,13 @@ interface MailAccountRow {
   lastSyncedAt: string | null
   lastSyncStatus: string
   lastSyncError: string | null
+  unreadCount: number
   company: { id: string; code: string; name: string }
+}
+
+interface BackgroundSyncInfo {
+  enabled: boolean
+  intervalSeconds: number
 }
 
 interface MailMessageRow {
@@ -65,6 +71,7 @@ interface MailMessageRow {
   ccAddresses: string[]
   subject: string
   hasAttachments: boolean
+  isRead: boolean
   messageDate: string
   syncStatus: string
   company: { id: string; code: string; name: string }
@@ -106,6 +113,11 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
   const [assignedCompanies, setAssignedCompanies] = useState<CompanyOption[]>([])
   const [allCompanies, setAllCompanies] = useState<CompanyOption[]>([])
   const [accounts, setAccounts] = useState<MailAccountRow[]>([])
+  const [totalUnread, setTotalUnread] = useState(0)
+  const [backgroundSync, setBackgroundSync] = useState<BackgroundSyncInfo>({
+    enabled: false,
+    intervalSeconds: 300,
+  })
   const [selectedCompanyId, setSelectedCompanyId] = useState('')
   const [actionMsg, setActionMsg] = useState<string | null>(null)
   const [actionErr, setActionErr] = useState<string | null>(null)
@@ -140,8 +152,8 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
   const connectedAccounts = accounts.filter((a) => a.status === 'CONNECTED')
   const isSuperAdmin = userRole === 'SUPER_ADMIN'
 
-  const loadStatus = useCallback(async () => {
-    setLoadingStatus(true)
+  const loadStatus = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoadingStatus(true)
     setStatusError(null)
     try {
       const res = await fetch('/api/company-mail/status')
@@ -153,6 +165,10 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
       setAssignedCompanies(json.data.assignedCompanies || [])
       setAllCompanies(json.data.allCompanies || [])
       setAccounts(json.data.accounts || [])
+      setTotalUnread(json.data.totalUnread || 0)
+      setBackgroundSync(
+        json.data.backgroundSync || { enabled: false, intervalSeconds: 300 }
+      )
       if (json.data.assignedCompanies?.length > 0 && !selectedCompanyId) {
         setSelectedCompanyId(json.data.assignedCompanies[0].id)
       }
@@ -165,7 +181,7 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Failed to load status')
     } finally {
-      setLoadingStatus(false)
+      if (!options?.silent) setLoadingStatus(false)
     }
   }, [selectedCompanyId, composeForm])
 
@@ -280,6 +296,7 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
   }
 
   async function handleOpenMessage(messageId: string) {
+    const messageBeforeOpen = messages.find((m) => m.id === messageId)
     setLoadingDetail(true)
     setActionErr(null)
     try {
@@ -289,6 +306,12 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
         throw new Error(json.error || 'Failed to load message')
       }
       setViewingDetail(json.data)
+      if (messageBeforeOpen && !messageBeforeOpen.isRead) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? { ...m, isRead: true } : m))
+        )
+        await loadStatus({ silent: true })
+      }
     } catch (err) {
       setActionErr(err instanceof Error ? err.message : 'Failed to load message')
     } finally {
@@ -349,7 +372,7 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
     return (
       <div className="p-6 space-y-3">
         <div className="text-sm text-destructive">{statusError}</div>
-        <Button variant="outline" onClick={loadStatus}>Retry</Button>
+        <Button variant="outline" onClick={() => loadStatus()}>Retry</Button>
       </div>
     )
   }
@@ -428,7 +451,20 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
       {accounts.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Your Connected Mailboxes</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="text-base">Your Connected Mailboxes</CardTitle>
+                {totalUnread > 0 && (
+                  <Badge variant="secondary">{totalUnread} unread</Badge>
+                )}
+              </div>
+              <span className="text-xs text-muted-foreground">
+                Background refresh:{' '}
+                {backgroundSync.enabled
+                  ? `every ${Math.max(1, Math.round(backgroundSync.intervalSeconds / 60))} min`
+                  : 'off'}
+              </span>
+            </div>
           </CardHeader>
           <CardContent>
             <Table>
@@ -437,6 +473,7 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
                   <TableHead>Company</TableHead>
                   <TableHead>Mailbox</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Unread</TableHead>
                   <TableHead>Last Sync</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -450,6 +487,13 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
                       <Badge variant={acc.status === 'CONNECTED' ? 'default' : 'secondary'}>
                         {acc.status}
                       </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {acc.unreadCount > 0 ? (
+                        <Badge variant="secondary">{acc.unreadCount} unread</Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">None</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {acc.lastSyncedAt ? new Date(acc.lastSyncedAt).toLocaleString() : 'Never'}
@@ -572,7 +616,18 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
                     <TableCell className="text-xs">{m.fromAddress}</TableCell>
                     <TableCell className="text-xs">{m.toAddresses.join(', ')}</TableCell>
                     <TableCell className="font-medium">
-                      {m.subject}
+                      {!m.isRead && (
+                        <>
+                          <span
+                            className="mr-2 inline-block h-2 w-2 rounded-full bg-primary align-middle"
+                            aria-hidden="true"
+                          />
+                          <span className="sr-only">Unread: </span>
+                        </>
+                      )}
+                      <span className={m.isRead ? 'font-normal' : 'font-semibold'}>
+                        {m.subject}
+                      </span>
                       {m.hasAttachments ? ' (Attachment)' : ''}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">

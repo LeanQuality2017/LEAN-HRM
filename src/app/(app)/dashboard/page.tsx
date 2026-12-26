@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import { getAuth, getAdministeredCompanyIds } from '@/lib/api-auth'
 import { getDashboardAnnouncements } from '@/lib/announcements'
@@ -18,6 +19,10 @@ import { DashboardCompanyFilter, type DashboardCompanyOption } from './company-f
 import type { AttendanceSeriesPoint } from './attendance-sparkline'
 import { TutorialLauncher } from '@/components/tutorial/tutorial-launcher'
 import { MissionLauncher } from '@/components/tutorial/mission-launcher'
+import { loadOwnerDashboardData } from '@/lib/dashboard/owner-queries'
+import { OwnerDashboard } from './owner-dashboard'
+import { resolveDisplayName } from '@/lib/display-name'
+import { formatGreetingLine, getTimeZoneGreeting } from '@/lib/greeting'
 
 function startOfToday() {
   const d = new Date()
@@ -163,7 +168,12 @@ export default async function DashboardPage({
   const auth = await getAuth()
   if (!auth) redirect('/login')
   const { role, userId, employeeId, name } = auth
-  const firstName = name.split(' ')[0] || 'User'
+  const displayName = resolveDisplayName({
+    preferredName: auth.preferredName ?? null,
+    firstName: auth.firstName ?? null,
+    name: auth.name ?? name,
+    email: auth.email ?? null,
+  })
   const todayLabel = fmtDate(new Date())
 
   const isSuperAdmin = role === 'SUPER_ADMIN'
@@ -177,12 +187,12 @@ export default async function DashboardPage({
 
   const loadAvailableCompanies = async (): Promise<{
     administeredCids: string[]
-    availableCompanies: (DashboardCompanyOption & { type: string })[]
+    availableCompanies: (DashboardCompanyOption & { type: string; timezone?: string | null })[]
   }> => {
     if (isSuperAdmin) {
       const companies = await db.company.findMany({
         where: { isActive: true },
-        select: { id: true, code: true, name: true, type: true },
+        select: { id: true, code: true, name: true, type: true, timezone: true },
         orderBy: { code: 'asc' },
       })
       return { administeredCids: [], availableCompanies: companies }
@@ -192,7 +202,7 @@ export default async function DashboardPage({
       if (cids.length > 0) {
         const companies = await db.company.findMany({
           where: { id: { in: cids }, isActive: true },
-          select: { id: true, code: true, name: true, type: true },
+          select: { id: true, code: true, name: true, type: true, timezone: true },
           orderBy: { code: 'asc' },
         })
         return { administeredCids: cids, availableCompanies: companies }
@@ -202,9 +212,36 @@ export default async function DashboardPage({
     return { administeredCids: [], availableCompanies: [] }
   }
 
+  // ============ SUPER_ADMIN OWNER DASHBOARD (SA-04) ============
+  if (isSuperAdmin) {
+    const [ownerData, ownerNotifs] = await Promise.all([
+      loadOwnerDashboardData(auth, requestedCompanyId || null),
+      db.notification.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 10 }),
+    ])
+    const ownerAnnouncements = await getDashboardAnnouncements(
+      auth,
+      ownerData.selectedCompany?.id ?? null
+    )
+
+    const ownerGreeting = getTimeZoneGreeting(
+      ownerData.selectedCompany?.timezone ?? ownerData.companies[0]?.timezone ?? null
+    )
+
+    return (
+      <OwnerDashboard
+        displayName={displayName}
+        greeting={ownerGreeting}
+        todayLabel={todayLabel}
+        dashboard={ownerData}
+        announcements={ownerAnnouncements}
+        notifications={ownerNotifs}
+      />
+    )
+  }
+
   let companyScopeResult: {
     administeredCids: string[]
-    availableCompanies: (DashboardCompanyOption & { type: string })[]
+    availableCompanies: (DashboardCompanyOption & { type: string; timezone?: string | null })[]
   }
   let notifs: Awaited<ReturnType<typeof db.notification.findMany>> = []
   let announcements: Awaited<ReturnType<typeof getDashboardAnnouncements>> = []
@@ -267,10 +304,10 @@ export default async function DashboardPage({
       // Group access across all companies
       hasInstituteScope = instituteAllowed
       const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, oExit, sCount, plCount, att14, compCounts] = await Promise.all([
-        db.employee.count({ where: { status: 'ACTIVE' } }),
-        db.attendance.count({ where: { date: today, checkIn: { not: null } } }),
+        db.employee.count({ where: { status: 'ACTIVE', ...EXCLUDE_OWNER_EMPLOYEE_WHERE } }),
+        db.attendance.count({ where: { date: today, checkIn: { not: null }, employee: EXCLUDE_OWNER_EMPLOYEE_WHERE } }),
         db.leaveRequest.count({ where: { status: 'PENDING', employee: { userId: { not: auth.userId }, user: { role: { in: ['EMPLOYEE', 'HR', 'COMPANY_ADMIN'] } } } } }),
-        db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today } } }),
+        db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, employee: EXCLUDE_OWNER_EMPLOYEE_WHERE } }),
         db.jobOpening.count({ where: { status: 'OPEN' } }),
         db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] } } }),
         canViewSettlement ? db.fullAndFinalCase.count({ where: { status: { not: FULL_AND_FINAL_STATUS.PAID } } }) : 0,
@@ -281,7 +318,7 @@ export default async function DashboardPage({
         ] } }) : 0,
         db.attendance.groupBy({
           by: ['date'],
-          where: { date: { gte: start14, lt: end14 }, checkIn: { not: null } },
+          where: { date: { gte: start14, lt: end14 }, checkIn: { not: null }, employee: EXCLUDE_OWNER_EMPLOYEE_WHERE },
           _count: { _all: true },
         }),
         db.company.findMany({
@@ -289,7 +326,7 @@ export default async function DashboardPage({
           select: {
             code: true,
             name: true,
-            _count: { select: { assignments: { where: { employee: { status: 'ACTIVE' } } } } },
+            _count: { select: { assignments: { where: { employee: { status: 'ACTIVE', ...EXCLUDE_OWNER_EMPLOYEE_WHERE } } } } },
           },
           orderBy: { code: 'asc' },
         }),
@@ -320,12 +357,12 @@ export default async function DashboardPage({
             : []
 
         const [eCount, tPresent, pLeaves, rReview, oJobs, pApps, oExit, sCount, plCount, att14, compCounts] = await Promise.all([
-          db.employee.count({ where: { status: 'ACTIVE', assignments: { some: { companyId: { in: scopedList } } } } }),
-          db.attendance.count({ where: { date: today, checkIn: { not: null }, companyId: { in: scopedList } } }),
+          db.employee.count({ where: { status: 'ACTIVE', ...EXCLUDE_OWNER_EMPLOYEE_WHERE, assignments: { some: { companyId: { in: scopedList } } } } }),
+          db.attendance.count({ where: { date: today, checkIn: { not: null }, companyId: { in: scopedList }, employee: EXCLUDE_OWNER_EMPLOYEE_WHERE } }),
           leaveRequesterRoles.length > 0
             ? db.leaveRequest.count({ where: { status: 'PENDING', employee: { userId: { not: auth.userId }, user: { role: { in: leaveRequesterRoles } }, assignments: { some: { companyId: { in: scopedList } } } } } })
             : Promise.resolve(0),
-          db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, companyId: { in: scopedList } } }),
+          db.dailyWorkReport.count({ where: { status: 'SUBMITTED', date: { lt: today }, companyId: { in: scopedList }, employee: EXCLUDE_OWNER_EMPLOYEE_WHERE } }),
           db.jobOpening.count({ where: { status: 'OPEN', companyId: { in: scopedList } } }),
           db.jobApplication.count({ where: { status: { in: ['NEW', 'SCREENING'] }, jobOpening: { companyId: { in: scopedList } } } }),
           canViewSettlement
@@ -338,7 +375,7 @@ export default async function DashboardPage({
         ] } }) : 0,
           db.attendance.groupBy({
             by: ['date'],
-            where: { date: { gte: start14, lt: end14 }, checkIn: { not: null }, companyId: { in: scopedList } },
+            where: { date: { gte: start14, lt: end14 }, checkIn: { not: null }, companyId: { in: scopedList }, employee: EXCLUDE_OWNER_EMPLOYEE_WHERE },
             _count: { _all: true },
           }),
           db.company.findMany({
@@ -346,7 +383,7 @@ export default async function DashboardPage({
             select: {
               code: true,
               name: true,
-              _count: { select: { assignments: { where: { employee: { status: 'ACTIVE' } } } } },
+              _count: { select: { assignments: { where: { employee: { status: 'ACTIVE', ...EXCLUDE_OWNER_EMPLOYEE_WHERE } } } } },
             },
             orderBy: { code: 'asc' },
           }),
@@ -438,12 +475,15 @@ export default async function DashboardPage({
     const showCompanyActions = Boolean(
       selectedCompany || ((isSuperAdmin || isCompanyAdminOrHr) && availableCompanies.length > 1)
     )
+    const dashboardGreeting = getTimeZoneGreeting(
+      selectedCompany?.timezone ?? availableCompanies[0]?.timezone ?? null
+    )
 
     return (
       <div className="space-y-6">
         <div data-tour="dashboard-welcome" className="scroll-mt-24">
           <PageHeader
-            title={`Good day, ${firstName}`}
+            title={formatGreetingLine(dashboardGreeting, displayName)}
             description={`${ROLE_LABELS[role]} · ${scopeSubtitle} · ${todayLabel}`}
             actions={
               showTutorialLauncher || showCompanyActions ? (
@@ -593,19 +633,20 @@ export default async function DashboardPage({
   }
 
   // ============ EMPLOYEE DASHBOARD ============
-  const [todayAtt, myLeaves, myReports, latestPayslip, myKpis, recentReports] = employeeId
+  const [attendanceToday, myLeaves, myReports, latestPayslip, myKpis, recentReports] = employeeId
     ? await Promise.all([
         (async () => {
           try {
             const companyId = await resolveAttendanceCompanyId(employeeId)
             const comp = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } })
             const zonedToday = startOfZonedDay(new Date(), comp?.timezone || 'Asia/Kolkata')
-            return await db.attendance.findUnique({
+            const todayAtt = await db.attendance.findUnique({
               where: { employeeId_companyId_date: { employeeId, companyId, date: zonedToday } },
             })
+            return { todayAtt, timeZone: comp?.timezone || null }
           } catch (err) {
             console.error('[attendance-scope]', err)
-            return null
+            return { todayAtt: null, timeZone: null }
           }
         })(),
         db.leaveRequest.count({ where: { employeeId, status: 'PENDING' } }),
@@ -619,7 +660,9 @@ export default async function DashboardPage({
           include: { comments: { include: { user: { select: { name: true } } } } },
         }),
       ])
-    : [null, 0, 0, null, [], []]
+    : [{ todayAtt: null, timeZone: null }, 0, 0, null, [], []]
+  const todayAtt = attendanceToday.todayAtt
+  const employeeTimeZone = attendanceToday.timeZone
 
   const myRequestRows: ActionRow[] = [
     { label: 'Pending leave requests', count: myLeaves, href: '/leaves' },
@@ -658,10 +701,12 @@ export default async function DashboardPage({
     { label: 'Account & Docs', href: '/profile', icon: 'user-circle' },
   ]
 
+  const employeeGreeting = getTimeZoneGreeting(employeeTimeZone)
+
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Good day, ${firstName}`}
+        title={formatGreetingLine(employeeGreeting, displayName)}
         description={`${ROLE_LABELS[role]} · Personal register · ${todayLabel}`}
       />
 

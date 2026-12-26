@@ -1,3 +1,4 @@
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { ApiError, type AuthContext } from '@/lib/api-auth'
@@ -169,16 +170,25 @@ export function parseFinancialYearParam(raw: string | null): number | null {
  * Strictly ignores administrative scopes (UserCompanyScope) and client-supplied employee IDs.
  */
 export async function resolveSalaryZoneContext(
-  auth: Pick<AuthContext, 'userId'>,
+  auth: Pick<AuthContext, 'userId'> & { role?: string },
   requestedCompanyId?: string | null
 ): Promise<SalaryZoneContext> {
+  if (isOwnerRole(auth.role)) {
+    return {
+      hasEmployeeProfile: false,
+      employee: null,
+      companies: [],
+      selectedCompany: null,
+    }
+  }
+
   const employee = await db.employee.findUnique({
     where: { userId: auth.userId },
     select: {
       id: true,
       employeeCode: true,
       designation: true,
-      user: { select: { name: true } },
+      user: { select: { name: true, role: true } },
       assignments: {
         orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
         select: {
@@ -198,7 +208,7 @@ export async function resolveSalaryZoneContext(
     },
   })
 
-  if (!employee) {
+  if (!employee || isOwnerRole(employee.user.role)) {
     return {
       hasEmployeeProfile: false,
       employee: null,

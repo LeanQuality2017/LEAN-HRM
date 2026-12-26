@@ -2,7 +2,11 @@ import { db } from '@/lib/db'
 import { ApiError, handle } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
 import { AUDIT_ACTIONS, COMPANY_MAIL_STATUS, ROLES } from '@/lib/constants'
-import { canAccessMailMessage, requireCompanyMailActor } from '@/lib/company-mail/authz'
+import {
+  isMailboxOwnedByAuth,
+  canAccessMailMessage,
+  requireCompanyMailActor,
+} from '@/lib/company-mail/authz'
 import { ensureValidZohoAccessToken } from '@/lib/company-mail/sync'
 import { fetchZohoMessageContent, resolveZohoSentFolderId } from '@/lib/company-mail/zoho'
 
@@ -29,12 +33,14 @@ export async function GET(
         ccAddresses: true,
         subject: true,
         hasAttachments: true,
+        isRead: true,
         messageDate: true,
         syncStatus: true,
         company: { select: { id: true, code: true, name: true } },
         mailAccount: {
           select: {
             id: true,
+            userId: true,
             employeeId: true,
             mailboxEmail: true,
             status: true,
@@ -56,6 +62,17 @@ export async function GET(
 
     if (auth.role !== ROLES.SUPER_ADMIN && message.mailAccount.status !== COMPANY_MAIL_STATUS.CONNECTED) {
       throw new ApiError(403, 'Forbidden: mailbox is disconnected')
+    }
+
+    let isRead = message.isRead
+    if (!isRead && isMailboxOwnedByAuth(auth, message.mailAccount)) {
+      // Only the mailbox owner opening the message clears the unread badge.
+      // SUPER_ADMIN monitoring an employee mailbox must not alter that state.
+      await db.companyMailMessage.update({
+        where: { id: message.id },
+        data: { isRead: true },
+      })
+      isRead = true
     }
 
     let liveContent: Awaited<ReturnType<typeof fetchZohoMessageContent>> | null = null
@@ -103,6 +120,7 @@ export async function GET(
           ccAddresses: message.ccAddresses,
           subject: message.subject,
           hasAttachments: message.hasAttachments,
+          isRead,
           messageDate: message.messageDate,
           syncStatus: message.syncStatus,
           company: message.company,

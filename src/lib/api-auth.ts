@@ -20,6 +20,9 @@ export interface AuthContext {
   role: string
   employeeId: string | null
   name: string
+  email?: string | null
+  firstName?: string | null
+  preferredName?: string | null
   mustChangePassword?: boolean
 }
 
@@ -32,12 +35,15 @@ export const getLiveUser = cache(async (userId: string) => {
     select: {
       id: true,
       name: true,
+      email: true,
       role: true,
       isActive: true,
       mustChangePassword: true,
       employee: {
         select: {
           id: true,
+          firstName: true,
+          preferredName: true,
         },
       },
     },
@@ -59,6 +65,9 @@ export async function getAuth(): Promise<AuthContext | null> {
     role: liveUser.role,
     employeeId: liveUser.employee?.id ?? null,
     name: liveUser.name ?? '',
+    email: liveUser.email ?? null,
+    firstName: liveUser.employee?.firstName ?? null,
+    preferredName: liveUser.employee?.preferredName ?? null,
     mustChangePassword: Boolean(liveUser.mustChangePassword),
   }
 }
@@ -294,4 +303,25 @@ export async function verifySuperadminStepUp(
     ip,
   }).catch(() => {})
   return user
+}
+
+// Reconfirm the currently authenticated Super Admin's own password for sensitive
+// owner creation and account-control actions. Reuses rate-limited step-up checks
+// and sanitized audit logging.
+export async function reconfirmSuperadminPassword(
+  auth: AuthContext,
+  currentPassword: string,
+  req?: Request
+): Promise<User> {
+  if (auth.role !== ROLES.SUPER_ADMIN) {
+    throw new ApiError(403, 'Forbidden: superadmin credential authorization required')
+  }
+  const actor = await db.user.findUnique({
+    where: { id: auth.userId },
+    select: { email: true, isActive: true, role: true },
+  })
+  if (!actor || !actor.isActive || actor.role !== ROLES.SUPER_ADMIN) {
+    throw new ApiError(401, 'Unauthorized')
+  }
+  return verifySuperadminStepUp(auth, actor.email, currentPassword, req)
 }

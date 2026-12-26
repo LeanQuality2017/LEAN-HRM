@@ -1,3 +1,4 @@
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import {
   requireAuth,
@@ -85,6 +86,7 @@ export async function GET(req: Request) {
       where: {
         year,
         leaveType: { companyId },
+        employee: EXCLUDE_OWNER_EMPLOYEE_WHERE,
       },
       select: {
         employeeId: true,

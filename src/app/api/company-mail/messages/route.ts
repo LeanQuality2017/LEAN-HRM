@@ -97,6 +97,7 @@ export async function GET(req: Request) {
           ccAddresses: true,
           subject: true,
           hasAttachments: true,
+          isRead: true,
           messageDate: true,
           syncStatus: true,
           company: { select: { id: true, code: true, name: true } },

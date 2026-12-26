@@ -11,9 +11,9 @@ export const superAdminDashboardTutorial: TutorialDefinition = {
   steps: [
     {
       id: 'welcome',
-      title: 'Welcome to LEAN CUBE',
+      title: '{{greeting}}, {{displayName}} · Welcome to the Owner Dashboard',
       description:
-        'This quick tour shows how to move around the Super Admin workspace. Use Next and Back, or press Escape to exit at any time.',
+        'This consolidated executive workspace covers all companies (LQS, LKE, YBW). Use the company filter to drill down into one company, or press Escape to exit this tour.',
       target: 'dashboard-welcome',
       route: '/dashboard',
       placement: 'bottom',
@@ -22,7 +22,7 @@ export const superAdminDashboardTutorial: TutorialDefinition = {
       id: 'sidebar',
       title: 'Sidebar navigation',
       description:
-        'Every module lives in the sidebar. On smaller screens, open the menu to reach the same modules.',
+        'Every administrative module lives in the sidebar. Personal employee self-service pages are intentionally excluded from the owner workspace.',
       target: 'sidebar-nav',
       fallbackTarget: 'mobile-menu',
       route: '/dashboard',
@@ -30,48 +30,45 @@ export const superAdminDashboardTutorial: TutorialDefinition = {
     },
     {
       id: 'overview',
-      title: 'Dashboard overview',
+      title: 'Executive KPIs',
       description:
-        'Key totals such as active headcount, today check-ins, leave queue and open positions stay visible at the top.',
+        'Track deduplicated active headcount, today’s attendance, masked monthly payroll expenses, pending approvals, new joiners, probation confirmations, and upcoming exits.',
       target: 'dashboard-kpis',
       route: '/dashboard',
       placement: 'bottom',
     },
     {
-      id: 'employees',
-      title: 'Employee management',
+      id: 'pending-center',
+      title: 'Pending Action Center',
       description:
-        'Employees holds the staff directory, lifecycle records and employment details.',
-      target: 'nav-employees',
-      fallbackTarget: 'mobile-menu',
+        'Review leave approvals, cancellations, salary proposals, employee activations, probation, resignations, profile updates, and Full & Final settlements in one queue.',
+      target: 'dashboard-pending-center',
       route: '/dashboard',
       placement: 'right',
     },
     {
-      id: 'attendance',
-      title: 'Attendance and leave',
+      id: 'company-comparison',
+      title: 'Company comparison',
       description:
-        'Attendance tracks daily check-ins. Leaves handles requests, balances and manager approvals.',
-      target: 'nav-attendance',
-      fallbackTarget: 'mobile-menu',
+        'Compare headcount, attendance, and payroll expenses across LQS, LKE, and YBW, then open any company to manage its details.',
+      target: 'dashboard-company-table',
       route: '/dashboard',
-      placement: 'right',
+      placement: 'left',
     },
     {
-      id: 'payroll',
-      title: 'Payroll',
+      id: 'analytics',
+      title: 'Business analytics',
       description:
-        'Payroll brings together salary runs and settings. Access depends on your role and company scope.',
-      target: 'nav-payroll',
-      fallbackTarget: 'mobile-menu',
+        'Inspect 6-month attendance and payroll expense trends alongside company headcount. Financial amounts stay masked until you click Reveal amounts.',
+      target: 'dashboard-analytics',
       route: '/dashboard',
-      placement: 'right',
+      placement: 'top',
     },
     {
       id: 'notifications',
       title: 'Notifications',
       description:
-        'The bell shows unread updates. Open it to jump to your latest notifications on the dashboard.',
+        'The bell shows administrative alerts and unread updates across your organization.',
       target: 'notifications-bell',
       route: '/dashboard',
       placement: 'bottom',
@@ -80,7 +77,7 @@ export const superAdminDashboardTutorial: TutorialDefinition = {
       id: 'complete',
       title: 'Tour complete',
       description:
-        'You can replay this tour anytime from the Start Tutorial button. Ready to continue?',
+        'Replay this tour anytime from Start Tutorial or open Learn in the header for Explore and Practice guides.',
       target: 'tutorial-start',
       route: '/dashboard',
       placement: 'bottom',

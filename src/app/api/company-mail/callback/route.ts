@@ -3,7 +3,11 @@ import { db } from '@/lib/db'
 import { ApiError, handle } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
 import { AUDIT_ACTIONS, COMPANY_MAIL_STATUS, COMPANY_MAIL_SYNC_STATUS } from '@/lib/constants'
-import { requireActiveEmployeeId, requireCompanyMailActor } from '@/lib/company-mail/authz'
+import {
+  assertCompanyMailCompanyAuthorized,
+  resolveCompanyMailActor,
+} from '@/lib/company-mail/authz'
+import { assertMailboxEmailDomainAllowed } from '@/lib/company-mail/domain-policy'
 import { encryptMailToken, hashOAuthState } from '@/lib/company-mail/crypto'
 import {
   exchangeZohoCode,
@@ -13,8 +17,8 @@ import {
 
 export async function GET(req: Request) {
   return handle(async () => {
-    const auth = await requireCompanyMailActor()
-    const employeeId = await requireActiveEmployeeId(auth)
+    const actor = await resolveCompanyMailActor()
+    const auth = actor.auth
 
     const url = new URL(req.url)
     const oauthError = url.searchParams.get('error')
@@ -41,7 +45,7 @@ export async function GET(req: Request) {
         record.consumedAt !== null ||
         record.expiresAt.getTime() <= now.getTime() ||
         record.userId !== auth.userId ||
-        record.employeeId !== employeeId
+        record.employeeId !== actor.employeeId
       ) {
         throw new ApiError(400, 'Invalid or expired OAuth state')
       }
@@ -63,21 +67,39 @@ export async function GET(req: Request) {
       return record
     })
 
+    await assertCompanyMailCompanyAuthorized(actor, oauthState.companyId)
+
     const region = oauthState.zohoRegion as ZohoRegion
     const tokens = await exchangeZohoCode(code, region)
     const profile = await fetchZohoAccountProfile(tokens.accessToken, region)
 
-    // Prevent shared Zoho mailboxes across different employees
-    const conflictingAccount = await db.companyMailAccount.findFirst({
+    const targetCompany = await db.company.findUnique({
+      where: { id: oauthState.companyId },
+      select: { code: true, isActive: true },
+    })
+    if (!targetCompany || !targetCompany.isActive) {
+      throw new ApiError(403, 'Forbidden: company is not active or out of scope')
+    }
+
+    // Enforce company-specific approved official mail domains BEFORE persisting tokens.
+    assertMailboxEmailDomainAllowed(profile.mailboxEmail, targetCompany.code)
+
+    // Prevent shared Zoho mailboxes across different mailbox owners. The same
+    // owner may keep the same mailbox connected for multiple scoped companies.
+    const connectedSameMailbox = await db.companyMailAccount.findMany({
       where: {
         zohoAccountId: profile.zohoAccountId,
-        employeeId: { not: employeeId },
         status: COMPANY_MAIL_STATUS.CONNECTED,
       },
-      select: { id: true },
+      select: { id: true, userId: true, employeeId: true },
     })
-
-    if (conflictingAccount) {
+    const hasOwnerConflict = connectedSameMailbox.some((account) => {
+      if (actor.employeeId) {
+        return account.employeeId !== actor.employeeId
+      }
+      return !(account.employeeId === null && account.userId === auth.userId)
+    })
+    if (hasOwnerConflict) {
       throw new ApiError(409, 'This Zoho mailbox is already connected by another employee')
     }
 
@@ -85,26 +107,30 @@ export async function GET(req: Request) {
     const refreshTokenEnc = tokens.refreshToken ? encryptMailToken(tokens.refreshToken) : null
     const tokenExpiresAt = new Date(Date.now() + tokens.expiresInSec * 1000)
 
-    const existing = await db.companyMailAccount.findUnique({
-      where: {
-        employeeId_companyId: {
-          employeeId,
-          companyId: oauthState.companyId,
-        },
-      },
-      select: { id: true, refreshTokenEnc: true },
-    })
+    const existing = actor.employeeId
+      ? await db.companyMailAccount.findUnique({
+          where: {
+            employeeId_companyId: {
+              employeeId: actor.employeeId,
+              companyId: oauthState.companyId,
+            },
+          },
+          select: { id: true, refreshTokenEnc: true },
+        })
+      : await db.companyMailAccount.findUnique({
+          where: {
+            userId_companyId: {
+              userId: auth.userId,
+              companyId: oauthState.companyId,
+            },
+          },
+          select: { id: true, refreshTokenEnc: true },
+        })
 
-    const account = await db.companyMailAccount.upsert({
-      where: {
-        employeeId_companyId: {
-          employeeId,
-          companyId: oauthState.companyId,
-        },
-      },
+    const accountUpsertArgs = {
       create: {
         companyId: oauthState.companyId,
-        employeeId,
+        employeeId: actor.employeeId,
         userId: auth.userId,
         zohoAccountId: profile.zohoAccountId,
         zohoRegion: region,
@@ -137,11 +163,32 @@ export async function GET(req: Request) {
         id: true,
         companyId: true,
       },
-    })
+    }
+
+    const account = actor.employeeId
+      ? await db.companyMailAccount.upsert({
+          where: {
+            employeeId_companyId: {
+              employeeId: actor.employeeId,
+              companyId: oauthState.companyId,
+            },
+          },
+          ...accountUpsertArgs,
+        })
+      : await db.companyMailAccount.upsert({
+          where: {
+            userId_companyId: {
+              userId: auth.userId,
+              companyId: oauthState.companyId,
+            },
+          },
+          ...accountUpsertArgs,
+        })
 
     await logAudit(db, auth.userId, AUDIT_ACTIONS.COMPANY_MAIL_CONNECTED, 'CompanyMailAccount', account.id, {
       companyId: account.companyId,
-      employeeId,
+      employeeId: actor.employeeId,
+      mailboxOwnerType: actor.employeeId ? 'EMPLOYEE' : 'INDEPENDENT_SUPER_ADMIN',
       zohoRegion: region,
     })
 

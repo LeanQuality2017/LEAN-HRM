@@ -13,7 +13,7 @@ test.describe('Phase 2 Operations Ledger /dashboard', () => {
 
       const h1 = page.locator('h1')
       await expect(h1).toHaveCount(1)
-      await expect(h1).toContainText(/^Good day,/)
+      await expect(h1).toContainText(/^(Good Morning|Good Afternoon|Good Evening|Welcome back),/)
 
       await expect(page.getByRole('heading', { level: 2, name: 'Needs your action' })).toBeVisible()
       await expect(page.getByRole('heading', { level: 2, name: 'Today' })).toBeVisible()
@@ -45,11 +45,14 @@ test.describe('Phase 2 Operations Ledger /dashboard', () => {
 
       const h1 = page.locator('h1')
       await expect(h1).toHaveCount(1)
-      await expect(h1).toContainText(/^Good day,/)
+      await expect(h1).toHaveText('Owner Dashboard')
+      await expect(
+        page.locator('main p').filter({ hasText: /^(Good Morning|Good Afternoon|Good Evening|Welcome back),/ }).first()
+      ).toBeVisible()
 
-      await expect(page.getByRole('heading', { level: 2, name: 'Needs your action' })).toBeVisible()
-      await expect(page.locator('main a[href="/leaves/approvals"]')).toBeVisible()
-      await expect(page.getByRole('heading', { level: 2, name: 'Today' })).toBeVisible()
+      await expect(page.getByRole('heading', { level: 2, name: 'Pending Action Center' })).toBeVisible()
+      await expect(page.locator('main a[href="/leaves/approvals"]').first()).toBeVisible()
+      await expect(page.getByRole('heading', { level: 2, name: 'Company Comparison' })).toBeVisible()
     })
   })
 
@@ -62,7 +65,7 @@ test.describe('Phase 2 Operations Ledger /dashboard', () => {
 
       const h1 = page.locator('h1')
       await expect(h1).toHaveCount(1)
-      await expect(h1).toContainText(/^Good day,/)
+      await expect(h1).toContainText(/^(Good Morning|Good Afternoon|Good Evening|Welcome back),/)
 
       const main = page.locator('main')
       await expect(main.getByText("Today's Attendance")).toBeVisible()

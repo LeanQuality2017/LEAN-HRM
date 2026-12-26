@@ -34,9 +34,9 @@ import {
 } from '@/components/ui/sidebar'
 
 export interface ShellUser {
-  id: string; name: string; email: string; role: string; employeeCode: string | null
+  id: string; name: string; displayName?: string; email: string; role: string; employeeCode: string | null
 }
-export interface ShellCompany { id: string; name: string; code: string; type: string }
+export interface ShellCompany { id: string; name: string; code: string; type: string; timezone?: string }
 
 const NAV_ICONS: Record<string, LucideIcon> = {
   '/dashboard': LayoutDashboard,
@@ -385,6 +385,15 @@ export function AppShell({
 }) {
   const router = useRouter()
   const pathname = usePathname()
+  const accountDisplayName = user.displayName?.trim() || user.name || 'User'
+  const accountInitials =
+    accountDisplayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => Array.from(w)[0] ?? '')
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'U'
   const [mobileOpen, setMobileOpen] = useState(false)
   const menuButtonRef = useRef<HTMLButtonElement | null>(null)
   const drawerRef = useRef<HTMLElement | null>(null)
@@ -624,14 +633,14 @@ export function AppShell({
                   <Button variant="ghost" className="gap-2 px-2 min-h-11">
                     {/* Preserved bg-teal-100 selector for phase1-ledger-shell.spec.ts */}
                     <span className="w-7 h-7 rounded-full bg-teal-100 text-primary text-xs font-bold flex items-center justify-center">
-                      {user.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}
+                      {accountInitials}
                     </span>
-                    <span className="hidden md:block text-right text-sm leading-tight"><span className="block max-w-[112px] truncate">{user.name}</span><span className="block text-xs font-normal text-muted-foreground">{ROLE_LABELS[user.role]}</span></span>
+                    <span className="hidden md:block text-right text-sm leading-tight"><span className="block max-w-[112px] truncate" title={accountDisplayName}>{accountDisplayName}</span><span className="block text-xs font-normal text-muted-foreground">{ROLE_LABELS[user.role]}</span></span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <DropdownMenuLabel>
-                    <div className="text-sm font-semibold">{user.name}</div>
+                    <div className="text-sm font-semibold">{accountDisplayName}</div>
                     <div className="text-xs text-muted-foreground">{user.email}</div>
                     <div className="mt-1 flex gap-1.5">
                       <Badge className="text-[10px]">{ROLE_LABELS[user.role]}</Badge>

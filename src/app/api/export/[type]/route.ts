@@ -1,3 +1,4 @@
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
@@ -63,7 +64,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ type: st
 
     if (type === 'attendance') {
       header = ['date', 'employeeCode', 'name', 'company', 'checkIn', 'checkOut', 'status', 'source']
-      const where: Prisma.AttendanceWhereInput = {}
+      const where: Prisma.AttendanceWhereInput = {
+        employee: EXCLUDE_OWNER_EMPLOYEE_WHERE,
+      }
       if (scopedIds) {
         where.companyId = { in: scopedIds }
       }

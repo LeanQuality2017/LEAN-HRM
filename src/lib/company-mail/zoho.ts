@@ -301,7 +301,29 @@ export interface ZohoMessageMetadata {
   ccAddresses: string[]
   subject: string
   hasAttachments: boolean
+  isRead: boolean
   messageDate: Date
+}
+
+function parseZohoBoolean(raw: unknown): boolean | null {
+  if (typeof raw === 'boolean') return raw
+  if (typeof raw === 'number') return raw !== 0
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase()
+    if (['true', '1', 'yes'].includes(normalized)) return true
+    if (['false', '0', 'no'].includes(normalized)) return false
+  }
+  return null
+}
+
+function parseZohoReadState(row: Record<string, unknown>): boolean {
+  const direct = parseZohoBoolean(row.isRead ?? row.read)
+  if (direct !== null) return direct
+  const unread = parseZohoBoolean(row.isUnread ?? row.unread)
+  if (unread !== null) return !unread
+  // Provider metadata omitted read state: treat newly discovered mail as unread
+  // until the mailbox owner opens it (SENT is always marked read during sync).
+  return false
 }
 
 function decodeAddressHtmlEntities(value: string): string {
@@ -422,6 +444,7 @@ export async function fetchZohoFolderMessages(
       row.hasAttachment === 1 ||
       row.hasAttachments === true
     )
+    const isRead = parseZohoReadState(row)
 
     results.push({
       zohoMessageId: msgId,
@@ -431,6 +454,7 @@ export async function fetchZohoFolderMessages(
       ccAddresses,
       subject,
       hasAttachments,
+      isRead,
       messageDate,
     })
   }

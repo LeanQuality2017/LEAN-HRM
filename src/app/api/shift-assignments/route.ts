@@ -3,6 +3,7 @@ import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScop
 import { HR_ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, shiftBulkAssignSchema } from '@/lib/validation'
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 
 // GET /api/shift-assignments?shiftId= - list assignments for a shift
 export async function GET(req: Request) {
@@ -58,6 +59,7 @@ export async function POST(req: Request) {
         where: { id: { in: uniqueEmployeeIds } },
         select: {
           id: true,
+          user: { select: { role: true } },
           assignments: { where: { isActive: true }, select: { companyId: true } },
           shiftAssignments: {
             where: { effectiveTo: null },
@@ -68,6 +70,10 @@ export async function POST(req: Request) {
 
       if (employees.length !== uniqueEmployeeIds.length) {
         throw new ApiError(403, 'One or more employees are outside your companies')
+      }
+
+      if (employees.some((emp) => isOwnerRole(emp.user?.role))) {
+        throw new ApiError(403, 'Forbidden: business owner accounts are excluded from shift assignments')
       }
 
       for (const emp of employees) {

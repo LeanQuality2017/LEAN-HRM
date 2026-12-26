@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test'
 const PASSWORD = process.env.E2E_ROLE_PASSWORD || 'UniHR@2026'
 
 const ROLES = [
-  { name: 'SUPER_ADMIN', email: 'superadmin@unihr.test', landing: '/companies', startLabel: 'Start Guided Setup' },
+  { name: 'SUPER_ADMIN', email: 'superadmin@unihr.test', landing: '/dashboard', startLabel: 'Start Guided Setup' },
   { name: 'COMPANY_ADMIN', email: 'cadmin@unihr.test', landing: '/dashboard', startLabel: 'Start Guided Tour' },
   { name: 'HR', email: 'hr.alpha@unihr.test', landing: '/dashboard', startLabel: 'Start Guided Tour' },
   { name: 'EMPLOYEE', email: 'employee@unihr.test', landing: '/dashboard', startLabel: 'Start Guided Tour' },
@@ -36,7 +36,7 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
 }
 
 test.describe('TUT-06 first-login onboarding experience', () => {
-  test('Super Admin login -> /companies -> welcome card -> Start Guided Setup -> resume on refresh', async ({ browser }) => {
+  test('Super Admin login -> /dashboard -> welcome card -> Start Guided Setup -> resume on refresh', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const page = await context.newPage()
     const consoleErrors: string[] = []
@@ -45,7 +45,7 @@ test.describe('TUT-06 first-login onboarding experience', () => {
     })
 
     try {
-      await loginFresh(page, 'superadmin@unihr.test', '/companies')
+      await loginFresh(page, 'superadmin@unihr.test', '/dashboard')
 
       const welcome = page.locator('[data-onboarding-dialog]')
       await expect(welcome).toBeVisible({ timeout: 10_000 })
@@ -83,7 +83,7 @@ test.describe('TUT-06 first-login onboarding experience', () => {
 
     try {
       // 1. Login and click Remind Me Later
-      await loginFresh(page, 'superadmin@unihr.test', '/companies')
+      await loginFresh(page, 'superadmin@unihr.test', '/dashboard')
       const welcome = page.locator('[data-onboarding-dialog]')
       await expect(welcome).toBeVisible({ timeout: 10_000 })
       await welcome.locator('[data-onboarding-action="remind-later"]').click()
@@ -96,7 +96,7 @@ test.describe('TUT-06 first-login onboarding experience', () => {
 
       // Sign out and log in again -> snooze cleared, welcome reappears
       await signOut(page)
-      await loginFresh(page, 'superadmin@unihr.test', '/companies')
+      await loginFresh(page, 'superadmin@unihr.test', '/dashboard')
       await expect(welcome).toBeVisible({ timeout: 10_000 })
 
       // 2. Click Skip Tutorial -> persists across reload AND re-login
@@ -108,7 +108,7 @@ test.describe('TUT-06 first-login onboarding experience', () => {
       await expect(welcome).toHaveCount(0)
 
       await signOut(page)
-      await loginFresh(page, 'superadmin@unihr.test', '/companies')
+      await loginFresh(page, 'superadmin@unihr.test', '/dashboard')
       await page.waitForTimeout(400)
       await expect(welcome).toHaveCount(0)
 

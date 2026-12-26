@@ -1,3 +1,4 @@
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import {
@@ -25,24 +26,32 @@ export async function POST(req: Request) {
     const auth = await requireAuth(['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'])
     const body = validateBody(leaveCreateSchema, await req.json())
 
-    let targetEmployeeId = auth.employeeId
-    if (HR_ROLES.includes(auth.role)) {
-      if (body.employeeId) {
-        targetEmployeeId = body.employeeId
-      } else if (!targetEmployeeId) {
-        const administeredIds = await getAdministeredCompanyIds(auth)
-        const emp = await db.employee.findFirst({
-          where: administeredIds
-            ? { assignments: { some: { companyId: { in: administeredIds }, isActive: true } } }
-            : {},
-        })
-        if (emp) targetEmployeeId = emp.id
-      }
+    let targetEmployeeId = isOwnerRole(auth.role) ? null : auth.employeeId
+    if (HR_ROLES.includes(auth.role) && body.employeeId) {
+      targetEmployeeId = body.employeeId
     }
-    if (!targetEmployeeId) throw new ApiError(400, 'Not an employee account')
+    if (!targetEmployeeId) {
+      throw new ApiError(
+        isOwnerRole(auth.role) ? 403 : 400,
+        isOwnerRole(auth.role)
+          ? 'Emergency on-behalf leave submission requires an explicit employee selection.'
+          : 'Not an employee account'
+      )
+    }
 
     if (!body.leaveTypeId || !body.startDate || !body.endDate || !body.reason) {
       throw new ApiError(400, 'leaveTypeId, startDate, endDate, reason are required')
+    }
+
+    const targetEmployee = await db.employee.findUnique({
+      where: { id: targetEmployeeId },
+      select: { id: true, user: { select: { role: true } } },
+    })
+    if (!targetEmployee) {
+      throw new ApiError(404, 'Employee not found')
+    }
+    if (isOwnerRole(targetEmployee.user.role)) {
+      throw new ApiError(403, 'Forbidden: business owner accounts are excluded from personal leave applications')
     }
 
     const start = new Date(body.startDate)

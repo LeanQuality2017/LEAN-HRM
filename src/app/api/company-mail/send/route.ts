@@ -15,9 +15,9 @@ import {
   sanitizeDocumentFileName,
 } from '@/lib/documents/constants'
 import {
-  assertEmployeeAssignedToCompany,
-  requireActiveEmployeeId,
-  requireCompanyMailActor,
+  assertCompanyMailCompanyAuthorized,
+  isMailboxOwnedByActor,
+  resolveCompanyMailActor,
 } from '@/lib/company-mail/authz'
 import { ensureValidZohoAccessToken } from '@/lib/company-mail/sync'
 import {
@@ -56,8 +56,8 @@ function parseRecipientField(raw: unknown): string[] {
 
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireCompanyMailActor()
-    const employeeId = await requireActiveEmployeeId(auth)
+    const actor = await resolveCompanyMailActor()
+    const auth = actor.auth
 
     const contentType = req.headers.get('content-type') || ''
     let rawPayload: unknown
@@ -118,6 +118,7 @@ export async function POST(req: Request) {
       select: {
         id: true,
         companyId: true,
+        userId: true,
         employeeId: true,
         mailboxEmail: true,
         status: true,
@@ -127,13 +128,13 @@ export async function POST(req: Request) {
     if (!account) {
       throw new ApiError(404, 'Company Mail account not found')
     }
-    if (account.employeeId !== employeeId) {
+    if (!isMailboxOwnedByActor(actor, account)) {
       throw new ApiError(403, 'Forbidden: you can only send mail through your own connected mailbox')
     }
     if (account.status !== COMPANY_MAIL_STATUS.CONNECTED) {
       throw new ApiError(409, 'Mailbox is disconnected or requires re-authentication')
     }
-    await assertEmployeeAssignedToCompany(employeeId, account.companyId)
+    await assertCompanyMailCompanyAuthorized(actor, account.companyId)
 
     const { accessToken, zohoAccountId, zohoRegion } = await ensureValidZohoAccessToken(account.id)
 

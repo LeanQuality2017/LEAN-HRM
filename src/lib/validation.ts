@@ -1010,6 +1010,29 @@ export const userResetPasswordSchema = z.object({
 
 })
 
+export const superAdminPasswordSchema = z
+  .string()
+  .min(12, 'Password must be at least 12 characters with at least one letter and one digit.')
+  .max(256, 'Password cannot exceed 256 characters')
+  .regex(/^(?=.*[a-zA-Z])(?=.*\d)/, 'Password must be at least 12 characters with at least one letter and one digit.')
+
+export const superAdminCreateSchema = z
+  .object({
+    name: nameSchema,
+    email: emailSchema,
+    initialPassword: superAdminPasswordSchema,
+    currentPassword: z.string().min(1, 'Current password is required').max(256),
+  })
+  .strict()
+
+export const userStatusUpdateSchema = z
+  .object({
+    isActive: z.boolean(),
+    currentPassword: z.string().min(1, 'Current password is required').max(256),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict()
+
 
 
 // 23. Work reports

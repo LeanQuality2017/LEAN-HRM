@@ -141,12 +141,12 @@ describe('TUT-07 dual learning modes, step skipping, and v2->v3 migration', () =
     const mission = getMission(SUPER_ADMIN_FRESH_START_MISSION_ID)!
     const transition = computeSkipStepTransition({
       steps: mission.steps,
-      index: 4, // Holidays
+      index: 5, // Holidays (shifted +1 by fs-owner-dashboard)
       completedStepIds: ['fs-companies', 'fs-employment-masters'],
       skippedStepIds: [],
     })
     expect(transition.status).toBe('in_progress')
-    expect(transition.index).toBe(5) // Advances to Leave Types
+    expect(transition.index).toBe(6) // Advances to Leave Types
     expect(transition.skippedStepIds).toEqual(['fs-holidays'])
     expect(transition.completedStepIds).not.toContain('fs-holidays')
   })
@@ -156,22 +156,22 @@ describe('TUT-07 dual learning modes, step skipping, and v2->v3 migration', () =
     const practiceNext = computeNextStepTransition({
       mode: 'practice',
       steps: mission.steps,
-      index: 5, // Leave Types
+      index: 6, // Leave Types (shifted +1 by fs-owner-dashboard)
       completedStepIds: [],
       skippedStepIds: [],
     })
-    expect(practiceNext.index).toBe(6)
+    expect(practiceNext.index).toBe(7)
     expect(practiceNext.completedStepIds).toEqual([])
     expect(practiceNext.status).toBe('in_progress')
 
     const exploreNext = computeNextStepTransition({
       mode: 'explore',
       steps: mission.steps,
-      index: 5,
+      index: 6,
       completedStepIds: [],
       skippedStepIds: [],
     })
-    expect(exploreNext.index).toBe(6)
+    expect(exploreNext.index).toBe(7)
     expect(exploreNext.completedStepIds).toEqual(['fs-leave-types'])
   })
 
@@ -188,7 +188,7 @@ describe('TUT-07 dual learning modes, step skipping, and v2->v3 migration', () =
     const resumed = revalidateMissionResumeState(mission, mission.steps, saved, (s) =>
       s.verify(fakeCtx('/companies'))
     )
-    expect(resumed.index).toBe(5)
+    expect(resumed.index).toBe(6)
     expect(resumed.skippedStepIds).toEqual(['fs-holidays'])
     expect(resumed.completedStepIds).toEqual(['fs-companies', 'fs-shifts'])
   })

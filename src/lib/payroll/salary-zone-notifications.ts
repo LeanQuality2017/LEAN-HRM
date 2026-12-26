@@ -34,7 +34,7 @@ export async function deliverSalaryRevisions(activationDay: string, now = new Da
         ) clock
         WHERE (${companyId}::text IS NULL OR c.id = ${companyId}) AND s.id > ${cursor} AND p.status = 'APPROVED' AND NOT p."isInitialSetup"
           AND p."isDraftComplete" AND s."approvedAt" <= ${now}::timestamp
-          AND u.role IN ('EMPLOYEE','HR','COMPANY_ADMIN','SUPER_ADMIN')
+          AND u.role IN ('EMPLOYEE','HR','COMPANY_ADMIN')
           AND e."joinedAt"::date <= clock.today AND (e."exitDate" IS NULL OR e."exitDate"::date >= clock.today)
           AND s."effectiveFrom" BETWEEN ${activationDay}::date AND clock.today
           AND EXISTS (SELECT 1 FROM "EmployeeCompanyAssignment" a

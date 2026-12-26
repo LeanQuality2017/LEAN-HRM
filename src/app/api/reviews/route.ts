@@ -1,8 +1,10 @@
 import { Prisma } from '@prisma/client'
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
 import { MANAGEMENT_ROLES, REVIEW_STATUS } from '@/lib/constants'
 import { validateBody, reviewsGetQuerySchema, reviewCreateSchema, reviewUpdateSchema } from '@/lib/validation'
+import { resolveDisplayName } from '@/lib/display-name'
 
 // GET /api/reviews - list performance reviews (scoped)
 export async function GET(req: Request) {
@@ -58,9 +60,15 @@ export async function POST(req: Request) {
 
     const emp = await db.employee.findUnique({
       where: { id: body.employeeId },
-      include: { assignments: { where: { isActive: true } } },
+      include: {
+        user: { select: { role: true } },
+        assignments: { where: { isActive: true } },
+      },
     })
     if (!emp) throw new ApiError(404, 'Employee not found')
+    if (isOwnerRole(emp.user.role)) {
+      throw new ApiError(403, 'Forbidden: business owner accounts are excluded from personal performance reviews')
+    }
 
     const scopedIds = await getScopedCompanyIds(auth)
     if (scopedIds) {
@@ -80,10 +88,24 @@ export async function POST(req: Request) {
     const review = await db.performanceReview.create({
       data: { employeeId: body.employeeId, reviewerId: auth.userId, period: body.period, goals: body.goals },
     })
-    const empUser = await db.employee.findUnique({ where: { id: body.employeeId }, select: { userId: true } })
+    const empUser = await db.employee.findUnique({
+      where: { id: body.employeeId },
+      select: {
+        userId: true,
+        firstName: true,
+        preferredName: true,
+        user: { select: { name: true, email: true } },
+      },
+    })
     if (empUser) {
+      const displayName = resolveDisplayName({
+        preferredName: empUser.preferredName,
+        firstName: empUser.firstName,
+        name: empUser.user?.name,
+        email: empUser.user?.email,
+      })
       await db.notification.create({
-        data: { userId: empUser.userId, title: 'New performance review', message: `Review assigned for ${body.period}.`, link: '/performance' },
+        data: { userId: empUser.userId, title: 'New performance review', message: `${displayName}, a new performance review was assigned for ${body.period}.`, link: '/performance' },
       })
     }
     return Response.json({ ok: true, data: review })
@@ -133,10 +155,24 @@ export async function PATCH(req: Request) {
         throw new ApiError(409, 'Completed reviews are immutable')
       }
       const saved = await tx.performanceReview.findUniqueOrThrow({ where: { id } })
-      const emp = await tx.employee.findUnique({ where: { id: saved.employeeId }, select: { userId: true } })
+      const emp = await tx.employee.findUnique({
+        where: { id: saved.employeeId },
+        select: {
+          userId: true,
+          firstName: true,
+          preferredName: true,
+          user: { select: { name: true, email: true } },
+        },
+      })
       if (emp) {
+        const displayName = resolveDisplayName({
+          preferredName: emp.preferredName,
+          firstName: emp.firstName,
+          name: emp.user?.name,
+          email: emp.user?.email,
+        })
         await tx.notification.create({
-          data: { userId: emp.userId, title: 'Review completed', message: `Your ${saved.period} review was completed.`, link: '/performance' },
+          data: { userId: emp.userId, title: 'Review completed', message: `${displayName}, your ${saved.period} review was completed.`, link: '/performance' },
         })
       }
       return saved

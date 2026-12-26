@@ -534,8 +534,15 @@ describe.skipIf(!TEST_DB_URL)('Phase 08B.4D.4C SalaryZone integration (unihr_tes
       await prisma.user.update({ where: { id: hrUserId }, data: { isActive: false } })
       expect((await run()).delivered).toBe(0)
       await prisma.user.update({ where: { id: hrUserId }, data: { isActive: true } })
-      expect(await run()).toEqual({ delivered: 1, batches: 1, morePossible: false })
-      expect(await prisma.notification.count({ where: { userId: hrUserId } })).toBe(i + 1)
+      // SA-03: SUPER_ADMIN owners are excluded from personal salary-revision notifications
+      if (role === 'SUPER_ADMIN') {
+        expect(await run()).toEqual({ delivered: 0, batches: 1, morePossible: false })
+        expect(await prisma.notification.count({ where: { userId: hrUserId } })).toBe(i)
+        await prisma.salaryStructureProposal.update({ where, data: { status: 'CANCELLED' } })
+      } else {
+        expect(await run()).toEqual({ delivered: 1, batches: 1, morePossible: false })
+        expect(await prisma.notification.count({ where: { userId: hrUserId } })).toBe(i + 1)
+      }
       expect(await prisma.notification.count({ where: { userId: neonUserId } })).toBe(0)
     }
     await prisma.user.update({ where: { id: hrUserId }, data: { role: 'HR' } })

@@ -1,3 +1,4 @@
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import {
@@ -42,6 +43,7 @@ export async function POST(
         select: {
           id: true,
           userId: true,
+          user: { select: { role: true } },
           employeeCode: true,
           probationStatus: true,
           assignments: {
@@ -51,6 +53,9 @@ export async function POST(
         },
       })
       if (!employee) throw new ApiError(404, 'Employee not found')
+      if (isOwnerRole(employee.user.role)) {
+        throw new ApiError(403, 'Forbidden: business owner accounts are excluded from resignation workflows')
+      }
 
       const isSelf = auth.userId === employee.userId || auth.employeeId === employee.id
       if (!isSelf) {

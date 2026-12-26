@@ -6,6 +6,7 @@ import { isLoginProvisioned, loginStateLabel } from '@/lib/account'
 import { ROLE_LABELS, ROLES, STAFF_ROLES } from '@/lib/constants'
 import { PageHeader } from '@/components/page-header'
 import { AccountsTable, type AccountRowViewModel } from './accounts-table-columns'
+import { CreateSuperAdminButton } from './actions'
 
 export default async function AccountsPage() {
   const auth = await requirePageAuth([ROLES.SUPER_ADMIN])
@@ -77,12 +78,14 @@ export default async function AccountsPage() {
 
   const provisionedCount = rows.filter((r) => r.loginProvisioned).length
   const pendingCount = rows.length - provisionedCount
+  const independentOwnerCount = rows.filter((r) => r.role === ROLES.SUPER_ADMIN && !r.employee).length
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Accounts"
-        description={`${provisionedCount} provisioned · ${pendingCount} pending login · Super Admin only`}
+        description={`${provisionedCount} provisioned · ${pendingCount} pending login · ${independentOwnerCount} independent owner${independentOwnerCount === 1 ? '' : 's'} · Super Admin only`}
+        actions={<CreateSuperAdminButton />}
       />
 
       <AccountsTable

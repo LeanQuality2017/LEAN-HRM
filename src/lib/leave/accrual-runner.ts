@@ -1,3 +1,4 @@
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { LEAVE_ACCRUAL_ENTRY_TYPE } from '@/lib/constants'
@@ -255,11 +256,12 @@ export async function runMonthlyAccrual({
     await assertLiveAccrualReconciled({ companyId, year, tx })
   }
 
-  // 1. Fetch active employees assigned to company in deterministic order
+  // 1. Fetch active employees assigned to company in deterministic order (exclude SUPER_ADMIN owners)
   const employees = await client.employee.findMany({
     where: {
       status: 'ACTIVE',
       assignments: { some: { companyId } },
+      ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
     },
     select: {
       id: true,
@@ -873,6 +875,7 @@ export async function backfillLeaveBalances({
     where: {
       status: 'ACTIVE',
       assignments: { some: { companyId } },
+      ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
     },
     select: { id: true },
   })

@@ -13,6 +13,7 @@ import {
   type ResolvedShift,
 } from '@/lib/attendance'
 import { getCompanyDayStatus } from '@/lib/calendar'
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { startOfZonedDay } from '@/lib/shared/timezone'
 import { isAttendanceLocked } from '@/lib/attendance/lock'
 
@@ -74,11 +75,17 @@ export async function POST(req: Request) {
     try {
       const emp = await db.employee.findUnique({
         where: { employeeCode: punch.employeeCode },
-        include: { assignments: true },
+        include: { assignments: true, user: { select: { role: true } } },
       })
 
       if (!emp) {
         errors.push({ employeeCode: punch.employeeCode, index: i, reason: 'Employee not found' })
+        skipped++
+        continue
+      }
+
+      if (isOwnerRole(emp.user?.role)) {
+        errors.push({ employeeCode: punch.employeeCode, index: i, reason: 'Owner account excluded from attendance tracking' })
         skipped++
         continue
       }

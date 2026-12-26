@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import Link from 'next/link'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -37,7 +38,11 @@ export default async function ShiftsPage() {
     }),
     db.employee.findMany({
       where: companies.length
-        ? { assignments: { some: { companyId: { in: companyIds } } }, status: 'ACTIVE' }
+        ? {
+            assignments: { some: { companyId: { in: companyIds } } },
+            status: 'ACTIVE',
+            ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
+          }
         : { id: '__none__' },
       select: {
         id: true,

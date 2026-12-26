@@ -1,3 +1,4 @@
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import {
   requireAuth,
@@ -43,7 +44,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     })
     if (!leave) throw new ApiError(404, 'Leave not found')
 
-    const isOwner = leave.employee.userId === auth.userId
+    const isOwner = leave.employee.userId === auth.userId && !isOwnerRole(auth.role)
     const leaveCompanyId =
       leave.leaveType.companyId ?? leave.employee.assignments[0]?.companyId
     if (!leaveCompanyId) {

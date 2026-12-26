@@ -1,6 +1,6 @@
 import type { MissionDefinition } from '../types'
 
-const ALL_STAFF = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE']
+const NON_OWNER_STAFF = ['COMPANY_ADMIN', 'HR', 'EMPLOYEE']
 const HR_ROLES = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR']
 const ADMIN_ROLES = ['SUPER_ADMIN', 'COMPANY_ADMIN']
 
@@ -10,7 +10,7 @@ export const roleBasedMissions: MissionDefinition[] = [
     id: 'mission-mark-attendance',
     title: 'Daily Attendance Check',
     objective: 'Locate your attendance controls, review records, and check the working calendar.',
-    roles: ALL_STAFF,
+    roles: NON_OWNER_STAFF,
     startRoute: '/dashboard',
     depth: 'navigation',
     category: 'attendance-leave',
@@ -47,7 +47,7 @@ export const roleBasedMissions: MissionDefinition[] = [
     id: 'mission-apply-leave',
     title: 'Leave Balances & Applications',
     objective: 'Open Leaves, launch the Apply Leave dialog, and inspect the live calendar-aware calculation preview without auto-submitting.',
-    roles: ALL_STAFF,
+    roles: NON_OWNER_STAFF,
     startRoute: '/dashboard',
     depth: 'interactive',
     category: 'attendance-leave',
@@ -95,7 +95,7 @@ export const roleBasedMissions: MissionDefinition[] = [
     id: 'mission-submit-work-report',
     title: 'Daily Work Reports (EOD)',
     objective: 'Open Work Reports, launch the Submit EOD Report dialog, and inspect required task/hours fields without auto-submitting.',
-    roles: ALL_STAFF,
+    roles: NON_OWNER_STAFF,
     startRoute: '/dashboard',
     depth: 'interactive',
     category: 'operations',
@@ -141,7 +141,7 @@ export const roleBasedMissions: MissionDefinition[] = [
     id: 'mission-review-salary-zone',
     title: 'Explore SalaryZone',
     objective: 'Navigate to your private self-service salary and payslip area.',
-    roles: ALL_STAFF,
+    roles: NON_OWNER_STAFF,
     startRoute: '/dashboard',
     depth: 'navigation',
     category: 'payroll',
@@ -166,7 +166,7 @@ export const roleBasedMissions: MissionDefinition[] = [
     id: 'mission-update-profile',
     title: 'Profile, Documents & Password',
     objective: 'Visit My Profile to review personal details, employment summary, documents, and password security.',
-    roles: ALL_STAFF,
+    roles: NON_OWNER_STAFF,
     startRoute: '/dashboard',
     depth: 'navigation',
     category: 'account-admin',
@@ -249,17 +249,6 @@ export const roleBasedMissions: MissionDefinition[] = [
     completionTitle: 'Approval queue reviewed',
     completionMessage: 'Always double-check balances and dates before confirming. Tutorials never approve or reject automatically.',
     steps: [
-      {
-        id: 'la-leaves',
-        title: 'Review Leaves page',
-        instruction: 'Open Leaves to see balances and request layout.',
-        hint: 'Available in the sidebar navigation.',
-        action: 'navigate',
-        target: 'nav-leaves',
-        fallbackTarget: 'mobile-menu',
-        route: '/leaves',
-        verify: (ctx) => ctx.matchesRoute('/leaves'),
-      },
       {
         id: 'la-approvals',
         title: 'Open Leave Approvals',

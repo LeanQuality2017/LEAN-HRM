@@ -204,6 +204,8 @@ test.describe('Phase 02C.2C: Student Profile Section-Wise Editing & UI Refinemen
     test('supports section drawers, validation, unsaved guard, real mock PDF lifecycle & directory state', async ({
       page,
     }) => {
+      // Single 9-step walkthrough (multiple drawers, delayed reload test, PDF lifecycle, 3 viewports) exceeds default 60s budget in dev mode.
+      test.setTimeout(120_000)
       const consoleErrors = attachConsoleGuard(page)
 
       // Start from Student Directory with filter + pageSize
@@ -489,7 +491,9 @@ test.describe('Phase 02C.2C: Student Profile Section-Wise Editing & UI Refinemen
 
       // Remove resume with confirmation -> recalculates Resume Readiness & completion
       await page.getByRole('button', { name: 'Remove' }).click()
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+      const removeDocAlert = page.getByRole('alertdialog')
+      await expect(removeDocAlert).toBeVisible()
+      await removeDocAlert.getByRole('button', { name: 'Remove' }).click()
       await expect(page.getByText('Resume pending')).toBeVisible()
       await expect(page.getByText('85%').first()).toBeVisible()
 

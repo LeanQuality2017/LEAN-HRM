@@ -31,8 +31,8 @@ test.describe('TUT-07 dual modes, Leave Types nav fix & step navigator', () => {
     })
 
     try {
-      // 1. Login as Super Admin -> /companies
-      await loginAs(page, 'superadmin@unihr.test', '/companies')
+      // 1. Login as Super Admin -> /dashboard
+      await loginAs(page, 'superadmin@unihr.test', '/dashboard')
 
       // 2. Choose Explore Mode on welcome card and start Fresh Start
       const welcome = page.locator('[data-onboarding-dialog]')
@@ -55,15 +55,15 @@ test.describe('TUT-07 dual modes, Leave Types nav fix & step navigator', () => {
       const leaveTypesNav = page.locator('[data-tour="sidebar-nav"] [data-tour="nav-leave-types"]')
       await expect(leaveTypesNav).toBeVisible()
 
-      // 5. Advance to Leave Accrual (Step 7)
+      // 5. Advance to Leave Accrual (Step 8)
       await panel.locator('[data-mission-next]').click()
       await page.waitForURL((url) => url.pathname === '/settings/leave-accrual', { timeout: 15_000 })
-      await expect(panel).toContainText('7. Review Leave Accrual')
+      await expect(panel).toContainText('8. Review Leave Accrual')
 
-      // 6. Skip Step 7 individually -> continues to Step 8 (does NOT terminate mission)
+      // 6. Skip Step 8 individually -> continues to Step 9 (does NOT terminate mission)
       await panel.locator('[data-mission-skip-step]').click()
       await expect(panel).toBeVisible()
-      await expect(panel).toContainText('8. Register First Employee')
+      await expect(panel).toContainText('9. Register First Employee')
 
       // 7. Open View All Steps and verify Step 7 is marked Skipped, then return to it
       await expect(checklist.locator('[data-step-jump="fs-leave-accrual"]')).toContainText('Skipped')
@@ -75,8 +75,8 @@ test.describe('TUT-07 dual modes, Leave Types nav fix & step navigator', () => {
       //    unfinished steps remain unfinished (never carried over from Explore Mode).
       await panel.locator('[data-mode-switch="practice"]').click()
       await expect(panel).toHaveAttribute('data-learning-mode', 'practice')
-      await expect(panel).toContainText('1 done · 0 skipped · 10 remaining')
-      await expect(panel).toContainText('8. Register First Employee')
+      await expect(panel).toContainText('1 done · 0 skipped · 11 remaining')
+      await expect(panel).toContainText('9. Register First Employee')
 
       // 9. Pause, refresh and resume
       await panel.getByRole('button', { name: 'Pause' }).click()

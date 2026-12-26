@@ -1,3 +1,4 @@
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import {
@@ -59,6 +60,15 @@ export async function GET(req: Request) {
     }
 
     const isPayrollAdmin = auth.role === ROLES.SUPER_ADMIN || auth.role === ROLES.COMPANY_ADMIN
+    if (runId && isPayrollAdmin) {
+      const targetRun = await db.payrollRun.findUnique({
+        where: { id: runId },
+        select: { companyId: true },
+      })
+      if (targetRun) {
+        assertCompanyInScope(targetRun.companyId, scopedIds)
+      }
+    }
     const { page, pageSize, skip } = parsePaginationParams(url)
 
     // Build PayrollLine query filter
@@ -129,8 +139,8 @@ export async function GET(req: Request) {
       }),
     ])
 
-    // If new v2 lines exist, return them with backwards-compatible aliases
-    if (totalLines > 0) {
+    // If new v2 lines exist, or when filtering by a specific V2 runId, never fall back to legacy rows
+    if (totalLines > 0 || runId) {
       const serialized = lines.map((l) => {
         const { basic, allowances } = parseEarningsBreakdown(l.componentBreakdown)
         return {
@@ -266,7 +276,8 @@ export async function POST(req: Request) {
       throw new ApiError(400, 'Month not yet ended')
     }
 
-    // Idempotency check: re-running for the same company/month/year returns the existing run
+    // Reject duplicate payroll run generation for the same company/month/year.
+    // Authorized draft recalculation happens through recalculateDraftEmployeeLine, not duplicate POST.
     const existingRun = await db.payrollRun.findUnique({
       where: {
         companyId_month_year: {
@@ -275,52 +286,32 @@ export async function POST(req: Request) {
           year,
         },
       },
-      include: {
-        lines: {
-          include: {
-            employee: {
-              select: {
-                employeeCode: true,
-                user: { select: { name: true, email: true } },
-              },
-            },
-          },
-        },
+      select: {
+        id: true,
+        status: true,
       },
     })
 
     if (existingRun) {
-      // LOCKED, PROCESSED, or PAID blocks recompute; DRAFT returns existing run idempotently
-      return Response.json({
-        ok: true,
-        data: {
-          id: existingRun.id,
-          companyId: existingRun.companyId,
-          month: existingRun.month,
-          year: existingRun.year,
-          status: existingRun.status,
-          // money fields: string by contract (serializeMoney)
-          totalGross: serializeMoney(existingRun.totalGross),
-          totalDeductions: serializeMoney(existingRun.totalDeductions),
-          totalStatutory: serializeMoney(existingRun.totalStatutory),
-          totalNet: serializeMoney(existingRun.totalNet),
-          created: 0,
-          skipped: [], // array, never omitted
-          skippedCount: existingRun.lines.length,
-          lines: existingRun.lines,
-          isIdempotent: true,
-          recomputeBlocked: existingRun.status !== PAYROLL_STATUS.DRAFT,
-        },
+      const message =
+        existingRun.status === PAYROLL_STATUS.DRAFT
+          ? 'A draft payroll run already exists for this company and period. Recalculate or update the existing draft instead of generating a duplicate.'
+          : `Payroll run already exists for this company and period in ${existingRun.status} status and cannot be regenerated`
+      throw new ApiError(409, message, {
+        code: 'PAYROLL_RUN_EXISTS',
+        existingRunId: existingRun.id,
+        status: existingRun.status,
       })
     }
 
     const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
     const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
 
-    // Query active employees or employees with exitDate >= monthStart assigned to target company
+    // Query active employees or employees with exitDate >= monthStart assigned to target company (exclude SUPER_ADMIN owners)
     const rawEmployees = await db.employee.findMany({
       where: {
         assignments: { some: { companyId: targetCompanyId } },
+        ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
         OR: [
           { status: 'ACTIVE' },
           { exitDate: { gte: monthStart } },
@@ -1486,10 +1477,13 @@ export async function PATCH(req: Request) {
           const employeeIds = freshLines.map((l) => l.employeeId)
           const employees = await tx.employee.findMany({
             where: { id: { in: employeeIds } },
-            select: { id: true, userId: true, user: { select: { email: true, name: true } } },
+            select: { id: true, userId: true, user: { select: { email: true, name: true, role: true } } },
           })
           for (const line of freshLines) {
             const emp = employees.find((e) => e.id === line.employeeId)
+            if (emp?.user?.role === ROLES.SUPER_ADMIN) {
+              continue
+            }
             if (emp?.userId) {
               await tx.notification.create({
                 data: {
@@ -1771,26 +1765,28 @@ export async function PATCH(req: Request) {
       if (nextStatus === PAYROLL_STATUS.PAID && existing.status !== PAYROLL_STATUS.PAID) {
         const emp = await tx.employee.findUnique({
           where: { id: rec.employeeId },
-          select: { userId: true, user: { select: { email: true, name: true } } },
+          select: { userId: true, user: { select: { email: true, name: true, role: true } } },
         })
 
-        if (emp?.userId) {
-          await tx.notification.create({
-            data: {
-              userId: emp.userId,
-              title: 'Salary paid',
-              message: `Salary for ${rec.month}/${rec.year} has been paid.`,
-              link: `/payroll/${rec.id}/slip`,
-            },
-          })
-        }
+        if (emp?.user?.role !== ROLES.SUPER_ADMIN) {
+          if (emp?.userId) {
+            await tx.notification.create({
+              data: {
+                userId: emp.userId,
+                title: 'Salary paid',
+                message: `Salary for ${rec.month}/${rec.year} has been paid.`,
+                link: `/payroll/${rec.id}/slip`,
+              },
+            })
+          }
 
-        if (emp?.user?.email) {
-          paidRecipient = {
-            email: emp.user.email,
-            name: emp.user.name || 'Employee',
-            netPay: serializeMoney(rec.netPay),
-            id: rec.id,
+          if (emp?.user?.email) {
+            paidRecipient = {
+              email: emp.user.email,
+              name: emp.user.name || 'Employee',
+              netPay: serializeMoney(rec.netPay),
+              id: rec.id,
+            }
           }
         }
 

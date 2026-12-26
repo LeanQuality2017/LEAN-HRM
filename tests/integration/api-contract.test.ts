@@ -503,7 +503,13 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
         continue
       }
 
-      const targetRole = resolveTargetRole(expectation)
+      const PERSONAL_SELF_SERVICE_ROUTES = new Set([
+        '/api/attendance/late-marks',
+        '/api/salary-zone',
+      ])
+      const targetRole = PERSONAL_SELF_SERVICE_ROUTES.has(routePath)
+        ? 'EMPLOYEE'
+        : resolveTargetRole(expectation)
       if (currentDbRole !== targetRole) {
         await db.user.update({
           where: { id: userId },

@@ -76,12 +76,31 @@ export function resolveTutorialSteps(
   if (!includesRole(definition.roles, context.role)) return []
   if (!matchesRoute(context.pathname, definition.route)) return []
 
-  return definition.steps.filter((step) => {
-    if ((step.kind ?? 'spotlight') !== 'spotlight') return false
-    if (step.route && !matchesRoute(context.pathname, step.route)) return false
-    if (!includesRole(step.roles, context.role)) return false
-    if (step.isAvailable && !step.isAvailable(context)) return false
-    if (options.isTargetAvailable && !options.isTargetAvailable(step)) return false
-    return true
-  })
+  const displayName = context.displayName?.trim() ?? ''
+  const greeting = context.greeting?.trim() ?? ''
+  const personalizeText = (text: string): string => {
+    if (!text.includes('{{')) return text
+    if (displayName) {
+      const resolvedGreeting = greeting || 'Welcome'
+      return text
+        .replace(/\{\{greeting\}\}/g, resolvedGreeting)
+        .replace(/\{\{displayName\}\}/g, displayName)
+    }
+    return text.replace(/\{\{greeting\}\},\s*\{\{displayName\}\}\s*[·:\u2014-]\s*/g, '')
+  }
+
+  return definition.steps
+    .filter((step) => {
+      if ((step.kind ?? 'spotlight') !== 'spotlight') return false
+      if (step.route && !matchesRoute(context.pathname, step.route)) return false
+      if (!includesRole(step.roles, context.role)) return false
+      if (step.isAvailable && !step.isAvailable(context)) return false
+      if (options.isTargetAvailable && !options.isTargetAvailable(step)) return false
+      return true
+    })
+    .map((step) => ({
+      ...step,
+      title: personalizeText(step.title),
+      description: personalizeText(step.description),
+    }))
 }

@@ -6,7 +6,7 @@ const PASSWORD = process.env.E2E_ROLE_PASSWORD || 'UniHR@2026'
 const AUTH_DIR = path.resolve(process.cwd(), '.playwright/auth')
 
 const ROLE_ACCOUNTS = [
-  { key: 'superadmin', email: 'superadmin@unihr.test', expectedPath: '/companies' },
+  { key: 'superadmin', email: 'superadmin@unihr.test', expectedPath: '/dashboard' },
   { key: 'cadmin', email: 'cadmin@unihr.test', expectedPath: '/dashboard' },
   { key: 'hr-primary', email: 'hr.alpha@unihr.test', expectedPath: '/dashboard' },
   { key: 'hr-ybw', email: 'hr.ybw@unihr.test', expectedPath: '/dashboard' },

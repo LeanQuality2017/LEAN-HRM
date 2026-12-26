@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getAdministeredCompanyIds } from '@/lib/api-auth'
 import { LEAVE_STATUS } from '@/lib/constants'
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import {
   computeAvailableBalance,
   getLeaveYear,
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
     const employeeIdParam = url.searchParams.get('employeeId')
 
     // Determine target employee ID
-    let targetEmployeeId = auth.employeeId
+    let targetEmployeeId = isOwnerRole(auth.role) ? null : auth.employeeId
 
     if (employeeIdParam) {
       if (auth.role === 'EMPLOYEE' && employeeIdParam !== auth.employeeId) {
@@ -33,12 +34,16 @@ export async function GET(req: Request) {
     const employee = await db.employee.findUnique({
       where: { id: targetEmployeeId },
       include: {
+        user: { select: { role: true } },
         assignments: { where: { isActive: true }, select: { companyId: true } },
       },
     })
 
     if (!employee) {
       throw new ApiError(404, 'Employee not found')
+    }
+    if (isOwnerRole(employee.user?.role)) {
+      throw new ApiError(403, 'Forbidden: business owner accounts do not have personal leave balances')
     }
 
     const activeCompanyIds = employee.assignments.map((a) => a.companyId)

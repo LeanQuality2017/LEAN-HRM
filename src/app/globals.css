@@ -531,6 +531,18 @@ body:has([data-slot="sheet-content"][data-state="open"]) [data-toast-viewport] {
   z-index: 40;
 }
 
+/* Keep floating module tutorial prompt clear of the sidebar (expanded & collapsed) */
+@media (min-width: 768px) {
+  body:has([data-slot="sidebar"][data-state="expanded"]) [data-module-guide-prompt] {
+    left: calc(15.5rem + 1rem);
+    max-width: calc(100vw - 15.5rem - 2rem);
+  }
+  body:has([data-slot="sidebar"][data-state="collapsed"]) [data-module-guide-prompt] {
+    left: calc(4rem + 1rem);
+    max-width: calc(100vw - 4rem - 2rem);
+  }
+}
+
 /* Reserve bottom clearance and scroll padding while the floating module guide prompt is visible */
 html:has([data-module-guide-prompt]) {
   scroll-padding-bottom: 5.5rem;

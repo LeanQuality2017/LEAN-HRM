@@ -4,7 +4,7 @@ import { ApiError, handle } from '@/lib/api-auth'
 import { validateBody } from '@/lib/validation'
 import { logAudit } from '@/lib/audit'
 import { AUDIT_ACTIONS, COMPANY_MAIL_STATUS } from '@/lib/constants'
-import { requireActiveEmployeeId, requireCompanyMailActor } from '@/lib/company-mail/authz'
+import { isMailboxOwnedByActor, resolveCompanyMailActor } from '@/lib/company-mail/authz'
 import { decryptMailToken } from '@/lib/company-mail/crypto'
 import { revokeZohoToken, type ZohoRegion } from '@/lib/company-mail/zoho'
 
@@ -14,8 +14,7 @@ const disconnectSchema = z.object({
 
 export async function POST(req: Request) {
   return handle(async () => {
-    const auth = await requireCompanyMailActor()
-    const employeeId = await requireActiveEmployeeId(auth)
+    const actor = await resolveCompanyMailActor()
     const raw = await req.json().catch(() => {
       throw new ApiError(400, 'Invalid JSON body')
     })
@@ -26,6 +25,7 @@ export async function POST(req: Request) {
       select: {
         id: true,
         companyId: true,
+        userId: true,
         employeeId: true,
         zohoRegion: true,
         accessTokenEnc: true,
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     if (!account) {
       throw new ApiError(404, 'Company Mail account not found')
     }
-    if (account.employeeId !== employeeId) {
+    if (!isMailboxOwnedByActor(actor, account)) {
       throw new ApiError(403, 'Forbidden: you can only disconnect your own mailbox')
     }
 
@@ -58,14 +58,16 @@ export async function POST(req: Request) {
         accessTokenEnc: null,
         refreshTokenEnc: null,
         tokenExpiresAt: null,
+        syncLockToken: null,
+        syncLockedAt: null,
         disconnectedAt: new Date(),
         lastSyncError: null,
       },
     })
 
-    await logAudit(db, auth.userId, AUDIT_ACTIONS.COMPANY_MAIL_DISCONNECTED, 'CompanyMailAccount', account.id, {
+    await logAudit(db, actor.auth.userId, AUDIT_ACTIONS.COMPANY_MAIL_DISCONNECTED, 'CompanyMailAccount', account.id, {
       companyId: account.companyId,
-      employeeId,
+      employeeId: actor.employeeId,
     })
 
     return Response.json({ ok: true, data: { disconnected: true } })

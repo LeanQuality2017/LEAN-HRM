@@ -17,9 +17,9 @@ describe('tutorial registry resolution', () => {
       'dashboard-welcome',
       'sidebar-nav',
       'dashboard-kpis',
-      'nav-employees',
-      'nav-attendance',
-      'nav-payroll',
+      'dashboard-pending-center',
+      'dashboard-company-table',
+      'dashboard-analytics',
       'notifications-bell',
       'tutorial-start',
     ])
@@ -32,6 +32,32 @@ describe('tutorial registry resolution', () => {
     if (!tutorial) throw new Error('Missing tutorial')
     const steps = resolveTutorialSteps(tutorial, { role: 'SUPER_ADMIN', pathname: '/dashboard' })
     expect(steps).toHaveLength(tutorial.steps.length)
+  })
+
+  it('personalizes dashboard tutorial introductions and falls back cleanly without identity', () => {
+    const tutorial = getTutorial(SUPER_ADMIN_DASHBOARD_TUTORIAL_ID)
+    if (!tutorial) throw new Error('Missing tutorial')
+
+    const generic = resolveTutorialSteps(tutorial, { role: 'SUPER_ADMIN', pathname: '/dashboard' })
+    expect(generic[0].title).toBe('Welcome to the Owner Dashboard')
+
+    const personalized = resolveTutorialSteps(tutorial, {
+      role: 'SUPER_ADMIN',
+      pathname: '/dashboard',
+      displayName: 'Asha',
+      greeting: 'Good Evening',
+    })
+    expect(personalized[0].title).toBe('Good Evening, Asha · Welcome to the Owner Dashboard')
+
+    const hr = getTutorial('hr-dashboard')
+    if (!hr) throw new Error('Missing HR tutorial')
+    const hrSteps = resolveTutorialSteps(hr, {
+      role: 'HR',
+      pathname: '/dashboard',
+      displayName: 'குமார்',
+      greeting: 'Good Morning',
+    })
+    expect(hrSteps[0].title).toBe('Good Morning, குமார் · HR operations hub')
   })
 
   it('hides tutorials and steps from other roles or routes', () => {
@@ -49,9 +75,9 @@ describe('tutorial registry resolution', () => {
     const steps = resolveTutorialSteps(
       tutorial,
       { role: 'SUPER_ADMIN', pathname: '/dashboard' },
-      { isTargetAvailable: (step) => step.target !== 'nav-payroll' }
+      { isTargetAvailable: (step) => step.target !== 'dashboard-analytics' }
     )
-    expect(steps.map((step) => step.id)).not.toContain('payroll')
+    expect(steps.map((step) => step.id)).not.toContain('analytics')
     expect(steps).toHaveLength(tutorial.steps.length - 1)
   })
 

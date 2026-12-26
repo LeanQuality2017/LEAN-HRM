@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import {
   requireAuth,
@@ -81,10 +82,16 @@ export async function POST(req: Request) {
     const created = await db.$transaction(async (tx) => {
       const employee = await tx.employee.findUnique({
         where: { id: body.employeeId },
-        include: { assignments: { select: { companyId: true } } },
+        include: {
+          user: { select: { role: true } },
+          assignments: { select: { companyId: true } },
+        },
       })
       if (!employee) {
         throw new ApiError(404, 'Employee not found')
+      }
+      if (isOwnerRole(employee.user.role)) {
+        throw new ApiError(403, 'Forbidden: business owner accounts are excluded from Full & Final settlements')
       }
 
       const assignedCompanyIds = employee.assignments.map((a) => a.companyId)

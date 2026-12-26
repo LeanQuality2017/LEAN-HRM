@@ -1,3 +1,4 @@
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { serializeMoney } from './money'
@@ -421,6 +422,7 @@ export async function loadSalaryDirectory(params: {
     companyId: companyFilter,
     employee: {
       status: 'ACTIVE',
+      ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
       ...(trimmedSearch
         ? {
             OR: [
