@@ -6,7 +6,7 @@
 Runs monthly payroll calculations, company pay-rule versioning, salary structure proposals/templates/revisions/exports, private employee SalaryZone payslips, salary-effective notifications, and Full & Final (F&F) exit settlements.
 
 ## Key Entry Points
-- **Payroll engine (`src/lib/payroll/`):** `engine.ts` (`computePayslip`), `attendance.ts`, `rate.ts`, `statutory.ts`, `statutory-config.ts`, `tds.ts`, `money.ts` (`serializeMoney`), `state-machine.ts`, `inputs.ts`, `exceptions.ts`, `readiness.ts`, `recalculate-draft.ts`, `integrity.ts`, `policy.ts`, `cycle.ts`.
+- **Payroll engine (`src/lib/payroll/`):** `engine.ts` (`computePayslip`), `run-service.ts` (`generatePayrollRun`, `transitionPayrollRun`, `transitionLegacyPayroll`, `assertPayrollMonthEnded`), `attendance.ts`, `rate.ts`, `statutory.ts`, `statutory-config.ts`, `tds.ts`, `money.ts` (`serializeMoney`), `state-machine.ts`, `inputs.ts`, `exceptions.ts`, `readiness.ts`, `recalculate-draft.ts`, `integrity.ts`, `policy.ts`, `cycle.ts`.
 - **Salary & self-service (`src/lib/payroll/`):** `salary-structure.ts`, `salary-structure-api.ts`, `salary-directory.ts`, `salary-export.ts`, `salary-export-config.ts`, `salary-visibility.ts`, `salary-zone.ts`, `salary-zone-notifications.ts`, `employee-payslips.ts`, `pdf-builder.ts`, `payslip-doc.ts`.
 - **Settlement (`src/lib/settlement/`):** `case-access.ts`, `case-service.ts`, `final-salary.ts`, `line-items.ts`, `period.ts`, `state.ts`, `totals.ts`, `view.ts`, `labels.ts` + pure math in `src/lib/payroll/settlement.ts`.
 - **Pages:** `/payroll`, `/payroll/[id]/slip`, `/payroll/settlement`, `/payroll/settlement/[id]`, `/salary-zone`, `/salary-zone/payslips/[id]/print`, `/settings/payroll`, `/settings/payroll/salary-structures`.

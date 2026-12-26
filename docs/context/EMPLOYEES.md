@@ -1,6 +1,6 @@
 # Employees (E01–E08) & Lifecycle
 
-**Last verified revision:** `feat/super-admin-owner @ 2d29476` + SA-02–SA-05 (2026-12-24).
+**Last verified revision:** `feat/demo02-tut08` + OPT-01E (`ARCH-02`) (2026-12-26).
 
 ## Purpose
 Manages employee registration, multi-step drafts, login activation invitations, directory search/exports, personal/contact/address profiles, education/experience, employment assignments, probation, resignation, exit clearance, rejoin chains, and centralized owner exclusions.
@@ -23,7 +23,7 @@ Manages employee registration, multi-step drafts, login activation invitations, 
 - **Shared staff:** One `Employee` with multiple `EmployeeCompanyAssignment` rows; deduplicated in consolidated Owner Dashboard headcount.
 
 ## Important Tests
-- `tests/integration/e02a-account-auth.test.ts`, `tests/integration/e07-lifecycle-management.test.ts`, `tests/integration/sa03-owner-exclusions.test.ts`
+- `tests/integration/e02a-account-auth.test.ts`, `tests/integration/e07-lifecycle-management.test.ts`, `tests/integration/sa03-owner-exclusions.test.ts`, `tests/integration/opt01e-employee-architecture.test.ts`
 - `tests/lib/employees/{directory-e08,education-experience-e04,employment-e03,profile-e02d,quick-profile,registration}.test.ts`
 - `e2e/e02c-employee-registration.spec.ts`, `e2e/sa03-owner-exclusions.spec.ts`, `e2e/phase5-employees.spec.ts`
 

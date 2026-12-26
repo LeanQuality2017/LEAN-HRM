@@ -1,11 +1,25 @@
 # Current Task & Checkpoint
 
-**Last updated:** 2026-12-24
-**Active worktree:** `C:\Users\nithi\unihr-worktrees\sa-08-owner-integration` (original `sa-02-super-admin-owner` preserved untouched)
-**Active branch:** `feat/super-admin-owner-pr` (cleanly based on `origin/main @ 0d0e1b6` containing merged PR #57 + GIT-03.7 `f998152`)
-**Last completed task:** **SA-08 — Super Admin Owner Final Integration, Verification & PR**
-**Current task:** Ready for Owner merge review.
-**Next action:** Owner reviews PR against `main`, verifies remote GitHub Actions, and decides merge timing. Do **NOT** auto-merge or run dev/demo/prod migrations.
+**Last updated:** 2026-12-26
+**Active worktree:** `C:\Users\nithi\unihr-worktrees\release-hrms-core-readiness` (original `X:\LEAN-HRM` working tree preserved untouched)
+**Active branch:** `release/hrms-core-readiness` (branched from `origin/main @ 56ad2a0`, reconciled from `feat/demo02-tut08` uncommitted `DEMO-02`, `TUT-08/TUT-08.1`, `SK-01`, `OPT-01A..F`, `DEP-01A`, and `DEP-01B` fixes)
+**Last completed task:** **DEP-01B Phases 1–6** (all 11 Phase 5 verification gates passed; see [`docs/DEPLOYMENT-READINESS.md`](../DEPLOYMENT-READINESS.md) and [`docs/OWNER-INPUT-REQUIRED.md`](../OWNER-INPUT-REQUIRED.md)).
+**Current status:** **DEP-01B PHASES 1–6 COMPLETE — READY FOR PHASE 7 GIT DELIVERY & OWNER REVIEW** on `release/hrms-core-readiness`.
+- **DEP-01B Phase 1 (Recovery & Git Preflight):** DONE — external recovery backup at `C:\Users\nithi\unihr-recovery-backup\dep01b-20261226-160627` (`32/32` SHA-256 verified); confirmed `origin/main @ 56ad2a0` (PR #58) already merged `SA-02..SA-08.2` (`HEAD^{tree}` === `origin/main^{tree}` for `25c7316`), isolating genuinely new uncommitted changes.
+- **DEP-01B Phase 2 (Test DB Isolation on `unihr_test:5433`):** DONE — backed up (`C:\Users\nithi\unihr-recovery-backup\dep01b-unihr-test-orphans-backup.json`) and transactionally deleted `8` orphaned synthetic companies (`LQS`, `LKE`, `YBW` preserved); hardened `beforeAll`/`afterAll` teardowns in `opt01b-logic-hardening`, `opt01e-employee-architecture`, `opt01e-leave-architecture`, and `opt01f-concurrency-interleaving`; verified `2×` Vitest (`4/4` files, `24/24` tests, `3` companies) and `e2e/rbac-and-scoping.spec.ts` (`5/5` PASS).
+- **DEP-01B Phase 3 (CI & Browser Timeout Investigation):** DONE — root-caused GitHub CI run `51910983150` (`api-contract.test.ts:562` failed on unseeded CI DB before `prisma/seed.ts` due to `SUPER_ADMIN` owner exclusion); verified local CI-equivalent checks (`tsc`, `eslint`, unit `177/177` files `1,170/1,170`, integration `79/79` files `413/413`) and `e07` + `l01-1` (`6/6` PASS).
+- **DEP-01B Phase 4 (Release Candidate Reconciliation):** DONE — created `release/hrms-core-readiness` from `56ad2a0`, transferred `52` modified + `30` untracked approved files, fixed `tests/integration/api-contract.test.ts` to seed an active non-owner `EMPLOYEE` (`${PREFIX}staff_user`/`${PREFIX}staff_emp`), verified `npm ci`, `prisma validate`/`generate`, `tsc --noEmit`, `55` migrations, `.dockerignore`, and fail-closed production feature gates.
+- **DEP-01B Phase 5 (Final Release Verification on `unihr_test:5433`, `EMAIL_ENABLED=false`):** DONE — all 11 steps PASS:
+  - `2×` `opt01*` Vitest (`4/4` files, `24/24` tests each, `company_count = 3`) & `2×` affected Playwright (`9/9` passed both runs, `3.0m` each).
+  - `prisma generate`/`validate`/`migrate status` (`55` migrations up to date), `tsc --noEmit`, `npm run lint`, contract/authz (`3/3` files, `4/4` tests).
+  - Full `npm test`: **256/256 files, 1,583/1,583 tests PASS** (`158.48s`).
+  - Full `npx playwright test --workers=1`: uninterrupted **165/165 PASS** (`23.5m`, zero failures).
+  - `npm run build`: **103/103** pages (Next.js 16.4.5 Turbopack, `57s`).
+  - Docker build & smoke test (`unihr-dep01b-smoke:local`): **PASS** (`nextjs` non-root user, `/app/.env*` stripped, `GET /login` `200`, `GET /api/health` `503` fail-closed; container/image removed).
+  - Hygiene & post-run DB check: `git diff --check` PASS (`0`), `unihr_test:5433` = `3` companies (`LKE`, `LQS`, `YBW`).
+- **DEP-01B Phase 6 (Docs & `DEP-01C` Requirements):** DONE — documented GoDaddy domain (`leanqualitysolutions.com`), proposed hostname (`hrms.leanqualitysolutions.com`), unverified GoDaddy Node.js/PostgreSQL compatibility, Zoho Mail usage, Airtel PPPoE CGNAT / pending Dedicated Static Public IPv4, office-network-only access for Employees/HR/Company Admin, and Super Admin remote access + MFA requirements for `DEP-01C` in `docs/DEPLOYMENT-READINESS.md` and `docs/OWNER-INPUT-REQUIRED.md` (no network restrictions implemented in `DEP-01B`).
+**Next queued task:** Phase 7 (`release/hrms-core-readiness` local commits & push) and Owner review of `docs/OWNER-INPUT-REQUIRED.md` & `docs/DEPLOYMENT-READINESS.md` before `DEP-01C` or `OPT-02`.
+**Protected worktree & demo:** `X:\LEAN-HRM` untouched; demo running at `http://localhost:3001` (`unihr_demo:5434`).
 
 ## Preserved Milestones in This Worktree (All Uncommitted)
 - **SA-02 / SA-02.1:** Independent `User`-only `SUPER_ADMIN` creation (`POST /api/users/super-admins`), enable/disable with `FOR UPDATE` last-active owner protection (`PATCH /api/users/[id]/status`), password reconfirmation, role-escalation blocks, isolated `node_modules`.
