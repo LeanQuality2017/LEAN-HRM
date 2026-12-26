@@ -32,6 +32,8 @@ test.describe('Public routes & authentication', () => {
     ])
     expect(authRes.status()).toBe(401)
 
-    await expect(page.getByRole('alert').getByText('Invalid email or password.')).toBeVisible()
+    await expect(
+      page.getByRole('alert').getByText('Invalid email or password, or sign-in is not permitted from this network.')
+    ).toBeVisible()
   })
 })

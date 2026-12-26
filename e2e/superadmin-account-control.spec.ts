@@ -151,7 +151,11 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       await userPage2.getByLabel('Work email').fill(empEmail)
       await userPage2.getByLabel('Password').fill(initialPass)
       await userPage2.getByRole('button', { name: 'Sign in' }).click()
-      await expect(userPage2.getByRole('alert').filter({ hasText: 'Invalid email or password.' })).toBeVisible()
+      await expect(
+        userPage2
+          .getByRole('alert')
+          .filter({ hasText: 'Invalid email or password, or sign-in is not permitted from this network.' })
+      ).toBeVisible()
 
       await userPage2.getByLabel('Password').fill(resetPass)
       await userPage2.getByRole('button', { name: 'Sign in' }).click()

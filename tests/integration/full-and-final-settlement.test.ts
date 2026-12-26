@@ -12,6 +12,9 @@ let currentAuthUser = { id: '', role: 'SUPER_ADMIN', employeeId: null as string 
 vi.mock('next-auth', () => ({
   getServerSession: vi.fn(async () => ({ user: currentAuthUser })),
 }))
+vi.mock('next/headers', () => ({
+  headers: vi.fn(async () => new Headers({ 'x-real-ip': '203.0.113.10' })),
+}))
 
 import { db } from '@/lib/db'
 import { hashPassword } from '@/lib/password'
@@ -964,6 +967,8 @@ describe('Full and final settlement integration (secured workflow)', () => {
     const prevDemo = process.env.ENABLE_DEMO_MODULES
 
     vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('OFFICE_ALLOWED_CIDRS', '203.0.113.10/32')
+    vi.stubEnv('TRUSTED_PROXY_MODE', 'X_REAL_IP')
     delete process.env.ENABLE_PAYROLL
     vi.stubEnv('ENABLE_DEMO_MODULES', 'true')
 
