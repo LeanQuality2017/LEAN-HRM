@@ -54,10 +54,12 @@ const { mockDb, getAuthContext, setAuthContext, getScopedIds, setScopedIds } = v
     },
     attendanceRegularisation: {
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'reg_1' }),
       findFirst: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     employeeShiftAssignment: {
       findFirst: vi.fn(),
@@ -259,6 +261,12 @@ describe('WO-ATT-REG: Attendance Regularisation / Missed Punch Workflow', () => 
         employeeCode: 'EMP-001',
         managerId: 'emp_mgr_1',
       },
+    })
+
+    mockDb.attendanceRegularisation.update.mockResolvedValue({
+      id: 'reg_100',
+      status: 'APPROVED',
+      reviewedById: 'user_mgr_1',
     })
 
     const reviewReq = createJsonRequest(

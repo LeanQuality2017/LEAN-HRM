@@ -33,8 +33,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     latePunchQueue: {
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'lp_1' }),
       update: vi.fn(),
-      updateMany: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     attendance: {
       findUnique: vi.fn(),

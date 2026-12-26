@@ -31,44 +31,70 @@ export async function createAnnouncement(
     throw new ApiError(403, 'Forbidden: companyId required for company administrators')
   }
 
-  const ann = await db.announcement.create({
-    data: {
-      title: body.title,
-      content: body.content,
-      companyId: body.companyId || null,
-      createdById: auth.userId,
-    },
-  })
-
-  // notify relevant active staff users + global SUPER_ADMIN owners (exclude exited assignments and STUDENT accounts)
-  const users = body.companyId
-    ? await db.user.findMany({
-        where: {
-          isActive: true,
-          role: { in: [...STAFF_ROLES] },
-          OR: [
-            { role: ROLES.SUPER_ADMIN },
-            { employee: { assignments: { some: { companyId: body.companyId, isActive: true } } } },
-          ],
-        },
-        select: { id: true },
-      })
-    : await db.user.findMany({
-        where: { isActive: true, role: { in: [...STAFF_ROLES] } },
-        select: { id: true },
-      })
-  if (users.length) {
-    await db.notification.createMany({
-      data: users.map((u) => ({
-        userId: u.id,
-        title: `📢 ${body.title}`,
-        message: body.content.slice(0, 120),
-        link: '/announcements',
-      })),
+  return db.$transaction(async (tx) => {
+    const ann = await tx.announcement.create({
+      data: {
+        title: body.title,
+        content: body.content,
+        companyId: body.companyId || null,
+        createdById: auth.userId,
+      },
     })
-  }
 
-  return ann
+    const timeoutRows = await tx.$queryRaw<Array<{ lockTimeout: string }>>`
+      SELECT current_setting('lock_timeout') AS "lockTimeout"
+    `
+    if (timeoutRows[0]?.lockTimeout === '0') {
+      await tx.$executeRaw`SELECT set_config('lock_timeout', '5000ms', true)`
+    }
+
+    // Lock eligible active recipients FOR KEY SHARE in deterministic id order:
+    // waits for concurrent DELETEs (excluding committed deletions, preserving rolled-back ones)
+    // without blocking ordinary non-key updates.
+    const staffRoles = [...STAFF_ROLES]
+    const users = body.companyId
+      ? await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT u."id"
+          FROM "User" u
+          WHERE u."isActive" = true
+            AND u."role" = ANY(${staffRoles}::text[])
+            AND (
+              u."role" = ${ROLES.SUPER_ADMIN}
+              OR EXISTS (
+                SELECT 1
+                FROM "Employee" e
+                INNER JOIN "EmployeeCompanyAssignment" a ON a."employeeId" = e."id"
+                WHERE e."userId" = u."id"
+                  AND a."companyId" = ${body.companyId}
+                  AND a."isActive" = true
+              )
+            )
+          ORDER BY u."id" ASC
+          FOR KEY SHARE OF u
+        `
+      : await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT u."id"
+          FROM "User" u
+          WHERE u."isActive" = true
+            AND u."role" = ANY(${staffRoles}::text[])
+          ORDER BY u."id" ASC
+          FOR KEY SHARE OF u
+        `
+
+    const recipientIds = Array.from(new Set(users.map((u) => u.id)))
+    if (recipientIds.length > 0) {
+      await tx.notification.createMany({
+        data: recipientIds.map((userId) => ({
+          userId,
+          title: `📢 ${body.title}`,
+          message: body.content.slice(0, 120),
+          link: '/announcements',
+        })),
+      })
+    }
+
+    return ann
+  })
 }
 
 /**

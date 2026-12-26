@@ -175,6 +175,38 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
       },
     })
 
+    // Seed an active non-owner EMPLOYEE so directory/manager routes remain non-empty on an unseeded CI DB
+    // even when userId is acting as SUPER_ADMIN (filtered out by EXCLUDE_OWNER_EMPLOYEE_WHERE).
+    const staffUserId = `${PREFIX}staff_user`
+    await db.user.create({
+      data: {
+        id: staffUserId,
+        email: `${PREFIX}staff@unihr.test`,
+        name: `${PREFIX}Staff`,
+        role: 'EMPLOYEE',
+        passwordHash: 'x',
+        isActive: true,
+      },
+    })
+
+    await db.employee.create({
+      data: {
+        id: `${PREFIX}staff_emp`,
+        userId: staffUserId,
+        employeeCode: `${PREFIX}STAFF`,
+        status: 'ACTIVE',
+        joinedAt: new Date('2025-01-01T00:00:00.000Z'),
+        baseSalary: new Prisma.Decimal('25000.00'),
+        assignments: {
+          create: {
+            companyId: compId,
+            isPrimary: true,
+            isActive: true,
+          },
+        },
+      },
+    })
+
     await db.employeeRegistrationDraft.create({
       data: {
         id: `${PREFIX}employee_draft`,

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
+import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope, parseJsonBody } from '@/lib/api-auth'
 import { HR_ROLES } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { getCompanyDayStatus } from '@/lib/calendar'
@@ -9,14 +9,27 @@ import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shar
 import { perDayRate } from '@/lib/payroll/rate'
 import { resolveCompanyPayRuleForPeriod } from '@/lib/payroll/policy'
 
-const resolveSchema = z.object({
-  action: z.enum(['APPROVE', 'REJECT']),
-  reason: z.string().optional(),
-  creditDays: z.number().refine((val) => val === 0.5 || val === 1, {
-    message: 'creditDays must be 0.5 or 1',
-  }).optional(),
-  amount: z.any().optional(),
-})
+const resolveSchema = z
+  .object({
+    action: z.enum(['APPROVE', 'REJECT']),
+    reason: z.string().optional(),
+    creditDays: z
+      .number()
+      .refine((val) => val === 0.5 || val === 1, {
+        message: 'creditDays must be 0.5 or 1',
+      })
+      .optional(),
+    amount: z.unknown().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.amount !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['amount'],
+        message: 'amount is not accepted; creditDays must be used',
+      })
+    }
+  })
 
 // POST /api/attendance/late-punches/[id]/resolve
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -39,25 +52,26 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(queueItem.companyId, scopedIds)
 
-    const rawJson = await req.json()
-    if (rawJson.amount !== undefined) {
-      throw new ApiError(400, 'amount is not accepted; creditDays must be used')
-    }
-
-    const body = validateBody(resolveSchema, rawJson)
+    const body = validateBody(resolveSchema, await parseJsonBody(req))
 
     if (body.action === 'REJECT') {
       if (!body.reason || body.reason.trim().length === 0) {
         throw new ApiError(400, 'Reason is required to reject a late punch')
       }
-      const updated = await db.latePunchQueue.update({
-        where: { id },
-        data: {
-          status: 'REJECTED',
-          rejectReason: body.reason,
-          resolvedAt: new Date(),
-          resolvedById: auth.userId,
-        },
+      const updated = await db.$transaction(async (tx) => {
+        const claimed = await tx.latePunchQueue.updateMany({
+          where: { id, status: 'PENDING' },
+          data: {
+            status: 'REJECTED',
+            rejectReason: body.reason,
+            resolvedAt: new Date(),
+            resolvedById: auth.userId,
+          },
+        })
+        if (claimed.count === 0) {
+          throw new ApiError(409, 'Late punch record was already resolved')
+        }
+        return tx.latePunchQueue.findUniqueOrThrow({ where: { id } })
       })
       return Response.json({
         ok: true,
@@ -146,15 +160,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       })
       const creditAmount = dailyRate.mul(new Prisma.Decimal(approvedCreditDays)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
 
-      // Mark queue item APPROVED
-      const updatedQueue = await tx.latePunchQueue.update({
-        where: { id },
+      // Atomically claim PENDING queue item inside the transaction before creating PayrollAdjustment
+      const claimed = await tx.latePunchQueue.updateMany({
+        where: { id, status: 'PENDING' },
         data: {
           status: 'APPROVED',
           resolvedAt: new Date(),
           resolvedById: auth.userId,
         },
       })
+      if (claimed.count === 0) {
+        throw new ApiError(409, 'Late punch record was already resolved')
+      }
+      const updatedQueue = await tx.latePunchQueue.findUniqueOrThrow({ where: { id } })
 
       // Target next month
       const targetMonth = (queueItem.targetMonth % 12) + 1

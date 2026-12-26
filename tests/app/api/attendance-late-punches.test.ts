@@ -8,14 +8,16 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
   const db: any = {
     latePunchQueue: {
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'lp_1' }),
       findMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       create: vi.fn(),
     },
     payrollAdjustment: {
       findMany: vi.fn(),
       create: vi.fn(),
-      updateMany: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     calendarOverride: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) },
     holiday: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
@@ -190,9 +192,9 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
     expect(res.status).toBe(200)
     const json = await res.json()
     expect(json.ok).toBe(true)
-    expect(mockDb.latePunchQueue.update).toHaveBeenCalledWith(
+    expect(mockDb.latePunchQueue.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'lp_1' },
+        where: { id: 'lp_1', status: 'PENDING' },
         data: expect.objectContaining({
           status: 'REJECTED',
           rejectReason: 'Not valid punch',
@@ -247,9 +249,9 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
     const json = await res.json()
     expect(json.ok).toBe(true)
 
-    expect(mockDb.latePunchQueue.update).toHaveBeenCalledWith(
+    expect(mockDb.latePunchQueue.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'lp_1' },
+        where: { id: 'lp_1', status: 'PENDING' },
         data: expect.objectContaining({
           status: 'APPROVED',
           resolvedById: 'hr_user',
@@ -349,7 +351,7 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
     // Verify adjustment status was updated to APPLIED
     expect(mockDb.payrollAdjustment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ['adj_1'] } },
+        where: { id: { in: ['adj_1'] }, status: 'PENDING' },
         data: expect.objectContaining({
           status: 'APPLIED',
           appliedRunId: 'run_1',

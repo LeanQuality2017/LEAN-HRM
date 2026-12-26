@@ -13,6 +13,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     latePunchQueue: { updateMany: vi.fn(), update: vi.fn() },
     attendance: { findUnique: vi.fn(), update: vi.fn() },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_id' }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
   return {

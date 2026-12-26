@@ -9,6 +9,7 @@ import { normalizeDateKey, dateKeyToUtcDate } from '@/lib/shared/timezone'
 import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
 import { resolveCompanyPayRuleForPeriod, resolveRegularisationWindowDays } from '@/lib/payroll/policy'
 import { isOwnerRole } from '@/lib/employees/owner-eligibility'
+import { redactErrorForLog } from '@/lib/log-safe'
 
 // GET /api/attendance/regularisation - list regularisation requests
 export async function GET(req: Request) {
@@ -111,7 +112,7 @@ export async function POST(req: Request) {
       try {
         targetCompanyId = await resolveAttendanceCompanyId(auth.employeeId)
       } catch (err) {
-        console.error('[attendance-scope]', err)
+        console.error('[attendance-scope]', redactErrorForLog(err))
         throw new ApiError(400, 'No company assignment found')
       }
     }

@@ -21,10 +21,16 @@ const {
 
   const tx = {
     announcement: {
+      create: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
       findUniqueOrThrow: vi.fn(),
     },
+    notification: {
+      createMany: vi.fn(),
+    },
+    $queryRaw: vi.fn(),
+    $executeRaw: vi.fn().mockResolvedValue(1),
   }
 
   const db = {
@@ -479,7 +485,7 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
   })
 
   describe('service mutations', () => {
-    it('createAnnouncement preserves scope guard, non-tx notification fan-out, and no audit log', async () => {
+    it('createAnnouncement preserves scope guard, transactional FOR KEY SHARE notification fan-out, and no audit log', async () => {
       await expect(
         createAnnouncement(HR_AUTH, ['comp_a'], {
           title: 'Global',
@@ -500,8 +506,10 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
       ).rejects.toMatchObject({ status: 403, message: 'Forbidden: company out of scope' })
 
       const created = makeAnnouncementRow({ companyId: 'comp_a' })
-      mockDb.announcement.create.mockResolvedValue(created)
-      mockDb.user.findMany.mockResolvedValue([{ id: 'u_1' }, { id: 'u_2' }])
+      mockTx.announcement.create.mockResolvedValue(created)
+      mockTx.$queryRaw
+        .mockResolvedValueOnce([{ lockTimeout: '0' }])
+        .mockResolvedValueOnce([{ id: 'u_1' }, { id: 'u_2' }, { id: 'u_1' }])
 
       const res = await createAnnouncement(HR_AUTH, ['comp_a'], {
         title: 'Holiday',
@@ -509,20 +517,9 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
         companyId: 'comp_a',
       })
       expect(res).toBe(created)
-      expect(mockDb.$transaction).not.toHaveBeenCalled()
+      expect(mockDb.$transaction).toHaveBeenCalledTimes(1)
       expect(mockLogAudit).not.toHaveBeenCalled()
-      expect(mockDb.user.findMany).toHaveBeenCalledWith({
-        where: {
-          isActive: true,
-          role: { in: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'] },
-          OR: [
-            { role: 'SUPER_ADMIN' },
-            { employee: { assignments: { some: { companyId: 'comp_a', isActive: true } } } },
-          ],
-        },
-        select: { id: true },
-      })
-      expect(mockDb.notification.createMany).toHaveBeenCalledWith({
+      expect(mockTx.notification.createMany).toHaveBeenCalledWith({
         data: [
           {
             userId: 'u_1',
@@ -541,14 +538,16 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
 
       // Global announcement by SUPER_ADMIN skips createMany when no recipients match
       vi.clearAllMocks()
-      mockDb.announcement.create.mockResolvedValue(makeAnnouncementRow({ companyId: null }))
-      mockDb.user.findMany.mockResolvedValue([])
+      mockTx.announcement.create.mockResolvedValue(makeAnnouncementRow({ companyId: null }))
+      mockTx.$queryRaw
+        .mockResolvedValueOnce([{ lockTimeout: '5000ms' }])
+        .mockResolvedValueOnce([])
       await createAnnouncement(SUPER_AUTH, null, {
         title: 'All Hands',
         content: 'Tomorrow at 10 AM',
         companyId: '',
       })
-      expect(mockDb.announcement.create).toHaveBeenCalledWith({
+      expect(mockTx.announcement.create).toHaveBeenCalledWith({
         data: {
           title: 'All Hands',
           content: 'Tomorrow at 10 AM',
@@ -556,14 +555,7 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
           createdById: 'u_sa',
         },
       })
-      expect(mockDb.user.findMany).toHaveBeenCalledWith({
-        where: {
-          isActive: true,
-          role: { in: ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE'] },
-        },
-        select: { id: true },
-      })
-      expect(mockDb.notification.createMany).not.toHaveBeenCalled()
+      expect(mockTx.notification.createMany).not.toHaveBeenCalled()
     })
 
     it('updateAnnouncement enforces existence/archive/company checks and logs audit in tx', async () => {
@@ -709,7 +701,7 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
       expect(getRes.status).toBe(200)
       expect(await getRes.json()).toMatchObject({ ok: true, data: [{ id: 'ann_1' }] })
 
-      // Preserves malformed JSON throwing into handle() -> 500
+      // Maps malformed JSON throwing into handle() -> 400 (API-01)
       const badJsonRes = await announcementsPOST(
         new Request('http://localhost/api/announcements', {
           method: 'POST',
@@ -717,10 +709,13 @@ describe('Announcements Domain Module (Mocked Unit Tests)', () => {
           body: '{invalid',
         })
       )
-      expect(badJsonRes.status).toBe(500)
+      expect(badJsonRes.status).toBe(400)
 
       const createdRow = makeAnnouncementRow({ id: 'ann_new', companyId: null })
-      mockDb.announcement.create.mockResolvedValue(createdRow)
+      mockTx.announcement.create.mockResolvedValue(createdRow)
+      mockTx.$queryRaw
+        .mockResolvedValueOnce([{ lockTimeout: '0' }])
+        .mockResolvedValueOnce([{ id: 'u_1' }])
       const postRes = await announcementsPOST(
         new Request('http://localhost/api/announcements', {
           method: 'POST',

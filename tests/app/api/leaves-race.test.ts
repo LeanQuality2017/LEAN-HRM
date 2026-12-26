@@ -51,6 +51,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     userCompanyScope: { findMany: vi.fn().mockResolvedValue([{ companyId: 'comp_1' }]) },
     $transaction: vi.fn(async (cb: any) => cb(db)),
     $executeRaw: vi.fn().mockResolvedValue(1),
+    $queryRaw: vi.fn().mockResolvedValue([]),
   }
   return {
     mockDb: db,

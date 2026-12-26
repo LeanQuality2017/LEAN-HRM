@@ -222,6 +222,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           classifiedAt: new Date(),
         }
 
+        // Atomically claim PENDING request inside the transaction before mutating Attendance
+        const claimed = await tx.attendanceRegularisation.updateMany({
+          where: { id, status: 'PENDING' },
+          data: {
+            status: 'APPROVED',
+            reviewedById: auth.userId,
+            reviewedAt: new Date(),
+            reviewComment: body.reviewComment ?? null,
+          },
+        })
+        if (claimed.count === 0) {
+          throw new ApiError(409, 'Regularisation request was already reviewed')
+        }
+
         // Upsert attendance record
         const attRecord = await tx.attendance.upsert({
           where: {
@@ -248,14 +262,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           },
         })
 
-        // Update regularisation request to APPROVED
+        // Link attendanceId on the claimed APPROVED regularisation request
         const updatedReg = await tx.attendanceRegularisation.update({
           where: { id },
           data: {
-            status: 'APPROVED',
-            reviewedById: auth.userId,
-            reviewedAt: new Date(),
-            reviewComment: body.reviewComment ?? null,
             attendanceId: attRecord.id,
           },
         })
@@ -273,9 +283,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
         return { request: updatedReg, attendance: attRecord }
       } else {
-        // REJECT
-        const updatedReg = await tx.attendanceRegularisation.update({
-          where: { id },
+        // REJECT — atomically claim PENDING request
+        const claimed = await tx.attendanceRegularisation.updateMany({
+          where: { id, status: 'PENDING' },
           data: {
             status: 'REJECTED',
             reviewedById: auth.userId,
@@ -283,6 +293,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
             reviewComment: body.reviewComment ?? null,
           },
         })
+        if (claimed.count === 0) {
+          throw new ApiError(409, 'Regularisation request was already reviewed')
+        }
+        const updatedReg = await tx.attendanceRegularisation.findUniqueOrThrow({ where: { id } })
 
         // Append AuditLog entry
         await logAudit(tx, auth.userId, AUDIT_ACTIONS.REGULARISATION_REJECT, 'AttendanceRegularisation', reg.id, {

@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { ATTENDANCE_STATUS, AUDIT_ACTIONS, LEAVE_STATUS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
-import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
+import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
 import { classifyDay, resolveShiftForDate } from '@/lib/attendance'
 import { getCompanyDayStatus } from '@/lib/calendar/resolver'
 import { dateKeyToUtcDate, normalizeDateKey } from '@/lib/shared/timezone'
@@ -164,10 +164,13 @@ export async function executeApprovedLeaveCancellationReconciliation(
       nd = new Date(nd.getTime() + 86400000)
     ) {
       const nDay = dateKeyToUtcDate(normalizeDateKey(nd, timeZone))
+      await lockPayrollRunForDate(tx, leaveCompanyId, nDay)
       await assertAttendanceNotLocked(leaveCompanyId, nDay, tx)
     }
     for (const affKey of reconciled.affectedDates) {
-      await assertAttendanceNotLocked(leaveCompanyId, dateKeyToUtcDate(affKey), tx)
+      const affDay = dateKeyToUtcDate(affKey)
+      await lockPayrollRunForDate(tx, leaveCompanyId, affDay)
+      await assertAttendanceNotLocked(leaveCompanyId, affDay, tx)
     }
 
     const nYear = getLeaveYear(neighbor.startDate)

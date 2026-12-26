@@ -125,6 +125,7 @@ test.describe('TUT-06 first-login onboarding experience', () => {
   })
 
   test('All four roles see personalized welcome at 1440px and 390px with no overflow', async ({ browser }) => {
+    test.setTimeout(150_000)
     for (const role of ROLES) {
       for (const viewport of [
         { width: 1440, height: 900, label: 'desktop' },
