@@ -1,17 +1,16 @@
 # Current Task & Checkpoint
 
-**Last updated:** 2026-12-27
+**Last updated:** 2026-12-28
 **Active worktree:** `C:\Users\nithi\unihr-worktrees\opt02-performance`
 **Active branch:** `feat/opt02-performance` (based on `origin/main @ aa42481`, PR #60 merged)
-**Last completed task:** **OPT-02.1** (Final Performance Regression Closure & Release PR Preparation — logical commits pushed to `feat/opt02-performance`, PR prepared against `main`).
-**Current status:** **OPT-02.1 COMPLETE — STOPPED FOR OWNER REVIEW** (no schema changes, migrations, dependency upgrades, or merges).
+**Last completed task:** **OPT-02.2** (Split `e2e/tut08-ux-refinement.spec.ts` into 8 independent role-based tests; verified `13/13` × 2 and `11/11` in full run; pushed to `origin/feat/opt02-performance`).
+**Current status:** **OPT-02.2 COMPLETE — STOPPED FOR OWNER REVIEW** (no merge; no schema/dep/app-code changes).
 
-## OPT-02.1 Final Verification Summary (`unihr_test:5433`, `EMAIL_ENABLED=false`)
-- **Static gates:** `prisma validate`, `prisma migrate status` (`56` migrations up to date), `tsc --noEmit`, `eslint .`, `git diff --check` — **PASS**.
-- **Full uninterrupted Vitest:** **260/260 files, 1,607/1,607 tests PASS** (`158.70s`, `0` errors).
-- **Full uninterrupted Playwright (`--workers=1`):** **166/167 passed** (`54.8m`; `rbac-and-scoping` HTTP `404` confirmed after removing `companies/loading.tsx`; single `60s` default timeout on `e2e/tut08-ux-refinement.spec.ts:70` `1440px`, `390px` passed in `57.9s`).
-- **Isolated production build (`npx next build`, gates `false`):** **109/109 routes PASS** (`2m 20s`).
-- **Docker production smoke:** **PASS** (`1m 29s`, `uid=1001(nextjs)`, `NO_DOTENV_IN_IMAGE`, `GET /login` `200`, `GET /api/health` `503 {"ok":false,"db":"down"}`, `GET /api/auth/mfa` `401`; container/image removed).
+## OPT-02.2 Final Verification Summary (`unihr_test:5433`, `EMAIL_ENABLED=false`)
+- **Static checks:** `tsc --noEmit`, `eslint e2e/tut08-ux-refinement.spec.ts`, `git diff --check` — **PASS**.
+- **Targeted `tut08-ux-refinement.spec.ts` (2×):** **13/13 PASS** (`4.3m`) and **13/13 PASS** (`4.2m`).
+- **Full uninterrupted Playwright (`--workers=1`):** **172/173 passed** (`1h 3m 18s`; `tut08-ux-refinement` **11/11** PASS; single pre-existing intermittent race in `e2e/superadmin-account-control.spec.ts:75` from `employees-directory.tsx:237-240` `router.refresh()` overwriting filtered search results; diagnostic rerun **5/5** PASS in `3.1m`).
+- **Reused OPT-02.1 evidence (app source/config unchanged):** Vitest **260/260, 1,607/1,607 PASS** (`158.70s`), `prisma validate` & `migrate status` (`56` up to date), `next build` **109/109 PASS**, Docker smoke **PASS**.
 - **Key measured wins ([`docs/OPT-02-PERFORMANCE-AUDIT.md`](../OPT-02-PERFORMANCE-AUDIT.md)):**
   - Total static JS: `4,551,749 B → 3,707,035 B` raw (**`-18.6%`**) | `1,269,349 B → 1,053,467 B` gzip (**`-17.0%`**)
   - Heaviest chunk: `922,900 B → 386,817 B` raw (**`-58.1%`**) / `270,407 B → 101,064 B` gzip (**`-62.6%`**)
