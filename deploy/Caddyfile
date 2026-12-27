@@ -64,5 +64,10 @@ hrm.example.com {
 	# 	format json
 	# }
 
-	reverse_proxy 127.0.0.1:3000
+	reverse_proxy 127.0.0.1:3000 {
+		# Overwrite any untrusted incoming forwarding headers with the authoritative
+		# TCP peer address. Pair with TRUSTED_PROXY_MODE=X_REAL_IP in production.
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+	}
 }

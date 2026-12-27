@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { getClientIp } from '@/lib/rate-limit'
 import {
   normalizeIpAddress,
   parseCidrEntry,
@@ -59,7 +60,31 @@ describe('network-access policy (DEP-01C)', () => {
     expect(isOfficeNetworkEnforced({ NODE_ENV: 'production', NETWORK_ACCESS_POLICY: 'DISABLED' })).toBe(true)
     expect(isOfficeNetworkEnforced({ NODE_ENV: 'development' })).toBe(false)
     expect(isOfficeNetworkEnforced({ NODE_ENV: 'development', NETWORK_ACCESS_POLICY: 'ENFORCE' })).toBe(true)
-    expect(isOfficeNetworkEnforced({ NODE_ENV: 'production', APP_ENV: 'local-demo' })).toBe(false)
+    expect(
+      isOfficeNetworkEnforced({
+        NODE_ENV: 'production',
+        APP_ENV: 'local-demo',
+        NEXTAUTH_URL: 'http://127.0.0.1:3001',
+      })
+    ).toBe(false)
+    expect(
+      isOfficeNetworkEnforced({
+        NODE_ENV: 'production',
+        APP_ENV: 'local-demo',
+        NEXTAUTH_URL: 'https://hrms.example.com',
+      })
+    ).toBe(true)
+    expect(isOfficeNetworkEnforced({ NODE_ENV: 'production', APP_ENV: 'local-demo' })).toBe(true)
+
+    const accidentalDemoInProd = getNetworkAccessConfig({
+      NODE_ENV: 'production',
+      APP_ENV: 'local-demo',
+      NEXTAUTH_URL: 'https://hrms.example.com',
+      OFFICE_ALLOWED_CIDRS: '203.0.113.10/32',
+      TRUSTED_PROXY_MODE: 'X_REAL_IP',
+    })
+    expect(accidentalDemoInProd.enforced).toBe(true)
+    expect(accidentalDemoInProd.configError).toMatch(/APP_ENV=local-demo/)
   })
 
   it('fails closed in production when OFFICE_ALLOWED_CIDRS is missing or invalid', () => {
@@ -125,5 +150,23 @@ describe('network-access policy (DEP-01C)', () => {
     expect(isNetworkPolicyExemptApiPath('/api/auth/change-password', 'POST')).toBe(false)
     expect(isNetworkPolicyExemptApiPath('/api/employees', 'GET')).toBe(false)
     expect(isNetworkPolicyExemptApiPath('/api/export/employees', 'GET')).toBe(false)
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('aligns rate-limit getClientIp with TRUSTED_PROXY_MODE to ignore spoofed forwarding headers', () => {
+    vi.stubEnv('TRUSTED_PROXY_MODE', 'X_REAL_IP')
+    const spoofed = new Headers({
+      'x-forwarded-for': '198.51.100.250',
+      'x-real-ip': '203.0.113.10',
+    })
+    expect(getClientIp(spoofed)).toBe('203.0.113.10')
+
+    const missingRealIp = new Headers({
+      'x-forwarded-for': '198.51.100.250',
+    })
+    expect(getClientIp(missingRealIp)).toBe('127.0.0.1')
   })
 })

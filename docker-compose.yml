@@ -56,13 +56,14 @@ services:
       migrate:
         condition: service_completed_successfully
     ports:
-      # Container always listens on 3000 (the image sets PORT=3000).
-      # APP_PORT only changes the HOST port, so a busy 3000 does not block the deploy:
-      #   APP_PORT=3001 docker compose up -d
-      - "${APP_PORT:-3000}:3000"
+      # Bound to loopback only: all external traffic must enter via the host
+      # reverse proxy (Caddy) so direct-origin requests cannot spoof client IP headers.
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
     env_file:
       - .env
     environment:
+      # Prevent accidental APP_ENV=local-demo bypass from .env in production.
+      - APP_ENV=production
       # Container-internal database. Never the host DATABASE_URL.
       - DATABASE_URL=postgresql://unihr:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD to a strong 32+ character value}@db:5432/unihr?schema=public&sslmode=disable
       # FAIL CLOSED AT STARTUP. src/lib/auth.ts refuses every sign-in when
@@ -71,6 +72,9 @@ services:
       # aborts immediately instead, with this message.
       - NEXTAUTH_URL=${NEXTAUTH_URL:?set NEXTAUTH_URL to the canonical https:// origin, e.g. https://hrm.example.com}
       - NEXTAUTH_SECRET=${NEXTAUTH_SECRET:?set NEXTAUTH_SECRET to 64+ random hex characters}
+      - OFFICE_ALLOWED_CIDRS=${OFFICE_ALLOWED_CIDRS:?set OFFICE_ALLOWED_CIDRS to authorized office IPv4/IPv6 CIDR list}
+      - TRUSTED_PROXY_MODE=${TRUSTED_PROXY_MODE:?set TRUSTED_PROXY_MODE to match reverse proxy header mode (e.g. X_REAL_IP)}
+      - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY:?set MFA_ENCRYPTION_KEY to 64 hex chars or 32-byte base64}
       - BIOMETRIC_API_KEY=${BIOMETRIC_API_KEY:-}
       # Everything else (S3_*, ENABLE_*, ZOHO_*, EMAIL_*, RESEND_API_KEY,
       # COMPANY_MAIL_ENCRYPTION_KEY, DISABLE_MOCK_STORAGE) is passed through from .env

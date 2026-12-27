@@ -231,8 +231,25 @@ export function parseCidrEntry(entry: string): ParsedCidr {
   }
 }
 
+function isIsolatedLocalDemo(env: EnvLike): boolean {
+  if (env.APP_ENV?.trim() !== 'local-demo') return false
+  const rawUrl = env.NEXTAUTH_URL?.trim()
+  if (!rawUrl) return false
+  try {
+    const parsed = new URL(rawUrl)
+    const isLoopbackHost =
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '::1' ||
+      parsed.hostname === '[::1]'
+    return parsed.protocol === 'http:' && isLoopbackHost
+  } catch {
+    return false
+  }
+}
+
 function isProductionRuntime(env: EnvLike): boolean {
-  return env.NODE_ENV === 'production' && env.APP_ENV !== 'local-demo'
+  return env.NODE_ENV === 'production' && !isIsolatedLocalDemo(env)
 }
 
 export function isOfficeNetworkEnforced(env: EnvLike = process.env): boolean {
@@ -255,6 +272,17 @@ export function getNetworkAccessConfig(env: EnvLike = process.env): NetworkAcces
       proxyMode: proxyModeValid ? rawProxyMode : 'DIRECT',
       cidrs: [],
       configError: null,
+    }
+  }
+
+  // Reject accidental APP_ENV=local-demo in non-loopback/production deployments.
+  if (env.NODE_ENV === 'production' && env.APP_ENV?.trim() === 'local-demo') {
+    return {
+      enforced: true,
+      mode: 'ENFORCE',
+      proxyMode: proxyModeValid ? rawProxyMode : 'DIRECT',
+      cidrs: [],
+      configError: 'APP_ENV=local-demo is not permitted in production',
     }
   }
 
