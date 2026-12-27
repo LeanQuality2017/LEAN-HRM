@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from '@/hooks/use-toast'
 import { Loader2, Plus } from 'lucide-react'
 import { FEE_CATEGORIES, FEE_CATEGORY_LABELS, FEE_PAYMENT_METHODS, FEE_REASON_MIN } from '@/lib/constants'
+import { StudentSearchCombobox } from '@/components/institute/students/student-search-combobox'
 
 type StudentOption = { id: string; name: string; code: string }
 type CourseOption = { id: string; name: string; code: string; fee: string }
@@ -42,10 +43,11 @@ const voidFeeSchema = z.object({
 type RecordFeeValues = z.infer<typeof recordFeeSchema>
 type VoidFeeValues = z.infer<typeof voidFeeSchema>
 
-export function RecordFeeButton({ students, courses }: { students: StudentOption[]; courses: CourseOption[] }) {
+export function RecordFeeButton({ students, courses }: { students?: StudentOption[]; courses: CourseOption[] }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
+  const [selectedStudentLabel, setSelectedStudentLabel] = useState<string | null>(null)
   const defaultValues: RecordFeeValues = { studentId: '', courseId: '', category: 'COURSE', amount: '', method: 'CASH', paidAt: '', note: '', reference: '', chequeNo: '', chequeBank: '', chequeDate: '' }
   const { register, control, handleSubmit, reset, setError, clearErrors, formState: { errors, isSubmitting } } = useForm<RecordFeeValues>({
     resolver: zodResolver(recordFeeSchema),
@@ -86,6 +88,7 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
       }
       toast({ title: 'Payment recorded', description: `Receipt ${json.data.receiptNo || json.data.invoiceNo}` })
       setOpen(false)
+      setSelectedStudentLabel(null)
       reset(defaultValues)
       router.refresh()
     } catch (err: unknown) {
@@ -96,7 +99,7 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { setOpen(next); setServerError(null); clearErrors(); if (!next) reset(defaultValues) }}>
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); setServerError(null); clearErrors(); if (!next) { setSelectedStudentLabel(null); reset(defaultValues) } }}>
       <DialogTrigger asChild>
         <Button type="button" data-tour="fee-record-button" className="min-h-11"><Plus className="h-4 w-4 mr-1.5" /> Record Payment</Button>
       </DialogTrigger>
@@ -114,10 +117,25 @@ export function RecordFeeButton({ students, courses }: { students: StudentOption
           <div className="space-y-1.5">
             <Label htmlFor="fee-student">Student</Label>
             <Controller name="studentId" control={control} render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger id="fee-student" name="studentId" className="min-h-11" aria-invalid={Boolean(errors.studentId)}><SelectValue placeholder="Select student" /></SelectTrigger>
-                <SelectContent>{students.map((s) => <SelectItem key={s.id} value={s.id}>{s.code} · {s.name}</SelectItem>)}</SelectContent>
-              </Select>
+              students && students.length > 0 ? (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger id="fee-student" name="studentId" className="min-h-11" aria-invalid={Boolean(errors.studentId)}><SelectValue placeholder="Select student" /></SelectTrigger>
+                  <SelectContent>{students.map((s) => <SelectItem key={s.id} value={s.id}>{s.code} · {s.name}</SelectItem>)}</SelectContent>
+                </Select>
+              ) : (
+                <StudentSearchCombobox
+                  id="fee-student"
+                  name="studentId"
+                  value={field.value}
+                  selectedLabel={selectedStudentLabel}
+                  ariaInvalid={Boolean(errors.studentId)}
+                  placeholder="Search or select student..."
+                  onSelect={(opt) => {
+                    setSelectedStudentLabel(opt ? `${opt.code} · ${opt.name}` : null)
+                    field.onChange(opt?.id ?? '')
+                  }}
+                />
+              )
             )} />
           </div>
           <div className="space-y-1.5">

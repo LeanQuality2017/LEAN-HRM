@@ -32,7 +32,7 @@ import {
   studentCareerPreferenceSchema,
   studentCertificationItemSchema,
   studentSkillItemSchema,
-} from '@/lib/institute/student-validation'
+} from '@/lib/institute/student-schemas'
 import { cn } from '@/lib/utils'
 import {
   FieldWrapper,

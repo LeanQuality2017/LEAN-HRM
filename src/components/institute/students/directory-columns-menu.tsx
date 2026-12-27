@@ -16,7 +16,7 @@ import {
   DIRECTORY_COLUMN_KEYS,
   DIRECTORY_COLUMN_STORAGE_KEY,
   type DirectoryOptionalColumnKey,
-} from '@/lib/institute/student-directory'
+} from '@/lib/institute/student-directory-policy'
 
 export function parseSafeStoredColumns(raw: string | null): DirectoryOptionalColumnKey[] {
   if (!raw) return [...DEFAULT_VISIBLE_DIRECTORY_COLUMNS]

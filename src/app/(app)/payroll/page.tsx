@@ -200,32 +200,24 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   let paidTotal = new Prisma.Decimal('0.00')
   if (isPayrollAdmin) {
     if (totalLinesCount > 0) {
-      const [draftRunsAgg, paidRunsAgg] = await Promise.all([
-        db.payrollRun.aggregate({
-          where: {
-            ...(isSuperAdmin
-              ? {}
-              : administeredCompanyIds && administeredCompanyIds.length > 0
-                ? { companyId: { in: administeredCompanyIds } }
-                : { id: '__none__' }),
-            status: PAYROLL_STATUS.DRAFT,
-          },
-          _sum: { totalNet: true },
-        }),
-        db.payrollRun.aggregate({
-          where: {
-            ...(isSuperAdmin
-              ? {}
-              : administeredCompanyIds && administeredCompanyIds.length > 0
-                ? { companyId: { in: administeredCompanyIds } }
-                : { id: '__none__' }),
-            status: PAYROLL_STATUS.PAID,
-          },
-          _sum: { totalNet: true },
-        }),
-      ])
-      draftTotal = new Prisma.Decimal((draftRunsAgg._sum.totalNet ?? 0).toString())
-      paidTotal = new Prisma.Decimal((paidRunsAgg._sum.totalNet ?? 0).toString())
+      const runsAgg = await db.payrollRun.groupBy({
+        by: ['status'],
+        where: {
+          ...(isSuperAdmin
+            ? {}
+            : administeredCompanyIds && administeredCompanyIds.length > 0
+              ? { companyId: { in: administeredCompanyIds } }
+              : { id: '__none__' }),
+          status: { in: [PAYROLL_STATUS.DRAFT, PAYROLL_STATUS.PAID] },
+        },
+        _sum: { totalNet: true },
+      })
+      draftTotal = new Prisma.Decimal(
+        (runsAgg.find((r) => r.status === PAYROLL_STATUS.DRAFT)?._sum.totalNet ?? 0).toString()
+      )
+      paidTotal = new Prisma.Decimal(
+        (runsAgg.find((r) => r.status === PAYROLL_STATUS.PAID)?._sum.totalNet ?? 0).toString()
+      )
     } else {
       const totalsAgg = await db.payroll.groupBy({
         by: ['status'],
@@ -241,46 +233,69 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     paid: serializeMoney(paidTotal),
   }
 
-  const runsData: PayrollRunData[] = await Promise.all(
-    rawRuns.map(async (r) => {
-      let exceptions: PayrollRunData['exceptions'] = []
-      if (r.status === 'DRAFT') {
+  const rawExceptionsByRunId = new Map<
+    string,
+    Awaited<ReturnType<typeof getUnresolvedAttendanceExceptions>>
+  >()
+  const draftRuns = rawRuns.filter((r) => r.status === 'DRAFT')
+  if (draftRuns.length > 0) {
+    await Promise.all(
+      draftRuns.map(async (r) => {
         try {
-          const rawExceptions = await getUnresolvedAttendanceExceptions(r.companyId, r.month, r.year, db)
-          if (rawExceptions.length > 0) {
-            const empIds = Array.from(new Set(rawExceptions.map((e) => e.employeeId)))
-            const emps = await db.employee.findMany({
-              where: { id: { in: empIds } },
-              select: { id: true, employeeCode: true, user: { select: { name: true } } },
-            })
-            const empMap = new Map(emps.map((e) => [e.id, { code: e.employeeCode, name: e.user.name }]))
-            exceptions = rawExceptions.map((e) => ({
-              ...e,
-              employeeCode: empMap.get(e.employeeId)?.code,
-              employeeName: empMap.get(e.employeeId)?.name,
-            }))
-          }
+          const ex = await getUnresolvedAttendanceExceptions(r.companyId, r.month, r.year, db)
+          rawExceptionsByRunId.set(r.id, ex)
         } catch {
-          exceptions = []
+          rawExceptionsByRunId.set(r.id, [])
         }
-      }
-      return {
-        id: r.id,
-        companyId: r.companyId,
-        companyName: r.company.name,
-        month: r.month,
-        year: r.year,
-        status: r.status,
-        totalNet: Number(r.totalNet),
-        totalGross: Number(r.totalGross),
-        totalDeductions: Number(r.totalDeductions),
-        paymentMode: r.paymentMode,
-        paymentReference: r.paymentReference,
-        paidByName: r.paidBy?.name ?? null,
-        exceptions,
-      }
-    })
+      })
+    )
+  }
+
+  const empLookupMap = new Map<string, { code: string; name: string }>()
+  for (const e of adjEmployees) {
+    empLookupMap.set(e.id, { code: e.employeeCode, name: e.user.name })
+  }
+  const missingEmpIds = Array.from(
+    new Set(
+      Array.from(rawExceptionsByRunId.values())
+        .flat()
+        .map((e) => e.employeeId)
+        .filter((id) => !empLookupMap.has(id))
+    )
   )
+  if (missingEmpIds.length > 0) {
+    const extraEmps = await db.employee.findMany({
+      where: { id: { in: missingEmpIds } },
+      select: { id: true, employeeCode: true, user: { select: { name: true } } },
+    })
+    for (const e of extraEmps) {
+      empLookupMap.set(e.id, { code: e.employeeCode, name: e.user.name })
+    }
+  }
+
+  const runsData: PayrollRunData[] = rawRuns.map((r) => {
+    const rawExceptions = rawExceptionsByRunId.get(r.id) ?? []
+    const exceptions: PayrollRunData['exceptions'] = rawExceptions.map((e) => ({
+      ...e,
+      employeeCode: empLookupMap.get(e.employeeId)?.code,
+      employeeName: empLookupMap.get(e.employeeId)?.name,
+    }))
+    return {
+      id: r.id,
+      companyId: r.companyId,
+      companyName: r.company.name,
+      month: r.month,
+      year: r.year,
+      status: r.status,
+      totalNet: Number(r.totalNet),
+      totalGross: Number(r.totalGross),
+      totalDeductions: Number(r.totalDeductions),
+      paymentMode: r.paymentMode,
+      paymentReference: r.paymentReference,
+      paidByName: r.paidBy?.name ?? null,
+      exceptions,
+    }
+  })
 
   const adjustmentRows: AdjustmentRow[] = rawAdjustments.map((a) => ({
     id: a.id,

@@ -33,10 +33,18 @@ export default async function EmployeeDetailPage({
   const { id } = await params
   const sp = searchParams ? await searchParams : {}
   const backHref = sanitizeEmployeeReturnTo(sp.returnTo)
-  const employee = await db.employee.findUnique({
-    where: { id },
-    select: EMPLOYEE_PROFILE_SELECT,
-  })
+  const [employee, pendingCount] = await Promise.all([
+    db.employee.findUnique({
+      where: { id },
+      select: EMPLOYEE_PROFILE_SELECT,
+    }),
+    db.employeeProfileChangeRequest.count({
+      where: {
+        employeeId: id,
+        status: PROFILE_CHANGE_REQUEST_STATUS.PENDING,
+      },
+    }),
+  ])
 
   if (!employee) {
     notFound()
@@ -65,13 +73,6 @@ export default async function EmployeeDetailPage({
     currentAddress: profile.currentAddress,
     sameAsPermanent: profile.sameAsPermanent,
     emergencyContacts: profile.emergencyContacts,
-  })
-
-  const pendingCount = await db.employeeProfileChangeRequest.count({
-    where: {
-      employeeId: employee.id,
-      status: PROFILE_CHANGE_REQUEST_STATUS.PENDING,
-    },
   })
 
   const canReviewRequests =

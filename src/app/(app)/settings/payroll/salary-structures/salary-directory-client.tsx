@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -23,11 +24,26 @@ import type {
   SalaryDirectoryTab,
   SalaryTemplateOption,
 } from '@/lib/payroll/salary-directory'
-import { ConfigureSalaryDrawer } from './configure-salary-drawer'
-import { ExportSalaryDrawer } from './export-salary-drawer'
-import { ReviewSalaryDrawer } from './review-salary-drawer'
-import { SalaryHistoryDrawer } from './salary-history-drawer'
-import { SalaryTemplatesDrawer } from './salary-templates-drawer'
+const ConfigureSalaryDrawer = dynamic(
+  () => import('./configure-salary-drawer').then((m) => m.ConfigureSalaryDrawer),
+  { ssr: false }
+)
+const ExportSalaryDrawer = dynamic(
+  () => import('./export-salary-drawer').then((m) => m.ExportSalaryDrawer),
+  { ssr: false }
+)
+const ReviewSalaryDrawer = dynamic(
+  () => import('./review-salary-drawer').then((m) => m.ReviewSalaryDrawer),
+  { ssr: false }
+)
+const SalaryHistoryDrawer = dynamic(
+  () => import('./salary-history-drawer').then((m) => m.SalaryHistoryDrawer),
+  { ssr: false }
+)
+const SalaryTemplatesDrawer = dynamic(
+  () => import('./salary-templates-drawer').then((m) => m.SalaryTemplatesDrawer),
+  { ssr: false }
+)
 
 interface CompanyOption {
   id: string
@@ -838,35 +854,41 @@ export function SalaryDirectoryClient({
       </div>
 
       {/* Configure Salary Drawer */}
-      <ConfigureSalaryDrawer
-        open={drawerRow !== null}
-        row={drawerRow}
-        templates={templates}
-        onClose={() => setDrawerRow(null)}
-        onSaved={() => {
-          router.refresh()
-        }}
-      />
+      {drawerRow !== null && (
+        <ConfigureSalaryDrawer
+          open={true}
+          row={drawerRow}
+          templates={templates}
+          onClose={() => setDrawerRow(null)}
+          onSaved={() => {
+            router.refresh()
+          }}
+        />
+      )}
 
       {/* Salary Review & Approval Drawer */}
-      <ReviewSalaryDrawer
-        open={reviewProposalId !== null}
-        proposalId={reviewProposalId}
-        initialRevealed={revealed}
-        onClose={() => setReviewProposalId(null)}
-        onCompleted={() => {
-          router.refresh()
-        }}
-      />
+      {reviewProposalId !== null && (
+        <ReviewSalaryDrawer
+          open={true}
+          proposalId={reviewProposalId}
+          initialRevealed={revealed}
+          onClose={() => setReviewProposalId(null)}
+          onCompleted={() => {
+            router.refresh()
+          }}
+        />
+      )}
 
       {/* Salary Revision History Drawer */}
-      <SalaryHistoryDrawer
-        open={historyTarget !== null}
-        companyId={historyTarget?.companyId ?? null}
-        employeeId={historyTarget?.employeeId ?? null}
-        initialRevealed={revealed}
-        onClose={() => setHistoryTarget(null)}
-      />
+      {historyTarget !== null && (
+        <SalaryHistoryDrawer
+          open={true}
+          companyId={historyTarget.companyId}
+          employeeId={historyTarget.employeeId}
+          initialRevealed={revealed}
+          onClose={() => setHistoryTarget(null)}
+        />
+      )}
 
       {/* Salary Templates Management Drawer & Export Drawer */}
       {(() => {
@@ -874,29 +896,33 @@ export function SalaryDirectoryClient({
         if (!selectedCompany) return null
         return (
           <>
-            <SalaryTemplatesDrawer
-              open={templatesOpen}
-              companyId={selectedCompany.id}
-              companyCode={selectedCompany.code}
-              companyName={selectedCompany.name}
-              templates={templates}
-              onClose={() => setTemplatesOpen(false)}
-              onChanged={() => {
-                router.refresh()
-              }}
-            />
-            <ExportSalaryDrawer
-              open={exportOpen}
-              companyId={selectedCompany.id}
-              companyCode={selectedCompany.code}
-              companyName={selectedCompany.name}
-              isSuperAdmin={isSuperAdmin}
-              selectedEmployeeIds={selectedIds}
-              initialScope={exportInitialScope}
-              search={initialSearch}
-              statusFilter={initialStatus}
-              onClose={() => setExportOpen(false)}
-            />
+            {templatesOpen && (
+              <SalaryTemplatesDrawer
+                open={true}
+                companyId={selectedCompany.id}
+                companyCode={selectedCompany.code}
+                companyName={selectedCompany.name}
+                templates={templates}
+                onClose={() => setTemplatesOpen(false)}
+                onChanged={() => {
+                  router.refresh()
+                }}
+              />
+            )}
+            {exportOpen && (
+              <ExportSalaryDrawer
+                open={true}
+                companyId={selectedCompany.id}
+                companyCode={selectedCompany.code}
+                companyName={selectedCompany.name}
+                isSuperAdmin={isSuperAdmin}
+                selectedEmployeeIds={selectedIds}
+                initialScope={exportInitialScope}
+                search={initialSearch}
+                statusFilter={initialStatus}
+                onClose={() => setExportOpen(false)}
+              />
+            )}
           </>
         )
       })()}

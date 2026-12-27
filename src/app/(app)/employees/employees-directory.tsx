@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import {
   ArrowDown,
@@ -12,9 +13,12 @@ import {
   ChevronsRight,
   Columns3,
   Download,
+  FileText,
   Loader2,
+  Pencil,
   Search,
   SlidersHorizontal,
+  User,
   X,
 } from 'lucide-react'
 import {
@@ -68,13 +72,27 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { StatusBadge } from '@/components/status-badge'
-import { EmployeeQuickProfileButton } from '@/components/employee-quick-profile-dialog'
 import {
   ManagerSearchCombobox,
   type ManagerOption,
 } from '@/components/employees/manager-search-combobox'
-import { EditEmployeeButton, EmployeeDocumentsButton } from './actions'
 import { toast } from '@/hooks/use-toast'
+
+const EmployeeQuickProfileButton = dynamic(
+  () =>
+    import('@/components/employee-quick-profile-dialog').then(
+      (m) => m.EmployeeQuickProfileButton
+    ),
+  { ssr: false }
+)
+const EmployeeDocumentsButton = dynamic(
+  () => import('./actions').then((m) => m.EmployeeDocumentsButton),
+  { ssr: false }
+)
+const EditEmployeeButton = dynamic(
+  () => import('./actions').then((m) => m.EditEmployeeButton),
+  { ssr: false }
+)
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -90,6 +108,9 @@ function EmployeeAvatar({ row }: { row: EmployeeDirectoryRow }) {
       <img
         src={`/api/employees/${row.id}/photo`}
         alt=""
+        width={32}
+        height={32}
+        decoding="async"
         onError={() => setImgFailed(true)}
         className="size-8 shrink-0 rounded-full border border-border object-cover bg-muted"
       />
@@ -167,10 +188,22 @@ export function EmployeeDirectoryClient({
   const [selectedManagerOpt, setSelectedManagerOpt] = useState<ManagerOption | null>(
     initialData.filterOptions.selectedManager
   )
+  const [quickProfileTarget, setQuickProfileTarget] = useState<EmployeeDirectoryRow | null>(null)
+  const [documentsTarget, setDocumentsTarget] = useState<EmployeeDirectoryRow | null>(null)
+  const [editTarget, setEditTarget] = useState<EmployeeDirectoryRow | null>(null)
+  const [isMobile, setIsMobile] = useState<boolean | null>(null)
 
   const columnsRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
   const isFirstRender = useRef(true)
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)')
+    const sync = () => setIsMobile(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
 
   // Hydrate column visibility preference from localStorage
   useEffect(() => {
@@ -892,6 +925,7 @@ export function EmployeeDirectoryClient({
       )}
 
       {/* Desktop Table */}
+      {isMobile !== true && (
       <div
         aria-busy={loading}
         className="hidden md:block rounded-xl border border-border bg-card overflow-x-auto"
@@ -991,8 +1025,8 @@ export function EmployeeDirectoryClient({
             </TableRow>
           </TableHeader>
 
-          <TableBody>
-            {loading &&
+          <TableBody className={loading && data.rows.length > 0 ? 'opacity-60 pointer-events-none transition-opacity duration-150' : undefined}>
+            {loading && data.rows.length === 0 &&
               Array.from({ length: Math.min(5, query.pageSize) }).map((_, idx) => (
                 <TableRow key={`skeleton-${idx}`}>
                   <TableCell colSpan={visibleColumns.length + 2}>
@@ -1020,8 +1054,7 @@ export function EmployeeDirectoryClient({
               </TableRow>
             )}
 
-            {!loading &&
-              data.rows.map((row) => {
+            {data.rows.map((row) => {
                 const detailHref = `/employees/${row.id}?returnTo=${encodeURIComponent(returnToUrl)}`
                 return (
                   <TableRow key={row.id}>
@@ -1091,37 +1124,38 @@ export function EmployeeDirectoryClient({
                     )}
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
-                        <EmployeeQuickProfileButton
-                          employee={{
-                            id: row.id,
-                            name: row.name,
-                            employeeCode: row.employeeCode,
-                          }}
-                        />
-                        <EmployeeDocumentsButton
-                          employee={{
-                            id: row.id,
-                            name: row.name,
-                            employeeCode: row.employeeCode,
-                          }}
-                        />
-                        <EditEmployeeButton
-                          companies={data.filterOptions.companies}
-                          canManageRole={canManageRole}
-                          canAssignSuperAdmin={canAssignSuperAdmin}
-                          isPartialScopeAdmin={row.isPartialScopeAdmin}
-                          employee={{
-                            id: row.id,
-                            name: row.name,
-                            phone: row.phone,
-                            role: row.role,
-                            designation: row.designation,
-                            managerId: row.managerId,
-                            managerName: row.managerName,
-                            status: row.status,
-                            companyIds: row.companyIds,
-                          }}
-                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Quick profile for ${row.name}`}
+                          title="Quick profile"
+                          className="min-h-11 min-w-11"
+                          onClick={() => setQuickProfileTarget(row)}
+                        >
+                          <User className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Documents for ${row.name}`}
+                          title="Documents"
+                          className="min-h-11 min-w-11"
+                          onClick={() => setDocumentsTarget(row)}
+                        >
+                          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Edit employee"
+                          className="min-h-11 min-w-11"
+                          onClick={() => setEditTarget(row)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -1130,10 +1164,15 @@ export function EmployeeDirectoryClient({
           </TableBody>
         </Table>
       </div>
+      )}
 
       {/* Mobile Cards */}
-      <div aria-busy={loading} className="space-y-3 md:hidden">
-        {loading &&
+      {isMobile !== false && (
+      <div
+        aria-busy={loading}
+        className={`space-y-3 md:hidden ${loading && data.rows.length > 0 ? 'opacity-60 pointer-events-none transition-opacity duration-150' : ''}`}
+      >
+        {loading && data.rows.length === 0 &&
           Array.from({ length: 3 }).map((_, idx) => (
             <div
               key={`mob-skeleton-${idx}`}
@@ -1156,8 +1195,7 @@ export function EmployeeDirectoryClient({
           </div>
         )}
 
-        {!loading &&
-          data.rows.map((row) => {
+        {data.rows.map((row) => {
             const detailHref = `/employees/${row.id}?returnTo=${encodeURIComponent(returnToUrl)}`
             return (
               <article
@@ -1216,43 +1254,45 @@ export function EmployeeDirectoryClient({
                     ))}
                   </div>
                   <div className="flex items-center gap-1">
-                    <EmployeeQuickProfileButton
-                      employee={{
-                        id: row.id,
-                        name: row.name,
-                        employeeCode: row.employeeCode,
-                      }}
-                    />
-                    <EmployeeDocumentsButton
-                      employee={{
-                        id: row.id,
-                        name: row.name,
-                        employeeCode: row.employeeCode,
-                      }}
-                    />
-                    <EditEmployeeButton
-                      companies={data.filterOptions.companies}
-                      canManageRole={canManageRole}
-                      canAssignSuperAdmin={canAssignSuperAdmin}
-                      isPartialScopeAdmin={row.isPartialScopeAdmin}
-                      employee={{
-                        id: row.id,
-                        name: row.name,
-                        phone: row.phone,
-                        role: row.role,
-                        designation: row.designation,
-                        managerId: row.managerId,
-                        managerName: row.managerName,
-                        status: row.status,
-                        companyIds: row.companyIds,
-                      }}
-                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Quick profile for ${row.name}`}
+                      title="Quick profile"
+                      className="min-h-11 min-w-11"
+                      onClick={() => setQuickProfileTarget(row)}
+                    >
+                      <User className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Documents for ${row.name}`}
+                      title="Documents"
+                      className="min-h-11 min-w-11"
+                      onClick={() => setDocumentsTarget(row)}
+                    >
+                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Edit employee"
+                      className="min-h-11 min-w-11"
+                      onClick={() => setEditTarget(row)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
                   </div>
                 </div>
               </article>
             )
           })}
       </div>
+      )}
 
       {/* Pagination Footer */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-border pt-3">
@@ -1369,6 +1409,61 @@ export function EmployeeDirectoryClient({
           </Button>
         </nav>
       </div>
+
+      {quickProfileTarget && (
+        <EmployeeQuickProfileButton
+          employee={{
+            id: quickProfileTarget.id,
+            name: quickProfileTarget.name,
+            employeeCode: quickProfileTarget.employeeCode,
+          }}
+          open={true}
+          hideTrigger
+          onOpenChange={(next) => {
+            if (!next) setQuickProfileTarget(null)
+          }}
+        />
+      )}
+
+      {documentsTarget && (
+        <EmployeeDocumentsButton
+          employee={{
+            id: documentsTarget.id,
+            name: documentsTarget.name,
+            employeeCode: documentsTarget.employeeCode,
+          }}
+          open={true}
+          hideTrigger
+          onOpenChange={(next) => {
+            if (!next) setDocumentsTarget(null)
+          }}
+        />
+      )}
+
+      {editTarget && (
+        <EditEmployeeButton
+          companies={data.filterOptions.companies}
+          canManageRole={canManageRole}
+          canAssignSuperAdmin={canAssignSuperAdmin}
+          isPartialScopeAdmin={editTarget.isPartialScopeAdmin}
+          employee={{
+            id: editTarget.id,
+            name: editTarget.name,
+            phone: editTarget.phone,
+            role: editTarget.role,
+            designation: editTarget.designation,
+            managerId: editTarget.managerId,
+            managerName: editTarget.managerName,
+            status: editTarget.status,
+            companyIds: editTarget.companyIds,
+          }}
+          open={true}
+          hideTrigger
+          onOpenChange={(next) => {
+            if (!next) setEditTarget(null)
+          }}
+        />
+      )}
     </div>
   )
 }

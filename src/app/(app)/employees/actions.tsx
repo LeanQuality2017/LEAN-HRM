@@ -258,6 +258,9 @@ export function EditEmployeeButton({
   canManageRole = false,
   canAssignSuperAdmin = false,
   isPartialScopeAdmin = false,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   employee: {
     id: string; name: string; phone: string | null; role: string; designation: string;
@@ -269,9 +272,17 @@ export function EditEmployeeButton({
   canManageRole?: boolean
   canAssignSuperAdmin?: boolean
   isPartialScopeAdmin?: boolean
+  open?: boolean
+  onOpenChange?: (next: boolean) => void
+  hideTrigger?: boolean
 }) {
   const router = useRouter()
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next)
+    onOpenChange?.(next)
+  }
   const [serverError, setServerError] = useState<string | null>(null)
   const initialManagerLabel =
     employee.managerId && employee.managerName && employee.managerName !== '-'
@@ -358,11 +369,13 @@ export function EditEmployeeButton({
         }
       }}
     >
-      <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label="Edit employee" className="min-h-11 min-w-11">
-          <Pencil className="h-3.5 w-3.5" />
-        </Button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button type="button" variant="ghost" size="icon" aria-label="Edit employee" className="min-h-11 min-w-11">
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="sm:max-w-sm max-h-[85vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Edit Employee</DialogTitle></DialogHeader>
         <form onSubmit={handleSubmit(onSubmit, (errs) => { toast({ title: 'Error', description: Object.values(errs)[0]?.message || 'Check employee details.', variant: 'destructive' }) })} className="space-y-3">
@@ -504,25 +517,38 @@ export function EditEmployeeButton({
 
 export function EmployeeDocumentsButton({
   employee,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   employee: { id: string; name: string; employeeCode: string }
+  open?: boolean
+  onOpenChange?: (next: boolean) => void
+  hideTrigger?: boolean
 }) {
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next)
+    onOpenChange?.(next)
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={`Documents for ${employee.name}`}
-          title="Documents"
-          className="min-h-11 min-w-11"
-        >
-          <FileText className="h-3.5 w-3.5" />
-        </Button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Documents for ${employee.name}`}
+            title="Documents"
+            className="min-h-11 min-w-11"
+          >
+            <FileText className="h-3.5 w-3.5" />
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Employee Documents</DialogTitle>

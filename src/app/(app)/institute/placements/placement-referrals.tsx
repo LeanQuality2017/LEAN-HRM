@@ -22,6 +22,10 @@ import {
   type PlacementStudentOption,
 } from './placement-types'
 import { PlacementReferralDetailDialog } from './placement-referral-detail'
+import {
+  StudentSearchCombobox,
+  type StudentLookupOption,
+} from '@/components/institute/students/student-search-combobox'
 
 const PAGE_SIZE = 20
 
@@ -41,7 +45,7 @@ export function PlacementReferralsPanel({ onChanged }: { onChanged?: () => void 
   const [createOpen, setCreateOpen] = useState(false)
   const [optionsLoading, setOptionsLoading] = useState(false)
   const [optionsError, setOptionsError] = useState<string | null>(null)
-  const [students, setStudents] = useState<PlacementStudentOption[]>([])
+  const [selectedStudent, setSelectedStudent] = useState<StudentLookupOption | null>(null)
   const [externalCandidates, setExternalCandidates] = useState<ExternalCandidate[]>([])
   const [hiringCompanies, setHiringCompanies] = useState<HiringCompany[]>([])
   const [createType, setCreateType] = useState<'STUDENT' | 'EXTERNAL'>('STUDENT')
@@ -103,6 +107,7 @@ export function PlacementReferralsPanel({ onChanged }: { onChanged?: () => void 
   async function openCreate() {
     setCreateType('STUDENT')
     setStudentId('')
+    setSelectedStudent(null)
     setExternalCandidateId('')
     setHiringCompanyId('')
     setRecruiterId('')
@@ -117,12 +122,10 @@ export function PlacementReferralsPanel({ onChanged }: { onChanged?: () => void 
     setCreateOpen(true)
     setOptionsLoading(true)
     try {
-      const [studentsJson, candidatesJson, companiesJson] = await Promise.all([
-        placementRequestJson<{ ok: true; data: PlacementStudentOption[] }>('/api/students?view=active'),
+      const [candidatesJson, companiesJson] = await Promise.all([
         placementRequestJson<PaginatedResponse<ExternalCandidate>>('/api/placements/candidates?pageSize=100'),
         placementRequestJson<PaginatedResponse<HiringCompany>>('/api/placements/hiring-companies?pageSize=100'),
       ])
-      setStudents(studentsJson.data)
       setExternalCandidates(candidatesJson.data)
       setHiringCompanies(companiesJson.data)
     } catch (err) {
@@ -403,6 +406,7 @@ export function PlacementReferralsPanel({ onChanged }: { onChanged?: () => void 
                       onValueChange={(value) => {
                         setCreateType(value === 'EXTERNAL' ? 'EXTERNAL' : 'STUDENT')
                         setStudentId('')
+                        setSelectedStudent(null)
                         setExternalCandidateId('')
                       }}
                     >
@@ -416,16 +420,19 @@ export function PlacementReferralsPanel({ onChanged }: { onChanged?: () => void 
                   <div className="space-y-1.5">
                     <Label htmlFor="referral-candidate">Candidate</Label>
                     {createType === 'STUDENT' ? (
-                      <Select value={studentId} onValueChange={setStudentId}>
-                        <SelectTrigger id="referral-candidate" className="min-h-11"><SelectValue placeholder="Select student" /></SelectTrigger>
-                        <SelectContent>
-                          {students.map((student) => (
-                            <SelectItem key={student.id} value={student.id}>
-                              {student.code} — {student.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <StudentSearchCombobox
+                        id="referral-candidate"
+                        value={studentId}
+                        selectedLabel={
+                          selectedStudent ? `${selectedStudent.code} · ${selectedStudent.name}` : null
+                        }
+                        includeResumeStatus
+                        placeholder="Search or select student..."
+                        onSelect={(opt) => {
+                          setSelectedStudent(opt)
+                          setStudentId(opt?.id ?? '')
+                        }}
+                      />
                     ) : (
                       <Select value={externalCandidateId} onValueChange={setExternalCandidateId}>
                         <SelectTrigger id="referral-candidate" className="min-h-11"><SelectValue placeholder="Select external candidate" /></SelectTrigger>

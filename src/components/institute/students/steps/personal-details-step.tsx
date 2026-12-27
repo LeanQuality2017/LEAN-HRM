@@ -19,7 +19,7 @@ import {
   requiredPhoneSchema,
   studentCodeSchema,
   studentNameSchema,
-} from '@/lib/institute/student-validation'
+} from '@/lib/institute/student-schemas'
 import {
   GENDER_LABELS,
   REGISTRATION_SOURCE_LABELS,

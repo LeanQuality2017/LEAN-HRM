@@ -15,7 +15,7 @@ import {
   type StudentCtcFrequency,
   type StudentExperienceType,
 } from '@/lib/constants'
-import { studentCareerPreferenceSchema } from '@/lib/institute/student-validation'
+import { studentCareerPreferenceSchema } from '@/lib/institute/student-schemas'
 import { cn } from '@/lib/utils'
 import {
   AVAILABILITY_LABELS,

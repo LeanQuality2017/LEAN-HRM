@@ -9,7 +9,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { DOCUMENT_TYPE_LABELS, formatFileSize, type DocumentType } from '@/lib/documents/constants'
-import { getStudentResumeReadiness } from '@/lib/institute/student-documents'
+import { getStudentResumeReadiness } from '@/lib/institute/student-documents-policy'
 import {
   CTC_FREQUENCY_LABELS,
   EDUCATION_LEVEL_LABELS,

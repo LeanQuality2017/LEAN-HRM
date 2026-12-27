@@ -16,10 +16,21 @@ import type { EmployeeQuickProfile } from '@/lib/employees/quick-profile'
 
 export function EmployeeQuickProfileButton({
   employee,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
 }: {
   employee: { id: string; name: string; employeeCode: string }
+  open?: boolean
+  onOpenChange?: (next: boolean) => void
+  hideTrigger?: boolean
 }) {
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next)
+    onOpenChange?.(next)
+  }
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [profile, setProfile] = useState<EmployeeQuickProfile | null>(null)
@@ -52,18 +63,20 @@ export function EmployeeQuickProfileButton({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={`Quick profile for ${employee.name}`}
-          title="Quick profile"
-          className="min-h-11 min-w-11"
-        >
-          <User className="h-3.5 w-3.5" />
-        </Button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Quick profile for ${employee.name}`}
+            title="Quick profile"
+            className="min-h-11 min-w-11"
+          >
+            <User className="h-3.5 w-3.5" />
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Employee Quick Profile</DialogTitle>

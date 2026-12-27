@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -53,7 +53,14 @@ export function AuditView({
     setPage(1)
   }
 
+  const isInitialMountRef = useRef(true)
+
   useEffect(() => {
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false
+      return
+    }
+    const controller = new AbortController()
     async function fetchFiltered() {
       setLoading(true)
       const params = new URLSearchParams()
@@ -63,8 +70,11 @@ export function AuditView({
       params.set('pageSize', String(pageSize))
 
       try {
-        const res = await fetch(`/api/audit?${params.toString()}`)
+        const res = await fetch(`/api/audit?${params.toString()}`, {
+          signal: controller.signal,
+        })
         const json = await res.json()
+        if (controller.signal.aborted) return
         if (json.ok && Array.isArray(json.data)) {
           setLogs(json.data)
           if (typeof json.total === 'number') {
@@ -72,13 +82,17 @@ export function AuditView({
           }
         }
       } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return
         console.error('Failed to fetch audit logs:', err)
       } finally {
-        setLoading(false)
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
       }
     }
 
     fetchFiltered()
+    return () => controller.abort()
   }, [selectedUser, selectedAction, page])
 
   const totalPages = Math.ceil(total / pageSize)

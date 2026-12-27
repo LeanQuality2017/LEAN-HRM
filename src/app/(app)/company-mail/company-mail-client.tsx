@@ -131,8 +131,17 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
   const [page, setPage] = useState(1)
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('')
   const [folderFilter, setFolderFilter] = useState('ALL')
   const [companyFilter, setCompanyFilter] = useState('ALL')
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim()
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery((prev) => (prev === trimmed ? prev : trimmed))
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [searchQuery])
 
   // Live message viewer
   const [viewingDetail, setViewingDetail] = useState<LiveMessageDetail | null>(null)
@@ -152,6 +161,8 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
   const connectedAccounts = accounts.filter((a) => a.status === 'CONNECTED')
   const isSuperAdmin = userRole === 'SUPER_ADMIN'
 
+  const { getValues: getComposeValues, setValue: setComposeValue } = composeForm
+
   const loadStatus = useCallback(async (options?: { silent?: boolean }) => {
     if (!options?.silent) setLoadingStatus(true)
     setStatusError(null)
@@ -169,53 +180,62 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
       setBackgroundSync(
         json.data.backgroundSync || { enabled: false, intervalSeconds: 300 }
       )
-      if (json.data.assignedCompanies?.length > 0 && !selectedCompanyId) {
-        setSelectedCompanyId(json.data.assignedCompanies[0].id)
+      if (json.data.assignedCompanies?.length > 0) {
+        const defaultId = json.data.assignedCompanies[0].id
+        setSelectedCompanyId((prev) => prev || defaultId)
       }
       const firstConnected = (json.data.accounts || []).find(
         (a: MailAccountRow) => a.status === 'CONNECTED'
       )
-      if (firstConnected && !composeForm.getValues('mailAccountId')) {
-        composeForm.setValue('mailAccountId', firstConnected.id)
+      if (firstConnected && !getComposeValues('mailAccountId')) {
+        setComposeValue('mailAccountId', firstConnected.id)
       }
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Failed to load status')
     } finally {
       if (!options?.silent) setLoadingStatus(false)
     }
-  }, [selectedCompanyId, composeForm])
+  }, [getComposeValues, setComposeValue])
 
-  const loadMessages = useCallback(async () => {
+  const loadMessages = useCallback(async (signal?: AbortSignal) => {
     setLoadingMessages(true)
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: '20' })
-      if (searchQuery.trim()) params.set('q', searchQuery.trim())
+      if (debouncedSearchQuery) params.set('q', debouncedSearchQuery)
       if (folderFilter !== 'ALL') params.set('folder', folderFilter)
       if (isSuperAdmin && companyFilter !== 'ALL') params.set('companyId', companyFilter)
 
-      const res = await fetch(`/api/company-mail/messages?${params.toString()}`)
+      const res = await fetch(`/api/company-mail/messages?${params.toString()}`, {
+        signal,
+      })
       const json = await res.json()
+      if (signal?.aborted) return
       if (!res.ok || !json.ok) {
         throw new Error(json.error || 'Failed to load messages')
       }
       setMessages(json.data || [])
       setTotal(json.total || 0)
     } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return
       setActionErr(err instanceof Error ? err.message : 'Failed to load messages')
     } finally {
-      setLoadingMessages(false)
+      if (!signal?.aborted) {
+        setLoadingMessages(false)
+      }
     }
-  }, [page, searchQuery, folderFilter, isSuperAdmin, companyFilter])
+  }, [page, debouncedSearchQuery, folderFilter, isSuperAdmin, companyFilter])
 
   useEffect(() => {
-    loadStatus()
+    void loadStatus()
   }, [loadStatus])
 
   useEffect(() => {
-    if (!loadingStatus && !statusError) {
-      loadMessages()
+    const controller = new AbortController()
+    void loadMessages(controller.signal)
+    return () => {
+      controller.abort()
     }
-  }, [loadingStatus, statusError, loadMessages])
+  }, [loadMessages])
 
   async function handleConnect() {
     setActionErr(null)

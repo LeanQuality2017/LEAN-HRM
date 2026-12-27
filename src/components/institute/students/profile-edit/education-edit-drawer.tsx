@@ -21,7 +21,7 @@ import {
   toIsoTimestamp,
   type StudentProfileEducationItem,
 } from '@/lib/institute/student-profile-view'
-import { studentEducationItemSchema } from '@/lib/institute/student-validation'
+import { studentEducationItemSchema } from '@/lib/institute/student-schemas'
 import {
   FieldWrapper,
   OutlinedInput,
