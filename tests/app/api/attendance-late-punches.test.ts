@@ -24,12 +24,12 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     company: { findFirst: vi.fn(), findUnique: vi.fn() },
     employee: { findMany: vi.fn(), findUnique: vi.fn() },
     payrollRun: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
-    payrollLine: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
+    payrollLine: { create: vi.fn(), createMany: vi.fn().mockResolvedValue({ count: 0 }), findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
     companyPayRule: { findUnique: vi.fn(), create: vi.fn() },
     attendance: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) },
     leaveRequest: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null) },
-    attendanceSummary: { upsert: vi.fn() },
-    payroll: { upsert: vi.fn(), findUnique: vi.fn().mockResolvedValue(null), create: vi.fn(), update: vi.fn() },
+    attendanceSummary: { upsert: vi.fn(), findMany: vi.fn().mockResolvedValue([]), createMany: vi.fn().mockResolvedValue({ count: 0 }), update: vi.fn() },
+    payroll: { upsert: vi.fn(), findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null), create: vi.fn(), createMany: vi.fn().mockResolvedValue({ count: 0 }), update: vi.fn() },
     notification: { create: vi.fn() },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_id' }) },
     $transaction: vi.fn(async (cb: any) => cb(db)),
@@ -338,13 +338,15 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
     const json = await res.json()
     expect(json.ok).toBe(true)
 
-    // Verify PayrollLine.create was called with gross including the adjustment
-    expect(mockDb.payrollLine.create).toHaveBeenCalledWith(
+    // Verify PayrollLine.createMany was called with the employee's payroll line
+    expect(mockDb.payrollLine.createMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({
-          runId: 'run_1',
-          employeeId: 'emp_1',
-        }),
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            runId: 'run_1',
+            employeeId: 'emp_1',
+          }),
+        ]),
       })
     )
 

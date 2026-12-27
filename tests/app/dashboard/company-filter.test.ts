@@ -42,6 +42,7 @@ const {
     placementInterview: { count: vi.fn() },
     company: { count: vi.fn(), findUnique: vi.fn(), findMany: vi.fn() },
     kPI: { findMany: vi.fn() },
+    $queryRaw: vi.fn().mockResolvedValue([]),
   }
 
   return {
