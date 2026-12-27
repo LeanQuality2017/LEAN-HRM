@@ -14,7 +14,7 @@
 | **OPT-01D** | `ARCH-01` | **DONE** (2026-12-26) |
 | **OPT-01E** | `ARCH-02` .. `ARCH-05` | **DONE** (2026-12-26) |
 | **OPT-01F** | Consolidated regression & architecture verification (incl. deterministic transaction-interleaving verification, full-repo Playwright, production build, Docker smoke test, artifact hygiene) | **DONE** (2026-12-26 — `161/165` initial Playwright + `e07` `2/2` + `l01-1` `2/2` PASS on rerun; `rbac-and-scoping` `1` failure due to `8` leftover `opt1b/1e/1f` test companies in `unihr_test:5433`; `npm run build` `103/103` PASS; Docker smoke PASS) |
-| **OPT-02** | `API-04` (pagination with backward compatibility) | PENDING |
+| **OPT-02** | `API-04` (pagination with backward compatibility) | **DONE (`OPT-02`)** |
 | **Later Review** | `ARCH-06` (validation modularization) | TRACKED (P3) |
 
 ---
@@ -185,7 +185,7 @@
 - **Evidence:** Unbounded `findMany` without `parsePaginationParams` or `take:`.
 - **Business Risk:** Payload/query growth at scale.
 - **Intended Correction:** Add backward-compatible pagination in `OPT-02` (owner approval required for default `pageSize` behavior).
-- **Status:** `PENDING (OPT-02)`
+- **Status:** `DONE (OPT-02)` — Verified via `tests/integration/opt02-api04-pagination.test.ts`, full Vitest (`260/260`, `1,607/1,607`), `next build` (`109/109`), and `N=150` payload benchmarks (`-83.4%` `/api/students`, `-83.3%` `/api/fees`, `-83.4%` `/api/employees`). `parsePaginationParams` preserved untouched for backward compatibility.
 
 #### `ARCH-06` (`P3` → Later Review) — Modularize Monolithic `src/lib/validation.ts`
 - **Module:** Validation (`src/lib/validation.ts`)

@@ -1,7 +1,7 @@
 # UniHR — Production Migration Plan
 
-**Created:** 2026-12-26 (DEP-01A, read-only audit)
-**Status:** Plan only. **No migration was run against dev, demo, or any production database during DEP-01A.** The only database command executed was read-only `prisma migrate status` / `prisma validate` on the isolated test database `unihr_test:5433` (55 migrations present, schema up to date).
+**Created:** 2026-12-26 (DEP-01A, read-only audit; updated 2026-12-27 in **DEP-02** with isolated rehearsal evidence)
+**Status:** Rehearsed against isolated synthetic PostgreSQL `16.15` containers (**PASS** — see [`DEP-02-MIGRATION-REHEARSAL.md`](DEP-02-MIGRATION-REHEARSAL.md)). **No migration was run against dev, demo, or any production database.** For first-time empty production install, use [`PRODUCTION-FIRST-INSTALL.md`](PRODUCTION-FIRST-INSTALL.md).
 
 > **Hard rules (from `AGENTS.md` / `docs/RELEASE-READINESS-CHECKLIST.md`):**
 > - Never run `prisma db push`, `prisma migrate reset`, or `--accept-data-loss` on dev/prod.
@@ -14,11 +14,12 @@
 
 ## 1. Migration Inventory
 
-- Migrations in `prisma/migrations/`: **55** (source: `prisma/migrations`, verified 2026-12-26).
-- Latest migration: `20261224120000_sa05_company_mail_owner_support`.
-- Last documented dev baseline: **36** migrations applied (`docs/HRMS-TRACKER.md`, `docs/RELEASE-READINESS-CHECKLIST.md:8-9`).
-- Therefore **19 migrations are pending** from that baseline to the current tree (the 18 listed in `docs/RELEASE-READINESS-CHECKLIST.md:10-28` plus `20261224120000_sa05_company_mail_owner_support`).
-- **Live applied status on dev/demo/production is UNVERIFIED.** `docs/SA-07-SUPER-ADMIN-PR-PLAN.md:5,23` states SA-05 was applied only to isolated `unihr_test:5433`. Before release, run read-only `prisma migrate status` against each target and stop on drift or failed migrations.
+- Migrations in `prisma/migrations/`: **56** (verified 2026-12-27 at `a060fca`).
+- Latest migration: `20261226180000_dep01c_super_admin_mfa` (`#56`).
+- Last documented dev baseline: **36** migrations applied (`20261220150000_optimize_payroll_salary_indexes`, `docs/HRMS-TRACKER.md`, `docs/RELEASE-READINESS-CHECKLIST.md:8-9`).
+- Therefore **20 migrations are pending** from that baseline to the current tree (`#37`–`#56`: the 18 listed in `docs/RELEASE-READINESS-CHECKLIST.md:10-28`, plus `20261224120000_sa05_company_mail_owner_support` `#55`, plus `20261226180000_dep01c_super_admin_mfa` `#56`).
+- **DEP-02 Rehearsal Status:** Both fresh empty install (`0 → 56`, `9,442 ms`) and populated upgrade (`36 → 56`, `6,890 ms`, `0.00` financial/leave-day delta, `0` schema drift) **PASSED** on isolated PostgreSQL `16.15` containers. `20261219180000_merge_manager_into_company_admin` (`#28`) was also verified on a baseline-27 scratch DB (`0` & `2` assignments abort cleanly; `1` assignment converts cleanly with `tokenVersion++`).
+- **Live applied status on dev/demo/production is UNVERIFIED.** Before release, run read-only `prisma migrate status` against each target and stop on drift or failed migrations.
 
 ---
 
@@ -38,6 +39,7 @@
 | `20261222220000_batch2b_placement_management` | Drops non-unique `PlacementInterview_referralId_roundNumber_idx` | Performance only | Confirm query plans/performance acceptable. |
 | `20261223001000_enrollment_history` | Drops unique `StudentEnrollment_studentId_batchId_key`, adds partial unique `StudentEnrollment_active_key` (`WHERE status = 'ACTIVE'`) | Rollback to old constraint fails once history duplicates exist | Run duplicate pre-check SQL in §3; `docs/RELEASE-READINESS-CHECKLIST.md:57-66`. |
 | `20261224120000_sa05_company_mail_owner_support` | Nullable `CompanyMailOAuthState`/`CompanyMailAccount.employeeId`, owner support, unique `(userId, companyId)` | Additive per migration SQL; verify on target | Check for duplicate `(userId, companyId)` rows before apply; keep `ENABLE_COMPANY_MAIL=false`. |
+| `20261226180000_dep01c_super_admin_mfa` | Adds `UserMfaFactor` & `UserMfaRecoveryCode` tables | Additive only; zero existing `User` changes | Requires `MFA_ENCRYPTION_KEY` in runtime env before enabling owner MFA. |
 
 Other additive migrations in the pending set (must still be applied in timestamp order via `migrate deploy`): `add_user_must_change_password`, `add_login_rate_limit`, `add_employee_activation_workflow`, `add_employee_registration_e02c`, `add_employee_profile_change_request`, `add_employee_profile_correction`, `add_employment_management_e03`, `add_employee_education_work_experience_e04`, `add_employee_lifecycle_e07`, `add_withdrawal_previous_status_e071`, `l01_1_leave_sandwich_and_types`, `batch1a_training_and_placement_foundation`, `placement_external_candidate_source`, `batch3_student_finance`.
 
@@ -107,7 +109,7 @@ HAVING COUNT(*) > 1;
 2. **Verify target identity:** confirm the host/port/database from the operator's secret store; never reuse a test or demo URL. Record server version (PostgreSQL 16) and `current_database()`.
 3. **Read-only preflight:** run `npx prisma migrate status` (with the target's `DATABASE_URL`) and §3 SQL. Capture outputs. Stop on drift.
 4. **Backup:** run `scripts/backup.ps1` (or the equivalent `pg_dump -Fc` procedure) to a protected location, verify checksum/size, then restore into an isolated scratch DB via `scripts/restore-test.ps1` and confirm table/row counts. A backup that has never been restored is not a backup.
-5. **Rehearsal:** run `prisma migrate deploy` against a **restored copy** of production in an isolated environment first and compare post-migration checks. Confirm whether `SHADOW_DATABASE_URL` must be present for the chosen command in that environment.
+5. **Rehearsal:** `prisma migrate deploy` without `SHADOW_DATABASE_URL` was **verified PASS in DEP-02** (`0 → 56` and `36 → 56`). Before production cutover, rehearse against a **restored copy** of the actual production backup if it contains live rows.
 6. **Maintenance window:** pause application writes (stop app or enable maintenance mode outside the app), take the final pre-migration backup, then run:
    ```bash
    npx prisma migrate deploy
@@ -130,13 +132,7 @@ HAVING COUNT(*) > 1;
 
 ## 5. Fresh Install Procedure (Empty Production Database)
 
-1. Provision PostgreSQL 16 with restricted network access, strong password, and encrypted backups.
-2. Build the production image from the approved commit (`Dockerfile`, non-root user `nextjs`).
-3. Run `npx prisma migrate deploy` once against the empty database (Compose `migrate` service or one-off container). Require exit 0 and clean `migrate status`.
-4. Start the app; verify `/api/health` returns `200`.
-5. Bootstrap the first `SUPER_ADMIN` with `src/lib/bootstrap-superadmin.ts` using `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_INITIAL_PASSWORD` from the secret store (12–256 chars, letter+digit; forces password change). Never run demo/role seeds in production.
-6. Keep optional feature gates OFF (`ENABLE_PAYROLL`, `ENABLE_INSTITUTE`, `ENABLE_DEMO_MODULES`, `ENABLE_COMPANY_MAIL`, `EMAIL_ENABLED`).
-7. A fresh empty install exercises zero rows in the data-dependent backfills, so it is **not** evidence that the populated-database upgrade path is safe.
+See the dedicated standalone runbook: **[`PRODUCTION-FIRST-INSTALL.md`](PRODUCTION-FIRST-INSTALL.md)**. A fresh empty install exercises zero rows in data-dependent backfills, so it is **not** evidence that a populated-database upgrade is safe.
 
 ---
 
@@ -151,9 +147,9 @@ See `docs/DEPLOYMENT-ROLLBACK-RUNBOOK.md`. Key migration-specific constraints:
 
 ---
 
-## 7. Verification Limits of This Plan (DEP-01A)
+## 7. Verification Status & Remaining Limits (DEP-02, 2026-12-27)
 
-- No migration was executed against any non-test database.
-- `prisma migrate status` and `prisma validate` were executed only against isolated `unihr_test:5433` (55/55 up to date, PASS).
-- `prisma migrate deploy` behaviour without `SHADOW_DATABASE_URL` (the Compose `migrate` service does not pass it) remains **unverified** — rehearse in an isolated container before relying on the Compose flow.
-- Production backup/restore scripts (`scripts/backup.ps1`, `scripts/restore-test.ps1`) were inspected for safety guards but **not executed**.
+- **VERIFIED in DEP-02 (isolated synthetic PostgreSQL `16.15`):**
+  - `prisma validate`, `prisma migrate deploy`, `prisma migrate status`, and `prisma migrate diff` all **PASS without `SHADOW_DATABASE_URL`**.
+  - Fresh empty install (`0 → 56`), baseline-27 `#28` cardinality abort/convert checks, populated upgrade (`36 → 56`, `20` pending, `0.00` delta), `L01` precision-drift silent rounding proof (`1.333 → 1.33`), `scripts/backup.ps1` + `scripts/restore-test.ps1` (incl. `unihr` refusal), and `P3018` → `P3009` backup-restore recovery all **PASS**.
+- **Still UNVERIFIED (requires Owner production access):** actual target DB identity/contents/drift status, encrypted off-host backup upload/retention, and maintenance-window execution against a real production snapshot.

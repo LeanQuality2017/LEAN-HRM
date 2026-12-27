@@ -110,7 +110,7 @@
 
 | Variable | Notes |
 | --- | --- |
-| `SHADOW_DATABASE_URL` | Declared in `prisma/schema.prisma:12`; required by schema so `prisma validate`/`migrate dev` need it. Not passed by `docker-compose.yml` `migrate` service or CI. **Unverified** whether `migrate deploy` fails without it — test in an isolated container before relying on Compose. |
+| `SHADOW_DATABASE_URL` | Declared in `prisma/schema.prisma:12` (used by `prisma migrate dev`). **VERIFIED in DEP-02:** **NOT required** for `prisma validate`, `prisma migrate deploy`, `prisma migrate status`, or `prisma migrate diff --from-schema-datasource`. Leave unset in production runtime & Compose `migrate`. |
 | `DEBUG` | Keep `"false"`; `"true"` logs every Prisma query. |
 | `TEST_DATABASE_URL` | Test-only; guarded fail-closed to `127.0.0.1:5433/unihr_test` user `unihr_tester` (`e2e/test-env.ts`, `scripts/tests/gate-test-db.mjs`). Never set in production. |
 | `ALLOW_DEMO_SEED`, `SEED_ROLE_ACCOUNTS`, `APP_ENV`, `VERCEL_ENV`, `PLAYWRIGHT_E2E`, `DEMO_DIST_DIR` | Seed/test/local-demo tooling only (`DEMO_DIST_DIR` used in `next.config.ts:8` for `APP_ENV=local-demo`). Never enable in production. |
@@ -133,4 +133,6 @@
 5. Confirm no `.env*` file was copied into the runtime image (`Dockerfile:38` removes them) and `.dockerignore` exclusions are intact.
 6. Confirm the reverse proxy terminates TLS and **overwrites** `X-Forwarded-For` (rate limiting trusts the first forwarded hop in `src/lib/rate-limit.ts:84-106`).
 7. Record an env-var name-only diff against `.env.example` (never values) for the release ticket.
-8. Documented template gaps to close before enabling those features: add placeholders for `SALARY_JOB_SECRET`, `SALARY_NOTIFICATIONS_FROM`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_INITIAL_PASSWORD` to `.env.example` (tracked follow-up; `.env.example` edits were out of scope for the read-only DEP-01A phase).
+8. Documented template gaps to close before enabling those features: add placeholders for `SALARY_JOB_SECRET`, `SALARY_NOTIFICATIONS_FROM`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_INITIAL_PASSWORD` to `.env.example` (tracked follow-up; `.env.example` edits were out of scope for DEP-01A/DEP-02).
+9. **Operator CLI note (DEP-02):** `scripts/bootstrap-superadmin.ts` requires Node.js 24+ with `tsx` (run from the approved release checkout or builder stage, not the minimal `runner` image).
+10. **Prisma CLI dependency note (DEP-02):** `package.json` currently places `"prisma": "^6.11.1"` in `dependencies` instead of `devDependencies`. Docker `runner` images exclude `prisma`, `@prisma/config`, and `effect` via Next.js standalone tracing; moving `prisma` to `devDependencies` is a recommended non-blocking follow-up for non-Docker installs.

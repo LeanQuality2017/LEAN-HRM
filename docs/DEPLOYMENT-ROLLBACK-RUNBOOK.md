@@ -83,7 +83,7 @@ Run after every production deployment (`docs/RELEASE-READINESS-CHECKLIST.md:79-8
 | --- | --- | --- |
 | App image fails before any migration | Redeploy previous image; keep DB unchanged | No data rollback needed. Investigate logs. |
 | App deploy fails after **additive** migration | Roll forward with a fixed image if quick; otherwise redeploy previous image | Previous image usually still compatible with additive schema. Never restore DB unless data was mutated. |
-| Migration command exits non-zero before/inside a migration | **Stop.** Keep app stopped. Diagnose from `_prisma_migrations` and DB logs | Prisma marks failed migrations; do not blindly `migrate resolve`. For `l01` there is no partial rollback boundary except backup restore. |
+| Migration command exits non-zero before/inside a migration (`P3018` / `P3009`) | **Stop.** Keep app stopped. Diagnose from `_prisma_migrations` (`finished_at IS NULL`) and DB logs; recover via verified pre-migration backup restore | Verified in DEP-02 (`P3018` blocked retry with `P3009`; backup restore recovered cleanly to `36` migrations, `0` failed). Do not blindly `migrate resolve`, and never run `migrate reset` or `db push`. |
 | Data corruption or destructive migration regression | Stop app → restore verified pre-migration backup → deploy matching previous app version | Requires explicit Owner approval. See §6. |
 | Post-deploy business defect in a gated module | Disable gate via env (`ENABLE_PAYROLL=false`, etc.) and restart app | Fastest kill switch; data stays intact. |
 | Email / Company Mail / scheduler misbehaving | Set `EMAIL_ENABLED=false`, `ENABLE_COMPANY_MAIL=false` (or remove `SALARY_JOB_SECRET`) and restart; disable external schedule | No DB changes needed. Zoho tokens remain encrypted in DB. |
@@ -133,8 +133,7 @@ pwsh ./scripts/restore-test.ps1 -DumpFile <backup-file> -DbContainer <db-contain
 
 ---
 
-## 7. Verification Limits
+## 7. Verification Status (DEP-02, 2026-12-27)
 
-- `scripts/backup.ps1` and `scripts/restore-test.ps1` were inspected for guards; they were **not executed** during DEP-01A (no production DB access authorized).
-- Docker image build and isolated startup smoke are recorded in `docs/DEPLOYMENT-READINESS.md` when run; any untested path is marked there.
-- No production deployment has been performed.
+- `scripts/backup.ps1` and `scripts/restore-test.ps1` were **executed and verified PASS** in DEP-02 against isolated PostgreSQL `16.15` containers (`400,326` bytes, SHA-256 verified, `99/99` tables restored, `0` metric diff, `-ScratchDb unihr` refused with `exit 1`). See [`DATABASE-BACKUP-AND-RECOVERY.md`](DATABASE-BACKUP-AND-RECOVERY.md) and [`DEP-02-MIGRATION-REHEARSAL.md`](DEP-02-MIGRATION-REHEARSAL.md).
+- Production off-host encrypted backup storage and alerting remain pending Owner configuration. No production deployment has been performed.
