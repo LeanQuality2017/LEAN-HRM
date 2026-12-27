@@ -13,6 +13,10 @@ import {
   resetLoginRateLimitDb,
 } from '@/lib/rate-limit'
 import {
+  OFFICE_NETWORK_ERROR_MESSAGE,
+  evaluateOfficeNetworkAccess,
+} from '@/lib/security/network-access'
+import {
   ACTIVATION_INVITATION_STATUS,
   ACTIVATION_REQUEST_STATUS,
   hashInvitationToken,
@@ -124,6 +128,10 @@ function isInvitationBindingValid(inv: RevalidationRecord): boolean {
 // Strictly READ-ONLY so email security scanners cannot consume or activate the link.
 export async function GET(req: Request) {
   return handle(async () => {
+    const networkDecision = evaluateOfficeNetworkAccess(req)
+    if (!networkDecision.allowed) {
+      throw new ApiError(403, OFFICE_NETWORK_ERROR_MESSAGE, { code: 'OFFICE_NETWORK_REQUIRED' })
+    }
     const ip = getClientIp(req)
     const rateKey = buildRateLimitKey('activate_get', ip)
     if (await isLoginRateLimitedDb(rateKey)) {
@@ -186,6 +194,10 @@ export async function GET(req: Request) {
 // POST /api/activate - atomic single-use invitation consumption + full transactional revalidation
 export async function POST(req: Request) {
   return handle(async () => {
+    const networkDecision = evaluateOfficeNetworkAccess(req)
+    if (!networkDecision.allowed) {
+      throw new ApiError(403, OFFICE_NETWORK_ERROR_MESSAGE, { code: 'OFFICE_NETWORK_REQUIRED' })
+    }
     const ip = getClientIp(req)
     const rateKey = buildRateLimitKey('activate_post', ip)
     if (await isLoginRateLimitedDb(rateKey)) {

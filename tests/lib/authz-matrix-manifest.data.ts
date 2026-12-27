@@ -117,6 +117,21 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
     // Unauthenticated password-reset request endpoint
     POST: 'PUBLIC',
   },
+  '/api/auth/mfa': {
+    GET: [ROLES.SUPER_ADMIN],
+  },
+  '/api/auth/mfa/disable': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/auth/mfa/recovery-codes': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/auth/mfa/setup': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
+  '/api/auth/mfa/verify': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
   '/api/auth/reset-password': {
     // Unauthenticated password-reset completion endpoint using one-time token
     POST: 'PUBLIC',

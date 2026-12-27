@@ -9,22 +9,19 @@
 
 ## 1. Release Governance & Git
 
-- [ ] **[BLOCKER]** Approve the intended release contents in the reconciled release worktree `C:\Users\nithi\unihr-worktrees\release-hrms-core-readiness` (`release/hrms-core-readiness`, branched from `origin/main @ 56ad2a0`), containing `DEMO-02`, `TUT-08/TUT-08.1`, `SK-01`, `OPT-01A..F`, `DEP-01A`, and `DEP-01B` fixes. No commits/pushes/PRs were made.
-- [ ] **[BLOCKER]** Approve or reconcile branch/PR plan: `SA-02..SA-08.2` are already merged in `origin/main @ 56ad2a0` (PR #58); confirm PR/squash-merge sequence for `release/hrms-core-readiness` -> `main`.
+- [x] **[PR #59 MERGED]** `release/hrms-core-readiness` (`0921487`) merged into `origin/main @ a3f1e8f` (tree-equivalent: `a67daac59626fbf187f3eb19927eba803149cf32`).
+- [ ] **[BLOCKER / DEP-01C.3]** Review & merge PR for `release/office-network-owner-mfa` -> `main` (reconciled cleanly from `a3f1e8f`, ready for Owner review and GitHub Actions check).
+- [x] **[DEP-01C.4 HARDENED]** `docker-compose.yml` loopback-bound (`127.0.0.1:${APP_PORT:-3000}:3000`), `APP_ENV=production` forced, `OFFICE_ALLOWED_CIDRS`/`TRUSTED_PROXY_MODE`/`MFA_ENCRYPTION_KEY` required fail-closed; `deploy/Caddyfile` sets `X-Real-IP` & `X-Forwarded-For` to `{remote_host}` (`caddy validate` + `caddy adapt` verified); `network-access.ts` rejects non-loopback `APP_ENV=local-demo`.
+- [ ] **[FOLLOW-UP / DEP-01C.4]** Remaining `3 high` npm advisories are CLI/build-only (`effect@3.21.0 -> @prisma/config@6.19.3 -> prisma@6.19.3`, verified absent from `.next/standalone` and runner image). Review Prisma 7+ major upgrade separately when ready.
 - [ ] **[BLOCKER]** Approve deployment only after `DEP-01B` Phase 5 verification and `DEP-01C` network/hosting/MFA prerequisites pass.
 - [ ] **[FOLLOW-UP]** Remote GitHub CI run `51910983150` (`api-contract.test.ts:562` on unseeded CI DB) was root-caused and fixed in `DEP-01B` Phase 4 (`gh` CLI remains unavailable locally; confirm CI green after PR push).
 
 ## 2. Deployment Target & Operations
 
-- [ ] **[BLOCKER / DEP-01C]** Confirm production topology & hosting compatibility:
-  - Existing GoDaddy domain: `leanqualitysolutions.com`.
-  - Proposed HRMS hostname: `hrms.leanqualitysolutions.com`, pending final confirmation (also provide canonical `https://` `NEXTAUTH_URL`).
-  - Existing GoDaddy managed Node.js hosting compatibility remains unverified (validate Node 24 / standalone Next.js support vs Docker Compose `docker-compose.yml` + VPS).
-  - PostgreSQL external connectivity and hosting capacity require validation (confirm host/VPS sizing and `DATABASE_URL` `connection_limit`).
-- [ ] **[BLOCKER / DEP-01C]** Confirm office internet & static IPv4 for network-restricted access:
-  - Office internet is Airtel PPPoE with observed CGNAT; Dedicated Static Public IPv4 confirmation is pending.
-  - **Do NOT store or hardcode the currently observed public IP as a trusted production address.**
-  - Keep network restrictions documented for `DEP-01C`; do NOT implement network restrictions during `DEP-01B`.
+- [ ] **[BLOCKER / DEP-01C]** Approve hosting decision ([`docs/DEP-01C-HOSTING-COMPATIBILITY.md`](DEP-01C-HOSTING-COMPATIBILITY.md)): GoDaddy Deluxe (1 GB shared LVE RAM, no native PostgreSQL, unverified Node 24) is **not recommended**. Approve Linux VPS (e.g. Hostinger KVM 2 ~₹799/mo intro + GST or DigitalOcean 4 GB ~$24/mo; AWS excluded) with Docker Compose + PostgreSQL 16 + Caddy 2, or ask GoDaddy support the 6 verification questions in §6.
+- [ ] **[BLOCKER / DEP-01C]** Confirm Dedicated Static Public IPv4 with Airtel (or approve WireGuard/Tailscale office VPN fallback documented in [`docs/OFFICE-NETWORK-ACCESS.md`](OFFICE-NETWORK-ACCESS.md)). Provide final `OFFICE_ALLOWED_CIDRS` and `TRUSTED_PROXY_MODE` for production.
+- [ ] **[BLOCKER / DEP-01C]** Generate and store `MFA_ENCRYPTION_KEY` (32 bytes / 64 hex chars) separately from DB backups. *(Owner-approved `qrcode@^1.5.4` + `@types/qrcode@^1.5.6` MIT packages are installed and integrated locally in `DEP-01C.1`.)*
+- [x] **[DEP-01C.4]** Hardened on `release/office-network-owner-mfa` (`origin/main @ a3f1e8f`). `npm audit fix` resolved `9/12` advisories (`1 critical` + `8 moderate`). Full Vitest (`259/259`, `1,602/1,602`), full uninterrupted Playwright (`167/167`, `41.3m`, `0` failures), isolated `108/108` build, Compose/Caddy validation, and Docker smoke (`exit 0`, health `503` down + `200` up) verified on `unihr_test:5433`. Ready for PR against `main`.
 - [ ] **[BLOCKER]** Confirm the reverse proxy terminates TLS and **overwrites** `X-Forwarded-For` (rate limiting trusts the first forwarded hop; `src/lib/rate-limit.ts:84-106`). Confirm HSTS behavior.
 - [ ] **[BLOCKER]** Approve monitoring/alerting targets (health endpoint, container restarts, error logs) and log access controls.
 - [ ] **[BLOCKER]** Approve encrypted backup destination, retention, and off-host copy (`scripts/backup.ps1` default `X:\backups` is local-only).

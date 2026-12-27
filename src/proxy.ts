@@ -2,6 +2,13 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { getToken } from 'next-auth/jwt'
 import { checkPageAccess } from '@/lib/page-guard'
+import {
+  OFFICE_NETWORK_ERROR_MESSAGE,
+  evaluateOfficeNetworkAccess,
+  isNetworkPolicyExemptApiPath,
+  isOfficeNetworkEnforced,
+  isRoleExemptFromOfficeNetwork,
+} from '@/lib/security/network-access'
 
 const isDev = process.env.NODE_ENV !== 'production'
 const PUBLIC_FONT_ASSET_RE = /^\/fonts\/[^/]+\.woff2$/
@@ -22,6 +29,26 @@ export async function proxy(req: NextRequest) {
   const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET })
   const staffRoles = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE']
   const hasSession = !!token && staffRoles.includes(String(token.role || ''))
+
+  // DEP-01C: Enforce office network access on existing sessions across pages & APIs.
+  // Remote access is allowed ONLY for SUPER_ADMIN sessions that completed MFA.
+  if (isOfficeNetworkEnforced()) {
+    const networkDecision = evaluateOfficeNetworkAccess(req)
+    const role = String(token?.role || '')
+    const hasRemoteMfa = isRoleExemptFromOfficeNetwork(role) && token?.mfaVerified === true
+    if (!networkDecision.allowed) {
+      if (pathname.startsWith('/api')) {
+        if (hasSession && !hasRemoteMfa && !isNetworkPolicyExemptApiPath(pathname, req.method)) {
+          return NextResponse.json(
+            { error: OFFICE_NETWORK_ERROR_MESSAGE, code: isRoleExemptFromOfficeNetwork(role) ? 'MFA_REQUIRED' : 'OFFICE_NETWORK_REQUIRED' },
+            { status: 403, headers: { 'Cache-Control': 'no-store' } }
+          )
+        }
+      } else if (hasSession && !hasRemoteMfa) {
+        return NextResponse.redirect(new URL('/api/auth/clear-session?reason=network', req.url))
+      }
+    }
+  }
 
   if (pathname === '/login' && hasSession) {
     const target = token?.mustChangePassword ? '/change-password' : '/dashboard'

@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { extractTrustedClientIp } from '@/lib/security/network-access'
 
 // UniHR Login Rate Limiter
 // Max 5 failed attempts per email + IP per rolling 15 minutes
@@ -83,6 +84,14 @@ export function resetLoginRateLimitForEmail(email: string): void {
 
 export function getClientIp(req?: unknown): string {
   if (!req || typeof req !== 'object') return '127.0.0.1'
+
+  // When TRUSTED_PROXY_MODE is explicitly configured, extract client IP strictly
+  // from the authoritative proxy header so spoofed forwarding headers cannot
+  // bypass per-IP rate limiting.
+  if (process.env.TRUSTED_PROXY_MODE?.trim()) {
+    return extractTrustedClientIp(req) ?? '127.0.0.1'
+  }
+
   const r = req as Record<string, unknown>
   const headers = r.headers as Record<string, unknown> | undefined
 

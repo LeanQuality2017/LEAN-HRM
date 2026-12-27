@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import crypto from 'node:crypto'
 import {
   ensurePlaywrightTsconfig,
   resolveAndEnforceTestDbEnv,
@@ -52,6 +53,7 @@ export default defineConfig({
       DATABASE_URL: testDb.url,
       TEST_DATABASE_URL: testDb.url,
       NEXTAUTH_URL: baseUrl,
+      MFA_ENCRYPTION_KEY: process.env.MFA_ENCRYPTION_KEY || crypto.randomBytes(32).toString('hex'),
       ENABLE_DEMO_MODULES: 'true',
       ENABLE_PAYROLL: 'true',
       ENABLE_INSTITUTE: 'true',
