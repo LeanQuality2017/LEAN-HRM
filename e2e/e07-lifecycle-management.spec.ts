@@ -14,10 +14,19 @@ const TEST_PW = 'UniHR@2026'
 const NEW_REJOIN_PW = 'RejoinPass@2026!'
 
 async function login(page: Page, email: string, password: string) {
-  await page.goto('/login', { waitUntil: 'networkidle' })
+  await page.goto('/login', { waitUntil: 'load' })
+  await expect(page.locator('#email')).toBeVisible({ timeout: 30_000 })
   await page.locator('#email').fill(email)
   await page.locator('#password').fill(password)
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  const submitBtn = page.getByRole('button', { name: 'Sign in' })
+  await expect(submitBtn).toBeEnabled({ timeout: 10_000 })
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/api/auth/callback/credentials') && r.request().method() === 'POST',
+      { timeout: 45_000 }
+    ),
+    submitBtn.click(),
+  ])
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 60000 })
 }
 
@@ -158,7 +167,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
 
       // 1. Probation recommendation by COMPANY_ADMIN -> approval by SUPER_ADMIN
       await login(page, caEmail, TEST_PW)
-      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'networkidle' })
+      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('button', { name: 'Recommend Confirmation' })).toBeVisible({ timeout: 30_000 })
       await checkNoOverflow(page)
       await page.getByRole('button', { name: 'Recommend Confirmation' }).click()
       await page.locator('#prob-date').fill(today)
@@ -169,7 +179,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
 
       await page.context().clearCookies()
       await login(page, saEmail, TEST_PW)
-      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'networkidle' })
+      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 30_000 })
       // Strict stage separation: SA must NOT see Recommend Confirmation button
       await expect(page.getByRole('button', { name: 'Recommend Confirmation' })).toHaveCount(0)
       await page.getByRole('button', { name: 'Approve', exact: true }).click()
@@ -178,7 +189,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       // 2. Employee submits resignation (Company A only) -> Withdrawal requested -> SA rejects -> restores Pending HR Review
       await page.context().clearCookies()
       await login(page, empEmail, TEST_PW)
-      await page.goto('/profile?tab=lifecycle', { waitUntil: 'networkidle' })
+      await page.goto('/profile?tab=lifecycle', { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('button', { name: 'Submit Resignation' })).toBeVisible({ timeout: 30_000 })
       await checkNoOverflow(page)
       await page.getByRole('button', { name: 'Submit Resignation' }).click()
       // Uncheck second company so only Company A is selected
@@ -196,7 +208,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
 
       await page.context().clearCookies()
       await login(page, saEmail, TEST_PW)
-      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'networkidle' })
+      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('button', { name: 'Reject Withdrawal' })).toBeVisible({ timeout: 30_000 })
       await page.getByRole('button', { name: 'Reject Withdrawal' }).click()
       await expect(page.getByText('Withdrawal rejected.')).toBeVisible()
       await expect(page.getByText('Pending HR Review')).toBeVisible()
@@ -204,7 +217,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       // 3. HR reviews & verifies Termination is NOT offered to HR
       await page.context().clearCookies()
       await login(page, hrEmail, TEST_PW)
-      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'networkidle' })
+      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('button', { name: 'Initiate Exit' })).toBeVisible({ timeout: 30_000 })
       await page.getByRole('button', { name: 'Initiate Exit' }).click()
       await expect(page.locator('#exit-type option[value="TERMINATION"]')).toHaveCount(0)
       await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
@@ -227,7 +241,10 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       // 4. SA approves resignation, overrides relieving letter before clearance, completes single-company exit (Company B stays ACTIVE!)
       await page.context().clearCookies()
       await login(page, saEmail, TEST_PW)
-      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'networkidle' })
+      await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
+      await expect(
+        page.locator('section', { hasText: 'Resignation Requests' }).getByRole('button', { name: 'Approve', exact: true })
+      ).toBeVisible({ timeout: 30_000 })
       await page.locator('section', { hasText: 'Resignation Requests' }).getByRole('button', { name: 'Approve', exact: true }).click()
       await page.locator('#sa-lwd').fill(today)
       await page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click()
@@ -301,7 +318,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
         viewport: { width: vp.width, height: vp.height },
       })
       const freshDenyPage = await freshDenyCtx.newPage()
-      await freshDenyPage.goto('/login', { waitUntil: 'networkidle' })
+      await freshDenyPage.goto('/login', { waitUntil: 'load' })
+      await expect(freshDenyPage.locator('#email')).toBeVisible({ timeout: 30_000 })
       await freshDenyPage.locator('#email').fill(empEmail)
       await freshDenyPage.locator('#password').fill(TEST_PW)
       await freshDenyPage.getByRole('button', { name: 'Sign in' }).click()
@@ -336,7 +354,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       // 7. Rejoin via UI (Option A: new unique Employee ID + new unique official email)
       const rejoinCode = `R72${vp.width}${suffix.slice(-4)}`.toUpperCase()
       const rejoinEmail = `rejoin_${tag}@test.local`
-      await page.reload({ waitUntil: 'networkidle' })
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('button', { name: 'Rejoin Employee' })).toBeVisible({ timeout: 30_000 })
       await page.getByRole('button', { name: 'Rejoin Employee' }).click()
       await page.locator('#rejoin-code').fill(rejoinCode)
       await page.locator('#rejoin-desig').fill('Senior Analyst')
@@ -374,7 +393,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       })
 
       await page.context().clearCookies()
-      await page.goto(`/activate?token=${rawToken}`, { waitUntil: 'networkidle' })
+      await page.goto(`/activate?token=${rawToken}`, { waitUntil: 'domcontentloaded' })
+      await expect(page.locator('#activate-new-password')).toBeVisible({ timeout: 30_000 })
       await checkNoOverflow(page)
       await page.locator('#activate-new-password').fill(NEW_REJOIN_PW)
       await page.locator('#activate-confirm-password').fill(NEW_REJOIN_PW)
