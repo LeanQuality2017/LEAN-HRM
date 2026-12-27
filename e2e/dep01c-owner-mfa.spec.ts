@@ -129,10 +129,27 @@ test.describe('DEP-01C.2 Super Admin MFA UI & End-to-End Authentication', () => 
     await page.getByRole('button', { name: 'Verify & enable' }).click()
 
     await expect(page.getByText('Save these single-use recovery codes now (shown once)')).toBeVisible()
+    // Ensure zero error alerts (ignoring Next.js's empty route-announcer role="alert")
+    await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Sign in again' })).toBeVisible()
     const recoveryElements = page.locator('div.font-mono div.tracking-wider')
     await expect(recoveryElements).toHaveCount(10)
     const firstRecoveryCode = ((await recoveryElements.nth(0).textContent()) ?? '').trim()
     expect(firstRecoveryCode).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+
+    // Verify 390px mobile layout with recovery codes + reauthentication guidance visible
+    await page.setViewportSize({ width: 390, height: 844 })
+    const postEnableOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+    )
+    expect(postEnableOverflow).toBe(false)
+    const postEnableStorage = await page.evaluate(() => ({
+      local: JSON.stringify(window.localStorage),
+      session: JSON.stringify(window.sessionStorage),
+    }))
+    expect(postEnableStorage.local).not.toContain(firstRecoveryCode)
+    expect(postEnableStorage.session).not.toContain(firstRecoveryCode)
+    await page.setViewportSize({ width: 1440, height: 900 })
 
     // 5. Verify existing session was invalidated (tokenVersion incremented) -> redirected to /login
     await page.goto('/dashboard', { waitUntil: 'networkidle' })

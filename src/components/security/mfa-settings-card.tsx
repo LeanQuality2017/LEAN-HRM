@@ -41,6 +41,7 @@ export function MfaSettingsCard() {
 
   const [enrollment, setEnrollment] = useState<EnrollmentData | null>(null)
   const [issuedRecoveryCodes, setIssuedRecoveryCodes] = useState<string[] | null>(null)
+  const [sessionRotated, setSessionRotated] = useState(false)
   const [actionMode, setActionMode] = useState<'none' | 'setup' | 'regenerate' | 'disable'>('none')
 
   async function loadStatus() {
@@ -126,14 +127,28 @@ export function MfaSettingsCard() {
         setError(json.error || 'Invalid verification code.')
         return
       }
-      setIssuedRecoveryCodes(json.data.recoveryCodes as string[])
+      const codes = json.data.recoveryCodes as string[]
+      const invalidated = Boolean(json.data.sessionInvalidated)
+      setIssuedRecoveryCodes(codes)
       setEnrollment(null)
       setTotpCode('')
       setActionMode('none')
-      await loadStatus()
+      setStatus({
+        enabled: true,
+        enabledAt: new Date().toISOString(),
+        hasPendingSetup: false,
+        recoveryCodesRemaining: codes.length,
+        isLocked: false,
+      })
+      if (invalidated) {
+        // Avoid calling loadStatus() with an invalidated tokenVersion session.
+        setSessionRotated(true)
+      } else {
+        await loadStatus()
+      }
       toast({
         title: 'Authenticator app enabled',
-        description: 'Save your recovery codes now. Active sessions were rotated; you will need to sign in again.',
+        description: 'Save your recovery codes now, then sign in again with your authenticator code.',
       })
     } catch {
       setError('Failed to verify MFA code.')
@@ -339,7 +354,29 @@ export function MfaSettingsCard() {
               </div>
             )}
 
-            {!enrollment && actionMode === 'none' && (
+            {sessionRotated && (
+              <div className="space-y-2 rounded-md border border-primary/40 bg-primary/5 p-3">
+                <p className="text-xs font-medium text-foreground">
+                  Authenticator app enabled — reauthentication required
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Save your single-use recovery codes above in a safe place before leaving this page. Active sessions were signed out for your security. Sign in again with your password and a 6-digit code from your authenticator app.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setIssuedRecoveryCodes(null)
+                    router.push('/login')
+                    router.refresh()
+                  }}
+                >
+                  Sign in again
+                </Button>
+              </div>
+            )}
+
+            {!enrollment && !sessionRotated && actionMode === 'none' && (
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
