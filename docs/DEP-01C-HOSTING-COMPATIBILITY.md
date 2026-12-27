@@ -1,6 +1,6 @@
 # DEP-01C — Hosting Compatibility Audit
 
-**Created:** 2026-12-26  
+**Created:** 2026-12-26
 **Scope:** Evaluate existing GoDaddy Web Hosting Deluxe (cPanel + managed Node.js) vs affordable Linux VPS for **LEAN CUBE HRMS** (10–15 current users, max ~30; LQS, LKE, YBW sharing one Pune office; domain `leanqualitysolutions.com`; proposed hostname `hrms.leanqualitysolutions.com`; Zoho Mail active; AWS excluded by owner preference).
 
 ---

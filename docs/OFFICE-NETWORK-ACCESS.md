@@ -1,7 +1,7 @@
 # Office Network Access Control (DEP-01C)
 
-**Created:** 2026-12-26  
-**Implementation:** `src/lib/security/network-access.ts`  
+**Created:** 2026-12-26
+**Implementation:** `src/lib/security/network-access.ts`
 **Enforced at:** `src/lib/auth.ts`, `src/lib/api-auth.ts`, `src/lib/page-auth.ts`, `src/app/(app)/layout.tsx`, `src/proxy.ts`, `src/app/api/activate/route.ts`
 
 ---

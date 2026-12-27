@@ -9,8 +9,9 @@
 
 ## 1. Release Governance & Git
 
-- [ ] **[BLOCKER]** Approve the intended release contents in the reconciled release worktree `C:\Users\nithi\unihr-worktrees\release-hrms-core-readiness` (`release/hrms-core-readiness`, branched from `origin/main @ 56ad2a0`), containing `DEMO-02`, `TUT-08/TUT-08.1`, `SK-01`, `OPT-01A..F`, `DEP-01A`, and `DEP-01B` fixes. No commits/pushes/PRs were made.
-- [ ] **[BLOCKER]** Approve or reconcile branch/PR plan: `SA-02..SA-08.2` are already merged in `origin/main @ 56ad2a0` (PR #58); confirm PR/squash-merge sequence for `release/hrms-core-readiness` -> `main`.
+- [x] **[PR #59 MERGED]** `release/hrms-core-readiness` (`0921487`) merged into `origin/main @ a3f1e8f` (tree-equivalent: `a67daac59626fbf187f3eb19927eba803149cf32`).
+- [ ] **[BLOCKER / DEP-01C.3]** Review & merge PR for `release/office-network-owner-mfa` -> `main` (reconciled cleanly from `a3f1e8f`, ready for Owner review and GitHub Actions check).
+- [ ] **[BLOCKER]** Confirm `docker-compose.yml:62` is loopback-bound (`127.0.0.1:${APP_PORT:-3000}:3000`), `deploy/Caddyfile:67` sets `header_up X-Real-IP {remote_host}` matching `TRUSTED_PROXY_MODE=X_REAL_IP`, and `APP_ENV` is unset in production.
 - [ ] **[BLOCKER]** Approve deployment only after `DEP-01B` Phase 5 verification and `DEP-01C` network/hosting/MFA prerequisites pass.
 - [ ] **[FOLLOW-UP]** Remote GitHub CI run `51910983150` (`api-contract.test.ts:562` on unseeded CI DB) was root-caused and fixed in `DEP-01B` Phase 4 (`gh` CLI remains unavailable locally; confirm CI green after PR push).
 
@@ -18,8 +19,8 @@
 
 - [ ] **[BLOCKER / DEP-01C]** Approve hosting decision ([`docs/DEP-01C-HOSTING-COMPATIBILITY.md`](DEP-01C-HOSTING-COMPATIBILITY.md)): GoDaddy Deluxe (1 GB shared LVE RAM, no native PostgreSQL, unverified Node 24) is **not recommended**. Approve Linux VPS (e.g. Hostinger KVM 2 ~₹799/mo intro + GST or DigitalOcean 4 GB ~$24/mo; AWS excluded) with Docker Compose + PostgreSQL 16 + Caddy 2, or ask GoDaddy support the 6 verification questions in §6.
 - [ ] **[BLOCKER / DEP-01C]** Confirm Dedicated Static Public IPv4 with Airtel (or approve WireGuard/Tailscale office VPN fallback documented in [`docs/OFFICE-NETWORK-ACCESS.md`](OFFICE-NETWORK-ACCESS.md)). Provide final `OFFICE_ALLOWED_CIDRS` and `TRUSTED_PROXY_MODE` for production.
-- [ ] **[BLOCKER / DEP-01C]** Generate and store `MFA_ENCRYPTION_KEY` (32 bytes / 64 hex chars) separately from DB backups. *(Owner-approved `qrcode@^1.5.4` + `@types/qrcode@^1.5.5` MIT packages are installed and integrated locally in `DEP-01C.1`.)*
-- [x] **[DEP-01C.2]** Full Vitest (`259/259`, `1,601/1,601`), uninterrupted Playwright (`164/167` + `3/3` fixed specs `10/10` PASS), full synthetic MFA browser lifecycle (`QR`/`OTP`/`replay`/`recovery code`/`session rotation`), `108/108` build, and Docker smoke completed on `feat/dep01c-network-owner-mfa`. Ready for PR against `release/hrms-core-readiness`.
+- [ ] **[BLOCKER / DEP-01C]** Generate and store `MFA_ENCRYPTION_KEY` (32 bytes / 64 hex chars) separately from DB backups. *(Owner-approved `qrcode@^1.5.4` + `@types/qrcode@^1.5.6` MIT packages are installed and integrated locally in `DEP-01C.1`.)*
+- [x] **[DEP-01C.3]** Reconciled onto `origin/main @ a3f1e8f` on `release/office-network-owner-mfa`. Full Vitest (`259/259`, `1,601/1,601`), uninterrupted Playwright (`166/167` + `e07` diagnostic rerun `4/4` PASS), isolated `108/108` build, and Docker smoke (`nextjs`, `/app/.env*` absent, `/login` `200`, `/api/health` `503`, `/api/auth/mfa` `401`) verified on `unihr_test:5433`. Ready for PR against `main`.
 - [ ] **[BLOCKER]** Confirm the reverse proxy terminates TLS and **overwrites** `X-Forwarded-For` (rate limiting trusts the first forwarded hop; `src/lib/rate-limit.ts:84-106`). Confirm HSTS behavior.
 - [ ] **[BLOCKER]** Approve monitoring/alerting targets (health endpoint, container restarts, error logs) and log access controls.
 - [ ] **[BLOCKER]** Approve encrypted backup destination, retention, and off-host copy (`scripts/backup.ps1` default `X:\backups` is local-only).

@@ -1,9 +1,9 @@
 # Super Admin TOTP MFA (DEP-01C)
 
-**Created:** 2026-12-26  
-**Core module:** `src/lib/security/mfa.ts` (RFC 6238 / RFC 4226 / RFC 4648 using built-in `node:crypto`)  
-**DB service:** `src/lib/security/mfa-service.ts`  
-**API routes:** `/api/auth/mfa`, `/api/auth/mfa/setup`, `/api/auth/mfa/verify`, `/api/auth/mfa/recovery-codes`, `/api/auth/mfa/disable`  
+**Created:** 2026-12-26
+**Core module:** `src/lib/security/mfa.ts` (RFC 6238 / RFC 4226 / RFC 4648 using built-in `node:crypto`)
+**DB service:** `src/lib/security/mfa-service.ts`
+**API routes:** `/api/auth/mfa`, `/api/auth/mfa/setup`, `/api/auth/mfa/verify`, `/api/auth/mfa/recovery-codes`, `/api/auth/mfa/disable`
 **UI:** `src/components/security/mfa-settings-card.tsx` (rendered on `/profile` for `SUPER_ADMIN` only) and `src/app/login/page.tsx`
 
 ---
@@ -11,7 +11,7 @@
 ## 1. Security Architecture & Controls
 
 - **Standard compatibility:** RFC 6238 TOTP (`SHA1`, 6 digits, 30-second period) compatible with Google Authenticator, Microsoft Authenticator, Authy, 1Password, and Bitwarden.
-- **Local QR code generation:** Uses approved `qrcode` (`^1.5.4`, MIT) + `@types/qrcode` (`^1.5.5`, MIT) to generate an inline PNG data URL (`data:image/png;base64,...`, compatible with CSP `img-src 'self' data:`) entirely in-process. Zero external QR services; secrets never leave the server/browser. Manual setup key and `otpauth://` mobile link are preserved alongside the QR code.
+- **Local QR code generation:** Uses approved `qrcode` (`^1.5.4`, MIT) + `@types/qrcode` (`^1.5.6`, MIT) to generate an inline PNG data URL (`data:image/png;base64,...`, compatible with CSP `img-src 'self' data:`) entirely in-process. Zero external QR services; secrets never leave the server/browser. Manual setup key and `otpauth://` mobile link are preserved alongside the QR code.
 - **Pending enrollment expiry & replacement:** `pendingExpiresAt` enforces a 15-minute TTL on pending secrets. Re-initiating setup replaces and invalidates the prior pending secret immediately; expired pending secrets are rejected and cleared atomically.
 - **Secret encryption at rest:** AES-256-GCM (`v1:<iv>:<tag>:<ciphertext>`) using `MFA_ENCRYPTION_KEY` (32 bytes: 64 hex chars or base64), matching `src/lib/company-mail/crypto.ts`. Stored in dedicated table `UserMfaFactor` (never exposed in `User` queries).
 - **Single-use recovery codes:** 10 randomly generated `XXXX-XXXX-XXXX` codes (ambiguous `0/O/1/I` excluded). Stored only as domain-separated HMAC-SHA256 hashes bound to `userId`. Redeemed **atomically** via `updateMany({ where: { userId, codeHash, usedAt: null }, data: { usedAt: now } })` inside a transaction — concurrent redemption allows exactly one winner.
@@ -62,4 +62,4 @@ Additive migration: `prisma/migrations/20261226180000_dep01c_super_admin_mfa/mig
 | Package | Version | License | Purpose |
 | --- | --- | --- | --- |
 | `qrcode` | `^1.5.4` | MIT | Local in-process PNG data-URL QR code generation (no external QR API calls) |
-| `@types/qrcode` | `^1.5.5` (devDependency) | MIT | TypeScript definitions for `qrcode` |
+| `@types/qrcode` | `^1.5.6` (devDependency) | MIT | TypeScript definitions for `qrcode` |
