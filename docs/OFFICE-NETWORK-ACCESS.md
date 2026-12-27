@@ -25,8 +25,9 @@
 | Variable | Non-Production (Dev / Test / Local Demo) | Production (`NODE_ENV=production`, `APP_ENV!=local-demo`) |
 | --- | --- | --- |
 | `NETWORK_ACCESS_POLICY` | Defaults to `DISABLED`. Set `ENFORCE` to test enforcement locally. | **Always enforced** — ignores `DISABLED` so production cannot silently inherit a dev bypass. |
+| `APP_ENV` | `local-demo` is permitted **only** with loopback HTTP `NEXTAUTH_URL` (`http://localhost:...` or `http://127.0.0.1:...`). | `docker-compose.yml` forces `APP_ENV=production`; `network-access.ts` **rejects** accidental `APP_ENV=local-demo` on non-loopback or HTTPS deployments (`CONFIG_ERROR`, fail closed). |
 | `OFFICE_ALLOWED_CIDRS` | Unused unless `NETWORK_ACCESS_POLICY=ENFORCE`. | **Required.** Comma-separated IPv4/IPv6 addresses or CIDR blocks (e.g. `203.0.113.10/32`). Missing or **any** invalid entry **fails closed**. |
-| `TRUSTED_PROXY_MODE` | Defaults to `X_FORWARDED_FOR_FIRST`. | Must match your reverse proxy header policy: `X_REAL_IP`, `X_FORWARDED_FOR_FIRST`, `X_FORWARDED_FOR_LAST`, `CF_CONNECTING_IP`, or `DIRECT`. |
+| `TRUSTED_PROXY_MODE` | Defaults to `X_FORWARDED_FOR_FIRST`. | Must match your reverse proxy header policy: `X_REAL_IP`, `X_FORWARDED_FOR_FIRST`, `X_FORWARDED_FOR_LAST`, `CF_CONNECTING_IP`, or `DIRECT`. Also governs `src/lib/rate-limit.ts` `getClientIp()` when explicitly configured. |
 
 ### IP Normalization & Edge Cases
 - **IPv4-mapped IPv6** (e.g. `::ffff:203.0.113.10`) is normalized to IPv4 before CIDR matching.
@@ -37,16 +38,17 @@
 
 ## 3. Trusted Proxy & Direct-Origin Bypass Prevention
 
-1. Bind the Node.js app (`app` container port `3000`) to `127.0.0.1:3000` (not `0.0.0.0` publicly).
+1. Bind the Node.js app (`app` container port `3000`) to `127.0.0.1:3000` (enforced in `docker-compose.yml`: `"127.0.0.1:${APP_PORT:-3000}:3000"`).
 2. Configure the host firewall (`ufw`) to allow inbound TCP `80` and `443` **only** (plus restricted SSH). Block direct access to port `3000` and `5432`.
-3. Configure Caddy (`deploy/Caddyfile`) or Nginx to **overwrite** the trusted client IP header (`X-Real-IP` or `X-Forwarded-For`) from the actual TCP socket peer:
+3. Configure Caddy (`deploy/Caddyfile`) or Nginx to **overwrite** both `X-Real-IP` and `X-Forwarded-For` from the actual TCP socket peer (validated via `caddy:2-alpine` `caddy validate` + `caddy adapt`):
    ```caddyfile
    reverse_proxy 127.0.0.1:3000 {
      header_up X-Real-IP {remote_host}
+     header_up X-Forwarded-For {remote_host}
    }
    ```
-   With that Caddy config, set `TRUSTED_PROXY_MODE=X_REAL_IP`.
-4. Never trust client-supplied forwarding headers on an internet-exposed origin.
+   With that Caddy config, set `TRUSTED_PROXY_MODE=X_REAL_IP` (`docker-compose.yml` requires `OFFICE_ALLOWED_CIDRS`, `TRUSTED_PROXY_MODE`, and `MFA_ENCRYPTION_KEY` fail-closed at startup).
+4. Never trust client-supplied forwarding headers on an internet-exposed origin. Both `network-access.ts` and `rate-limit.ts` read the authoritative header when `TRUSTED_PROXY_MODE` is configured.
 
 ---
 

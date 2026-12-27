@@ -37,10 +37,11 @@
 
 | Variable | Required in production | Default / Failure Mode | Notes |
 | --- | --- | --- | --- |
-| `OFFICE_ALLOWED_CIDRS` | **Yes** | **Fail closed** if missing or any entry invalid | Comma-separated authorized office IPv4/IPv6 addresses or CIDR ranges (e.g. `<OFFICE_STATIC_IPV4>/32`). Never hardcode an observed CGNAT/public IP. |
-| `TRUSTED_PROXY_MODE` | **Yes** | Defaults to `X_FORWARDED_FOR_FIRST`; invalid fails closed | Must match reverse proxy header overwrite mode: `X_REAL_IP`, `X_FORWARDED_FOR_FIRST`, `X_FORWARDED_FOR_LAST`, `CF_CONNECTING_IP`, or `DIRECT`. |
+| `OFFICE_ALLOWED_CIDRS` | **Yes** | **Fail closed** if missing or any entry invalid | Comma-separated authorized office IPv4/IPv6 addresses or CIDR ranges (e.g. `<OFFICE_STATIC_IPV4>/32`). Never hardcode an observed CGNAT/public IP. Required by `docker-compose.yml` startup check. |
+| `TRUSTED_PROXY_MODE` | **Yes** | Defaults to `X_FORWARDED_FOR_FIRST`; invalid fails closed | Must match reverse proxy header overwrite mode: `X_REAL_IP`, `X_FORWARDED_FOR_FIRST`, `X_FORWARDED_FOR_LAST`, `CF_CONNECTING_IP`, or `DIRECT`. Pair `X_REAL_IP` with `deploy/Caddyfile` (`header_up X-Real-IP {remote_host}` + `header_up X-Forwarded-For {remote_host}`). Also governs `src/lib/rate-limit.ts` `getClientIp()`. Required by `docker-compose.yml`. |
+| `APP_ENV` | Set by Compose (`production`) | Non-loopback/HTTPS `local-demo` **fails closed** (`CONFIG_ERROR`) | `docker-compose.yml` explicitly sets `APP_ENV=production` to prevent accidental `.env` override. `local-demo` bypass applies **only** with loopback HTTP `NEXTAUTH_URL` (`http://localhost` / `http://127.0.0.1`). |
 | `NETWORK_ACCESS_POLICY` | Dev/test only | Production **always enforces** (ignores `DISABLED`) | Set `ENFORCE` in non-production environments to test office network restrictions locally. |
-| `MFA_ENCRYPTION_KEY` | **Yes (for Super Admin MFA)** | Fails closed if missing/invalid | 32-byte key (64 hex chars or base64) used for AES-256-GCM TOTP secret encryption and HMAC-SHA256 recovery code hashing. Back up separately — losing it requires break-glass MFA reset. |
+| `MFA_ENCRYPTION_KEY` | **Yes (for Super Admin MFA)** | Fails closed if missing/invalid | 32-byte key (64 hex chars or base64) used for AES-256-GCM TOTP secret encryption and HMAC-SHA256 recovery code hashing. Back up separately — losing it requires break-glass MFA reset. Required by `docker-compose.yml`. |
 
 ---
 

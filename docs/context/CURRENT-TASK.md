@@ -3,8 +3,15 @@
 **Last updated:** 2026-12-27
 **Active worktree:** `C:\Users\nithi\unihr-worktrees\release-office-network-owner-mfa` (original `X:\LEAN-HRM`, `release-hrms-core-readiness`, and `dep01c-network-owner-mfa` preserved untouched)
 **Active branch:** `release/office-network-owner-mfa` (branched from `origin/main @ a3f1e8fe99d08790eea671687001abf293623923`, PR #59 merged; PR target: `main`)
-**Last completed task:** **DEP-01C.3** (PR #59 tree-equivalence reconciliation, final security & deployment review, full Vitest `259/259` `1,601/1,601`, uninterrupted Playwright `166/167` + `e07` diagnostic rerun `4/4`, isolated `108/108` build, Docker smoke PASS, trackers updated, pushed for Owner PR review).
-**Current status:** **DEP-01C.3 COMPLETE — PUSHED FOR OWNER PR REVIEW (DO NOT MERGE AUTOMATICALLY)** (production release still pending Airtel Static IPv4/VPN, hosting selection, `docker-compose.yml` loopback binding & Caddy `X-Real-IP` header overwrite, production secrets, populated-DB migration rehearsal, and CA/business sign-offs).
+**Last completed task:** **DEP-01C.4** (Security hardening: `npm audit fix` resolved `9/12` advisories, Compose loopback + fail-closed env + Caddy `X-Real-IP`/`X-Forwarded-For` overwrite + `APP_ENV=local-demo` guard + `rate-limit.ts` proxy alignment + MFA post-rotation UX + `e07` deterministic waits + full uninterrupted Vitest `259/259` `1,602/1,602` & Playwright `167/167` + Docker smoke `exit 0` incl. DB-connected health `200`).
+**Current status:** **DEP-01C.4 COMPLETE — PUSHED FOR OWNER PR REVIEW (DO NOT MERGE AUTOMATICALLY)** (production release still pending Airtel Static IPv4/VPN, hosting selection, production secrets, populated-DB migration rehearsal, and CA/business sign-offs).
+- **DEP-01C.4 Verification (`unihr_test:5433`, `EMAIL_ENABLED=false`):**
+  - `npm audit fix` (no `--force`): `12` → `3` advisories (`1 critical` + `8 moderate` eliminated; remaining `3 high` are CLI/build-only `effect@3.21.0 -> @prisma/config@6.19.3 -> prisma@6.19.3`, verified absent from `.next/standalone` and runner image).
+  - `2×` affected Vitest (`19/19` × 2) & `2×` affected Playwright (`6/6` × 2: `e07-lifecycle-management` + `dep01c-owner-mfa`).
+  - `npm ci`, `prisma generate`, `prisma validate`, `prisma migrate status` (`56` up to date), `tsc --noEmit`, `eslint .` (`@typescript-eslint@8.77.0`), `git diff --check`: **PASS**.
+  - Full uninterrupted Vitest: **259/259 files, 1,602/1,602 tests PASS** (`338.43s`).
+  - Full uninterrupted Playwright (`--workers=1`): **167/167 PASS** (`41.3m`, **0 failures**, exit `0`).
+  - Isolated `npm run build` (`108/108` routes), Compose valid (`exit 0`) & fail-closed (`exit 1`), Caddy validate (`exit 0`), Docker smoke (`exit 0`: `uid=1001(nextjs)`, `/app/.env*` absent, `effect`/`@prisma/config`/`prisma` absent, `GET /login` `200`, `GET /api/health` no-DB `503` + `unihr_test:5433` `200`, `GET /api/auth/mfa` `401`). Final DB: `3` companies (`LKE,LQS,YBW`).
 - **DEP-01C.3 Reconciliation & Verification (`unihr_test:5433`, `EMAIL_ENABLED=false`):**
   - Confirmed `origin/main @ a3f1e8f` (PR #59) tree hash `a67daac59626fbf187f3eb19927eba803149cf32` === `0921487^{tree}`.
   - Transferred `d12136e`, `baab783`, `15f585e` cleanly onto `release/office-network-owner-mfa` (`0fee74a`, `9231e7d`, `7c64921`); verified tree hash `95525467124b735fba0d4d2075fd0898383f424f` === `15f585e^{tree}` before tracker commit.
