@@ -1,12 +1,15 @@
+import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
 import { HR_ROLES } from '@/lib/constants'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 
-// GET /api/attendance/late-punches?companyId=...&status=...
+// GET /api/attendance/late-punches?companyId=...&status=...&page=...&pageSize=...
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(HR_ROLES)
     const url = new URL(req.url)
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
     const companyId = url.searchParams.get('companyId') || undefined
     const status = url.searchParams.get('status') || undefined
 
@@ -15,7 +18,7 @@ export async function GET(req: Request) {
       assertCompanyInScope(companyId, scopedIds)
     }
 
-    const where: any = {}
+    const where: Prisma.LatePunchQueueWhereInput = {}
     if (companyId) {
       where.companyId = companyId
     } else if (scopedIds) {
@@ -25,22 +28,30 @@ export async function GET(req: Request) {
       where.status = status
     }
 
-    const items = await db.latePunchQueue.findMany({
-      where,
-      orderBy: { punchTime: 'desc' },
-      include: {
-        employee: {
-          select: {
-            id: true,
-            employeeCode: true,
-            user: { select: { name: true, email: true } },
+    const [totalCount, items] = await Promise.all([
+      typeof db.latePunchQueue?.count === 'function'
+        ? db.latePunchQueue.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      db.latePunchQueue.findMany({
+        where,
+        orderBy: [{ punchTime: 'desc' }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+        include: {
+          employee: {
+            select: {
+              id: true,
+              employeeCode: true,
+              user: { select: { name: true, email: true } },
+            },
           },
+          company: { select: { id: true, name: true, code: true } },
         },
-        company: { select: { id: true, name: true, code: true } },
-      },
-    })
+      }),
+    ])
 
-    return Response.json({ ok: true, data: items, count: items.length })
+    const total = typeof totalCount === 'number' ? totalCount : items.length
+    return Response.json({ ok: true, data: items, count: items.length, page, pageSize, total })
   })
 }
 

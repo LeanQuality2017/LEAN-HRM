@@ -527,13 +527,14 @@ async function scanCompletionFilteredIds(
   wantComplete: boolean
 ): Promise<string[]> {
   const matchedIds: string[] = []
-  let offset = 0
+  let scannedCount = 0
+  let cursorId: string | undefined
 
-  while (offset < MAX_EXPORT_ROWS) {
+  while (scannedCount < MAX_EXPORT_ROWS) {
     const batch = await db.employee.findMany({
       where,
       orderBy,
-      skip: offset,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
       take: COMPLETION_SCAN_BATCH_SIZE,
       select: COMPLETION_SCAN_SELECT,
     })
@@ -559,15 +560,17 @@ async function scanCompletionFilteredIds(
       }
     }
 
+    scannedCount += batch.length
+    cursorId = batch[batch.length - 1].id
     if (batch.length < COMPLETION_SCAN_BATCH_SIZE) break
-    offset += batch.length
   }
 
-  if (offset >= MAX_EXPORT_ROWS) {
+  if (scannedCount >= MAX_EXPORT_ROWS && cursorId) {
     const extra = await db.employee.findMany({
       where,
       orderBy,
-      skip: offset,
+      cursor: { id: cursorId },
+      skip: 1,
       take: 1,
       select: { id: true },
     })
@@ -668,14 +671,14 @@ export async function queryEmployeesForExport(
   const orderBy = buildEmployeeDirectoryOrderBy(query.sortBy, query.sortDir)
 
   const exportRows: EmployeeExportRow[] = []
-  let offset = 0
+  let cursorId: string | undefined
   let truncated = false
 
   while (true) {
     const batch = await db.employee.findMany({
       where,
       orderBy,
-      skip: offset,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
       take: EXPORT_BATCH_SIZE,
       select: DIRECTORY_ROW_SELECT,
     })
@@ -714,8 +717,8 @@ export async function queryEmployeesForExport(
     }
 
     if (truncated) break
+    cursorId = batch[batch.length - 1].id
     if (batch.length < EXPORT_BATCH_SIZE) break
-    offset += batch.length
   }
 
   if (truncated) {

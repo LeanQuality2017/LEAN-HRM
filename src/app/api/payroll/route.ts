@@ -113,7 +113,13 @@ export async function GET(req: Request) {
               employeeCode: true,
               user: { select: { name: true, email: true } },
               assignments: {
-                include: { company: { select: { name: true, code: true } } },
+                select: {
+                  id: true,
+                  companyId: true,
+                  isPrimary: true,
+                  isActive: true,
+                  company: { select: { name: true, code: true } },
+                },
               },
             },
           },
@@ -186,7 +192,15 @@ export async function GET(req: Request) {
               id: true,
               employeeCode: true,
               user: { select: { name: true, email: true } },
-              assignments: { include: { company: { select: { name: true, code: true } } } },
+              assignments: {
+                select: {
+                  id: true,
+                  companyId: true,
+                  isPrimary: true,
+                  isActive: true,
+                  company: { select: { name: true, code: true } },
+                },
+              },
             },
           },
         },

@@ -342,9 +342,150 @@ export async function loadAttendanceSummary(
   })
 }
 
+export interface BatchAttendanceInputs {
+  attendancesByEmployee: Map<string, AttendanceRecordForSummary[]>
+  leavesByEmployee: Map<string, ApprovedLeaveForSummary[]>
+}
+
+/**
+ * Batch-loads Attendance and approved LeaveRequest rows for a list of employees
+ * within one payroll month, eliminating per-employee N+1 reads in payroll runs.
+ */
+export async function loadBatchAttendanceInputs(
+  tx: Prisma.TransactionClient,
+  params: {
+    companyId: string
+    employeeIds: string[]
+    monthStart: Date
+    monthEnd: Date
+  }
+): Promise<BatchAttendanceInputs> {
+  const attendancesByEmployee = new Map<string, AttendanceRecordForSummary[]>()
+  const leavesByEmployee = new Map<string, ApprovedLeaveForSummary[]>()
+  if (params.employeeIds.length === 0) {
+    return { attendancesByEmployee, leavesByEmployee }
+  }
+
+  const paddedStart = new Date(params.monthStart.getTime() - 86400000)
+  const paddedEnd = new Date(params.monthEnd.getTime() + 86400000)
+
+  const [attendances, approvedLeaves] = await Promise.all([
+    tx.attendance.findMany({
+      where: {
+        companyId: params.companyId,
+        employeeId: { in: params.employeeIds },
+        date: { gte: params.monthStart, lte: params.monthEnd },
+      },
+      select: {
+        employeeId: true,
+        date: true,
+        status: true,
+        isLop: true,
+        checkIn: true,
+        checkOut: true,
+      },
+    }),
+    tx.leaveRequest.findMany({
+      where: {
+        employeeId: { in: params.employeeIds },
+        status: 'APPROVED',
+        leaveType: { companyId: params.companyId },
+        startDate: { lte: paddedEnd },
+        endDate: { gte: paddedStart },
+      },
+      select: {
+        employeeId: true,
+        status: true,
+        startDate: true,
+        endDate: true,
+        deductibleDays: true,
+        leaveType: { select: { isUnpaid: true, companyId: true } },
+      },
+    }),
+  ])
+
+  for (const att of attendances) {
+    const list = attendancesByEmployee.get(att.employeeId) ?? []
+    list.push(att)
+    attendancesByEmployee.set(att.employeeId, list)
+  }
+
+  for (const leave of approvedLeaves) {
+    const list = leavesByEmployee.get(leave.employeeId) ?? []
+    list.push(leave)
+    leavesByEmployee.set(leave.employeeId, list)
+  }
+
+  return { attendancesByEmployee, leavesByEmployee }
+}
+
 export interface TdsContext {
   previousTdsDeducted: Prisma.Decimal
   declaredDeductions: DeclaredDeductionsInput | null
+}
+
+/**
+ * Batch-loads prior financial-year TDS sums per employee for a payroll run.
+ */
+export async function loadBatchPriorTdsByEmployee(
+  tx: Prisma.TransactionClient,
+  params: {
+    companyId: string
+    employeeIds: string[]
+    month: number
+    year: number
+    excludeRunId?: string
+  }
+): Promise<Map<string, Prisma.Decimal>> {
+  const result = new Map<string, Prisma.Decimal>()
+  if (params.employeeIds.length === 0) return result
+
+  const { employeeIds, companyId, month, year, excludeRunId } = params
+  const fyStartYear = month >= 4 ? year : year - 1
+  const fyEndYear = fyStartYear + 1
+
+  const priorLines = await tx.payrollLine.findMany({
+    where: {
+      employeeId: { in: employeeIds },
+      ...(excludeRunId ? { runId: { not: excludeRunId } } : {}),
+      run: {
+        companyId,
+        OR: [
+          {
+            year: fyStartYear,
+            month: { gte: 4, ...(month >= 4 ? { lt: month } : {}) },
+          },
+          ...(month < 4
+            ? [
+                {
+                  year: fyEndYear,
+                  month: { lt: month },
+                },
+              ]
+            : []),
+        ],
+      },
+    },
+    select: { employeeId: true, tds: true },
+  })
+
+  for (const line of priorLines) {
+    const prev = result.get(line.employeeId) ?? ZERO
+    result.set(line.employeeId, prev.add(line.tds ?? ZERO))
+  }
+
+  return result
+}
+
+export function parseDeclaredDeductions(
+  declarations: string | null | undefined
+): DeclaredDeductionsInput | null {
+  if (!declarations) return null
+  try {
+    return JSON.parse(declarations)
+  } catch {
+    return null
+  }
 }
 
 /**

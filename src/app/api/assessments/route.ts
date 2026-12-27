@@ -12,8 +12,9 @@ import {
   assertSameInstituteCompany,
 } from '@/lib/institute/scope'
 import { assertStudentActive } from '@/lib/institute/student-policy'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 
-// GET /api/assessments - list assessments or fetch single assessment (?id=)
+// GET /api/assessments - paginated assessments or fetch single assessment (?id=)
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
@@ -21,7 +22,8 @@ export async function GET(req: Request) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
     const scopeIds = await getInstituteScope(auth)
-    const id = new URL(req.url).searchParams.get('id')
+    const url = new URL(req.url)
+    const id = url.searchParams.get('id')
 
     if (id) {
       const assessment = await db.assessment.findUnique({
@@ -35,15 +37,26 @@ export async function GET(req: Request) {
       return Response.json({ ok: true, data: assessment })
     }
 
-    const assessments = await db.assessment.findMany({
-      where: buildInstituteCompanyFilter(scopeIds),
-      orderBy: { date: 'desc' },
-      include: {
-        batch: { select: { name: true, course: { select: { name: true, code: true } } } },
-        results: { include: { student: { select: { name: true, code: true } } } },
-      },
-    })
-    return Response.json({ ok: true, data: assessments })
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
+    const where = buildInstituteCompanyFilter(scopeIds)
+
+    const [totalCount, assessments] = await Promise.all([
+      typeof db.assessment?.count === 'function'
+        ? db.assessment.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      db.assessment.findMany({
+        where,
+        orderBy: [{ date: 'desc' }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+        include: {
+          batch: { select: { name: true, course: { select: { name: true, code: true } } } },
+          results: { include: { student: { select: { name: true, code: true } } } },
+        },
+      }),
+    ])
+    const total = typeof totalCount === 'number' ? totalCount : assessments.length
+    return Response.json({ ok: true, data: assessments, page, pageSize, total })
   })
 }
 

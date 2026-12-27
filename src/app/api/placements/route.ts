@@ -4,6 +4,7 @@ import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
 import { AUDIT_ACTIONS, HR_ROLES } from '@/lib/constants'
 import { validateBody, placementCreateSchema, placementUpdateSchema } from '@/lib/validation'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 import { logAudit } from '@/lib/audit'
 import {
   getInstituteScope,
@@ -64,7 +65,7 @@ function resolveJoiningEvidence(input: {
   return { actualJoiningDate, confirmedBy }
 }
 
-// GET /api/placements - list legacy placement records or fetch single placement (?id=)
+// GET /api/placements - paginated legacy placement records or fetch single placement (?id=)
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth(HR_ROLES)
@@ -72,7 +73,8 @@ export async function GET(req: Request) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
     const scopeIds = await getInstituteScope(auth)
-    const id = new URL(req.url).searchParams.get('id')
+    const url = new URL(req.url)
+    const id = url.searchParams.get('id')
 
     if (id) {
       const placement = await db.placement.findUnique({
@@ -88,11 +90,25 @@ export async function GET(req: Request) {
       })
     }
 
-    const placements = await db.placement.findMany({
-      where: { ...buildInstituteCompanyFilter(scopeIds), archivedAt: null },
-      orderBy: { placedAt: 'desc' },
-      include: { student: { select: { name: true, code: true, qualification: true } } },
-    })
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
+    const where: Prisma.PlacementWhereInput = {
+      ...buildInstituteCompanyFilter(scopeIds),
+      archivedAt: null,
+    }
+
+    const [totalCount, placements] = await Promise.all([
+      typeof db.placement?.count === 'function'
+        ? db.placement.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      db.placement.findMany({
+        where,
+        orderBy: [{ placedAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+        include: { student: { select: { name: true, code: true, qualification: true } } },
+      }),
+    ])
+    const total = typeof totalCount === 'number' ? totalCount : placements.length
     return Response.json({
       ok: true,
       data: placements.map((placement) =>
@@ -101,6 +117,9 @@ export async function GET(req: Request) {
           canViewSalaryForCompany(auth, scopeIds, placement.companyId)
         )
       ),
+      page,
+      pageSize,
+      total,
     })
   })
 }

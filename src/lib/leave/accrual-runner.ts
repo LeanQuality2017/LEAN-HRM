@@ -256,33 +256,33 @@ export async function runMonthlyAccrual({
     await assertLiveAccrualReconciled({ companyId, year, tx })
   }
 
-  // 1. Fetch active employees assigned to company in deterministic order (exclude SUPER_ADMIN owners)
-  const employees = await client.employee.findMany({
-    where: {
-      status: 'ACTIVE',
-      assignments: { some: { companyId } },
-      ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
-    },
-    select: {
-      id: true,
-      employeeCode: true,
-      joinedAt: true,
-    },
-    orderBy: { id: 'asc' },
-  })
-
-  // 2. Fetch paid leave types with accrual rules in deterministic order
-  const leaveTypes = await client.leaveType.findMany({
-    where: {
-      companyId,
-      isUnpaid: false,
-      accrualRule: { isNot: null },
-    },
-    include: {
-      accrualRule: true,
-    },
-    orderBy: { id: 'asc' },
-  })
+  // 1 & 2. Fetch active employees and paid leave types in parallel (deterministic order)
+  const [employees, leaveTypes] = await Promise.all([
+    client.employee.findMany({
+      where: {
+        status: 'ACTIVE',
+        assignments: { some: { companyId } },
+        ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
+      },
+      select: {
+        id: true,
+        employeeCode: true,
+        joinedAt: true,
+      },
+      orderBy: { id: 'asc' },
+    }),
+    client.leaveType.findMany({
+      where: {
+        companyId,
+        isUnpaid: false,
+        accrualRule: { isNot: null },
+      },
+      include: {
+        accrualRule: true,
+      },
+      orderBy: { id: 'asc' },
+    }),
+  ])
 
   let processedCount = 0
   let creditedCount = 0
@@ -340,9 +340,32 @@ export async function runMonthlyAccrual({
 
   const MAX_TX_ATTEMPTS = 3
 
+  // Pre-filter pairs already accrued in this period when running standalone against PostgreSQL
+  // so re-runs skip unnecessary per-pair transactions (processAccrualPair remains atomic inside tx).
+  const alreadyAccruedKeys = new Set<string>()
+  if (!tx && typeof client.leaveAccrualLedger.findMany === 'function') {
+    const existingEntries = await client.leaveAccrualLedger.findMany({
+      where: {
+        companyId,
+        year,
+        month,
+        entryType: LEAVE_ACCRUAL_ENTRY_TYPE.ACCRUAL,
+      },
+      select: { employeeId: true, leaveTypeId: true },
+    })
+    for (const entry of existingEntries) {
+      alreadyAccruedKeys.add(`${entry.employeeId}:${entry.leaveTypeId}`)
+    }
+  }
+
   for (const emp of employees) {
     for (const lt of leaveTypes) {
       if (!lt.accrualRule) continue
+      if (alreadyAccruedKeys.has(`${emp.id}:${lt.id}`)) {
+        processedCount++
+        skippedCount++
+        continue
+      }
 
       let pairResult: { outcome: 'credited' | 'skipped'; wrote: boolean } | undefined
 
@@ -469,31 +492,57 @@ export async function snapshotOpeningLeaveBalances({
 
   // Fail closed before any snapshot writes if any balance/year already has ACCRUAL entries
   // without an OPENING_LEGACY snapshot.
-  for (const bal of balances) {
-    const existingOpening = await client.leaveAccrualLedger.findFirst({
+  if (balances.length > 0 && typeof client.leaveAccrualLedger.findMany === 'function') {
+    const ledgerEntries = await client.leaveAccrualLedger.findMany({
       where: {
-        employeeId: bal.employeeId,
-        leaveTypeId: bal.leaveTypeId,
-        year: bal.year,
-        entryType: LEAVE_ACCRUAL_ENTRY_TYPE.OPENING_LEGACY,
+        companyId,
+        ...(year !== undefined ? { year } : {}),
+        entryType: { in: [LEAVE_ACCRUAL_ENTRY_TYPE.OPENING_LEGACY, LEAVE_ACCRUAL_ENTRY_TYPE.ACCRUAL] },
       },
-      select: { id: true },
+      select: { employeeId: true, leaveTypeId: true, year: true, entryType: true },
     })
-    if (existingOpening) continue
+    const openingSet = new Set<string>()
+    const accrualSet = new Set<string>()
+    for (const entry of ledgerEntries) {
+      const k = `${entry.employeeId}:${entry.leaveTypeId}:${entry.year}`
+      if (entry.entryType === LEAVE_ACCRUAL_ENTRY_TYPE.OPENING_LEGACY) openingSet.add(k)
+      else if (entry.entryType === LEAVE_ACCRUAL_ENTRY_TYPE.ACCRUAL) accrualSet.add(k)
+    }
+    for (const bal of balances) {
+      const k = `${bal.employeeId}:${bal.leaveTypeId}:${bal.year}`
+      if (!openingSet.has(k) && accrualSet.has(k)) {
+        throw new LeaveBalanceError(
+          `Cannot snapshot opening leave balance for employee ${bal.employeeId} leave type ${bal.leaveTypeId} year ${bal.year}: ACCRUAL ledger entries already exist`
+        )
+      }
+    }
+  } else {
+    for (const bal of balances) {
+      const existingOpening = await client.leaveAccrualLedger.findFirst({
+        where: {
+          employeeId: bal.employeeId,
+          leaveTypeId: bal.leaveTypeId,
+          year: bal.year,
+          entryType: LEAVE_ACCRUAL_ENTRY_TYPE.OPENING_LEGACY,
+        },
+        select: { id: true },
+      })
+      if (existingOpening) continue
 
-    const existingAccrual = await client.leaveAccrualLedger.findFirst({
-      where: {
-        employeeId: bal.employeeId,
-        leaveTypeId: bal.leaveTypeId,
-        year: bal.year,
-        entryType: LEAVE_ACCRUAL_ENTRY_TYPE.ACCRUAL,
-      },
-      select: { id: true },
-    })
-    if (existingAccrual) {
-      throw new LeaveBalanceError(
-        `Cannot snapshot opening leave balance for employee ${bal.employeeId} leave type ${bal.leaveTypeId} year ${bal.year}: ACCRUAL ledger entries already exist`
-      )
+      const existingAccrual = await client.leaveAccrualLedger.findFirst({
+        where: {
+          employeeId: bal.employeeId,
+          leaveTypeId: bal.leaveTypeId,
+          year: bal.year,
+          entryType: LEAVE_ACCRUAL_ENTRY_TYPE.ACCRUAL,
+        },
+        select: { id: true },
+      })
+      if (existingAccrual) {
+        throw new LeaveBalanceError(
+          `Cannot snapshot opening leave balance for employee ${bal.employeeId} leave type ${bal.leaveTypeId} year ${bal.year}: ACCRUAL ledger entries already exist`
+        )
+      }
     }
   }
 

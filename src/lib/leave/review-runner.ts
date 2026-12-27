@@ -140,17 +140,22 @@ export async function executeLeaveReviewTransition(
   })
   const timeZone = company?.timezone || DEFAULT_TIMEZONE
 
-  // Lock coverage: verify dates are not inside a locked payroll month
+  // Lock coverage: verify dates are not inside a locked payroll month (deduplicated per month)
   if (
     status === LEAVE_STATUS.APPROVED ||
     ((status === LEAVE_STATUS.REJECTED || status === LEAVE_STATUS.CANCELLED) &&
       expectedStatus === LEAVE_STATUS.APPROVED)
   ) {
+    const checkedMonths = new Set<string>()
     for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
-      const day = dateKeyToUtcDate(normalizeDateKey(d, timeZone))
+      const dateKey = normalizeDateKey(d, timeZone)
+      const monthKey = dateKey.slice(0, 7)
+      if (checkedMonths.has(monthKey)) continue
+      checkedMonths.add(monthKey)
+      const day = dateKeyToUtcDate(dateKey)
       try {
-        await lockPayrollRunForDate(tx, attendanceCompanyId, day)
-        await assertAttendanceNotLocked(attendanceCompanyId, day, tx)
+        await lockPayrollRunForDate(tx, attendanceCompanyId, day, timeZone)
+        await assertAttendanceNotLocked(attendanceCompanyId, day, tx, timeZone)
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           throw new ApiError(

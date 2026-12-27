@@ -4,7 +4,7 @@ import { requireAuth, handle, ApiError, parseJsonBody } from '@/lib/api-auth'
 import { ADMIN_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { biometricSyncSchema } from '@/lib/validation'
-import { persistBiometricPunch } from '@/lib/attendance/punch-service'
+import { persistBiometricPunch, preloadBiometricBatchContext } from '@/lib/attendance/punch-service'
 
 // NOTE: POST /api/attendance/sync is a machine-to-machine biometric device endpoint
 // exempt from NextAuth session authentication BY DESIGN; authenticated exclusively via x-api-key header.
@@ -61,12 +61,14 @@ export async function POST(req: Request) {
   let skipped = 0
   const errors: Array<{ employeeCode: string; index: number; reason: string }> = []
 
+  const preloaded = await preloadBiometricBatchContext(punches).catch(() => null)
+
   // Process punches per-item: individual row isolation ensures one bad row does not fail the batch
   for (let i = 0; i < punches.length; i++) {
     const punch = punches[i]
 
     try {
-      const res = await persistBiometricPunch({ punch, deviceId })
+      const res = await persistBiometricPunch({ punch, deviceId, preloaded })
       if (res.outcome === 'created') {
         created++
       } else if (res.outcome === 'updated') {

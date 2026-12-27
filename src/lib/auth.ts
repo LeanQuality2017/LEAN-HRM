@@ -65,7 +65,18 @@ export const authOptions: NextAuthOptions = {
 
         const user = await db.user.findUnique({
           where: { email: credentials.email.toLowerCase().trim() },
-          include: { employee: true },
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            passwordHash: true,
+            role: true,
+            isActive: true,
+            tokenVersion: true,
+            mustChangePassword: true,
+            employee: { select: { id: true, employeeCode: true } },
+            mfaFactor: { select: { isEnabled: true } },
+          },
         })
         if (!user || !user.isActive) {
           await recordFailedLoginDb(rateLimitKey)
@@ -99,7 +110,10 @@ export const authOptions: NextAuthOptions = {
         // - If MFA is NOT enabled and request is remote (not on authorized office network): fail closed.
         let mfaVerified = false
         if (user.role === ROLES.SUPER_ADMIN) {
-          const mfaEnabled = await isSuperAdminMfaEnabled(user.id)
+          const mfaEnabled =
+            user.mfaFactor !== undefined
+              ? Boolean(user.mfaFactor?.isEnabled)
+              : await isSuperAdminMfaEnabled(user.id)
           if (mfaEnabled) {
             const totpCode = typeof credentials.totpCode === 'string' ? credentials.totpCode.trim() : ''
             const recoveryCode = typeof credentials.recoveryCode === 'string' ? credentials.recoveryCode.trim() : ''
@@ -161,7 +175,15 @@ export const authOptions: NextAuthOptions = {
         token.name = ROLE_LABELS[token.role as string] ?? 'User'
       }
       if (trigger === 'update') {
-        const dbUser = await db.user.findUnique({ where: { id: token.sub ?? '' }, include: { employee: true } })
+        const dbUser = await db.user.findUnique({
+          where: { id: token.sub ?? '' },
+          select: {
+            name: true,
+            role: true,
+            mustChangePassword: true,
+            employee: { select: { id: true, employeeCode: true } },
+          },
+        })
         if (dbUser) {
           token.name = dbUser.name
           token.role = dbUser.role

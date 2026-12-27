@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 import {
   buildInstituteCompanyFilter,
   assertRecordInInstituteScope,
@@ -29,7 +30,29 @@ import {
   updateStudentProfileTx,
 } from '@/lib/institute/student-service'
 
-// GET /api/students - list institute students (?view=active|archived|all, ?q=) or fetch single student (?id=)
+const STUDENT_SORT_FIELDS = ['code', 'name', 'registrationDate', 'createdAt', 'updatedAt'] as const
+type StudentSortField = (typeof STUDENT_SORT_FIELDS)[number]
+
+function buildStudentListOrderBy(
+  sortBy: StudentSortField,
+  sortDir: 'asc' | 'desc'
+): Prisma.StudentOrderByWithRelationInput[] {
+  switch (sortBy) {
+    case 'name':
+      return [{ name: sortDir }, { id: 'asc' }]
+    case 'registrationDate':
+      return [{ registrationDate: sortDir }, { id: 'asc' }]
+    case 'createdAt':
+      return [{ createdAt: sortDir }, { id: 'asc' }]
+    case 'updatedAt':
+      return [{ updatedAt: sortDir }, { id: 'asc' }]
+    case 'code':
+    default:
+      return [{ code: sortDir }, { id: 'asc' }]
+  }
+}
+
+// GET /api/students - paginated institute students (?view=active|archived|all, ?q=, ?status=, ?page=, ?pageSize=) or fetch single student (?id=)
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth()
@@ -48,9 +71,22 @@ export async function GET(req: Request) {
       return Response.json({ ok: true, data: serializeStudentProfile(student, docs) })
     }
 
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
+
     const viewParam = url.searchParams.get('view') ?? 'active'
     if (viewParam !== 'active' && viewParam !== 'archived' && viewParam !== 'all') {
       throw new ApiError(400, 'Invalid view parameter; expected active, archived, or all')
+    }
+
+    const statusParam = url.searchParams.get('status')?.trim() || ''
+    const sortByRaw = url.searchParams.get('sortBy')?.trim() || 'code'
+    const sortDirRaw = url.searchParams.get('sortDir')?.trim().toLowerCase() || 'asc'
+
+    if (!(STUDENT_SORT_FIELDS as readonly string[]).includes(sortByRaw)) {
+      throw new ApiError(400, `Invalid sortBy; expected ${STUDENT_SORT_FIELDS.join(', ')}`)
+    }
+    if (sortDirRaw !== 'asc' && sortDirRaw !== 'desc') {
+      throw new ApiError(400, 'Invalid sortDir; expected asc or desc')
     }
 
     const q = url.searchParams.get('q')?.trim() ?? ''
@@ -61,6 +97,7 @@ export async function GET(req: Request) {
         : viewParam === 'archived'
           ? { archivedAt: { not: null } }
           : {}),
+      ...(statusParam ? { status: statusParam } : {}),
       ...(q
         ? {
             OR: [
@@ -74,27 +111,38 @@ export async function GET(req: Request) {
         : {}),
     }
 
-    const data = await db.student.findMany({
-      where,
-      orderBy: { code: 'asc' },
-      include: {
-        archivedBy: { select: { id: true, name: true } },
-        enrollments: { include: { batch: { include: { course: true } } } },
-        payments: true,
-      },
-    })
+    const [totalCount, data] = await Promise.all([
+      typeof db.student?.count === 'function'
+        ? db.student.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      db.student.findMany({
+        where,
+        orderBy: buildStudentListOrderBy(sortByRaw as StudentSortField, sortDirRaw),
+        skip,
+        take: pageSize,
+        include: {
+          archivedBy: { select: { id: true, name: true } },
+          enrollments: { include: { batch: { include: { course: true } } } },
+          payments: true,
+        },
+      }),
+    ])
 
     const resumeCounts = await getStudentResumeCountsMap(
       data.map((student) => student.id),
       db
     )
 
+    const total = typeof totalCount === 'number' ? totalCount : data.length
     return Response.json({
       ok: true,
       data: data.map((student) => ({
         ...serializeStudentProfile(student),
         hasResume: (resumeCounts.get(student.id) ?? 0) > 0,
       })),
+      page,
+      pageSize,
+      total,
     })
   })
 }

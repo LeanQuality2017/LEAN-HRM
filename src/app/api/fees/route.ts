@@ -1,8 +1,10 @@
+import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { isInstituteEnabled } from '@/lib/feature-gates'
 import { ROLES, AUDIT_ACTIONS } from '@/lib/constants'
 import { validateBody, feeCreateSchema, feeUpdateSchema } from '@/lib/validation'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 import { getInstituteScope, buildInstituteCompanyFilter, assertRecordInInstituteScope } from '@/lib/institute/scope'
 import { assertStudentActive } from '@/lib/institute/student-policy'
 import {
@@ -31,7 +33,25 @@ const feeInclude = {
   receivedBy: { select: { name: true } },
 } as const
 
-// GET /api/fees - list fee payments or fetch single fee payment (?id=)
+const FEE_SORT_FIELDS = ['paidAt', 'amount', 'invoiceNo'] as const
+type FeeSortField = (typeof FEE_SORT_FIELDS)[number]
+
+function buildFeeOrderBy(
+  sortBy: FeeSortField,
+  sortDir: 'asc' | 'desc'
+): Prisma.FeePaymentOrderByWithRelationInput[] {
+  switch (sortBy) {
+    case 'amount':
+      return [{ amount: sortDir }, { paidAt: 'desc' }, { id: 'asc' }]
+    case 'invoiceNo':
+      return [{ invoiceNo: sortDir }, { id: 'asc' }]
+    case 'paidAt':
+    default:
+      return [{ paidAt: sortDir }, { invoiceNo: sortDir }, { id: 'asc' }]
+  }
+}
+
+// GET /api/fees - paginated fee payments or fetch single fee payment (?id=)
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN, ROLES.HR])
@@ -39,7 +59,8 @@ export async function GET(req: Request) {
       throw new ApiError(403, 'Institute module is disabled outside approved demo environments')
     }
     const scopeIds = await getInstituteScope(auth)
-    const id = new URL(req.url).searchParams.get('id')
+    const url = new URL(req.url)
+    const id = url.searchParams.get('id')
 
     if (id) {
       const payment = await db.feePayment.findUnique({
@@ -58,11 +79,57 @@ export async function GET(req: Request) {
       })
     }
 
-    const payments = await db.feePayment.findMany({
-      where: buildInstituteCompanyFilter(scopeIds),
-      orderBy: { paidAt: 'desc' },
-      include: feeInclude,
-    })
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
+    const studentId = url.searchParams.get('studentId')?.trim() || undefined
+    const courseId = url.searchParams.get('courseId')?.trim() || undefined
+    const status = url.searchParams.get('status')?.trim() || undefined
+    const method = url.searchParams.get('method')?.trim() || undefined
+    const category = url.searchParams.get('category')?.trim() || undefined
+    const q = url.searchParams.get('q')?.trim() || undefined
+    const sortByRaw = url.searchParams.get('sortBy')?.trim() || 'paidAt'
+    const sortDirRaw = url.searchParams.get('sortDir')?.trim().toLowerCase() || 'desc'
+
+    if (!(FEE_SORT_FIELDS as readonly string[]).includes(sortByRaw)) {
+      throw new ApiError(400, `Invalid sortBy; expected ${FEE_SORT_FIELDS.join(', ')}`)
+    }
+    if (sortDirRaw !== 'asc' && sortDirRaw !== 'desc') {
+      throw new ApiError(400, 'Invalid sortDir; expected asc or desc')
+    }
+
+    const where: Prisma.FeePaymentWhereInput = {
+      ...buildInstituteCompanyFilter(scopeIds),
+      ...(studentId ? { studentId } : {}),
+      ...(courseId ? { courseId } : {}),
+      ...(status ? { status } : {}),
+      ...(method ? { method } : {}),
+      ...(category ? { category } : {}),
+      ...(q
+        ? {
+            OR: [
+              { invoiceNo: { contains: q, mode: 'insensitive' } },
+              { referenceDisplay: { contains: q, mode: 'insensitive' } },
+              { chequeNo: { contains: q, mode: 'insensitive' } },
+              { student: { name: { contains: q, mode: 'insensitive' } } },
+              { student: { code: { contains: q, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+    }
+
+    const [totalCount, payments] = await Promise.all([
+      typeof db.feePayment?.count === 'function'
+        ? db.feePayment.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      db.feePayment.findMany({
+        where,
+        orderBy: buildFeeOrderBy(sortByRaw as FeeSortField, sortDirRaw),
+        skip,
+        take: pageSize,
+        include: feeInclude,
+      }),
+    ])
+
+    const total = typeof totalCount === 'number' ? totalCount : payments.length
     return Response.json({
       ok: true,
       data: payments.map((p) =>
@@ -71,6 +138,9 @@ export async function GET(req: Request) {
           course: p.course ? { ...p.course, fee: serializeMoney(p.course.fee) } : p.course,
         })
       ),
+      page,
+      pageSize,
+      total,
     })
   })
 }
