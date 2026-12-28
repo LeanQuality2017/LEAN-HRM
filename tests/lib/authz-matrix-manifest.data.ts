@@ -773,6 +773,9 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   '/api/students/export': {
     GET: HR_ROLES,
   },
+  '/api/students/lookup': {
+    GET: HR_ROLES,
+  },
   '/api/training': {
     GET: HR_ROLES,
     POST: HR_ROLES,

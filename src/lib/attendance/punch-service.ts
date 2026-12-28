@@ -10,7 +10,8 @@ import {
   type ResolvedShift,
 } from '@/lib/attendance'
 import { zonedDateKey, startOfZonedDay } from '@/lib/shared/timezone'
-import { getCompanyDayStatus } from '@/lib/calendar'
+import { getCompanyDayStatus, type DayStatus } from '@/lib/calendar'
+import { normalizeWeeklyOffDays } from '@/lib/calendar/week-off'
 import { assertAttendanceNotLocked, isAttendanceLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
 import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 import { redactErrorForLog } from '@/lib/log-safe'
@@ -76,22 +77,20 @@ export async function persistWebAttendancePunch(params: {
   const tz = company?.timezone || 'Asia/Kolkata'
   const today = startOfZonedDay(now, tz)
 
-  await assertAttendanceNotLocked(companyId, today, db)
+  await assertAttendanceNotLocked(companyId, today, db, tz)
 
-  let shift: ResolvedShift
-  try {
-    const resolved = await resolveShiftForDate(employeeId, companyId, today, db)
-    shift = resolved.shift
-  } catch (err) {
-    console.error('[attendance-shift]', redactErrorForLog(err))
-    throw new ApiError(400, err instanceof Error ? err.message : 'No shift configured')
-  }
+  const [resolvedResult, dayStatus, payRule] = await Promise.all([
+    resolveShiftForDate(employeeId, companyId, today, db).catch((err) => {
+      console.error('[attendance-shift]', redactErrorForLog(err))
+      throw new ApiError(400, err instanceof Error ? err.message : 'No shift configured')
+    }),
+    getCompanyDayStatus(companyId, today, db),
+    db.companyPayRule.findUnique({ where: { companyId }, select: { timezone: true } }),
+  ])
 
-  const dayStatus = await getCompanyDayStatus(companyId, today, db)
+  const shift: ResolvedShift = resolvedResult.shift
   const isHoliday = dayStatus === 'HOLIDAY'
   const isWeekoff = dayStatus === 'WEEK_OFF'
-
-  const payRule = await db.companyPayRule.findUnique({ where: { companyId } })
   const timeZone = payRule?.timezone || 'Asia/Kolkata'
   const dateKey = zonedDateKey(now.toISOString(), timeZone)
 
@@ -205,6 +204,206 @@ export interface BiometricPunchResult {
   errorReason?: string
 }
 
+export interface BiometricBatchPreload {
+  employeesByCode: Map<
+    string,
+    {
+      id: string
+      employeeCode: string
+      userRole: string | null
+      assignments: Array<{ companyId: string; isPrimary: boolean }>
+    }
+  >
+  payRuleTzByCompany: Map<string, string>
+  weeklyOffByCompany: Map<string, number[]>
+  defaultShiftByCompany: Map<string, ResolvedShift>
+  shiftAssignmentsByEmployee: Map<string, Array<{ effectiveFrom: Date; effectiveTo: Date | null; shift: ResolvedShift }>>
+  overridesByCompanyDate: Map<string, DayStatus>
+  holidaysByCompanyDate: Set<string>
+}
+
+function resolveCompanyFromAssignments(
+  assignments: ReadonlyArray<{ companyId: string; isPrimary: boolean }>,
+  requestedCompanyId?: string | null
+): string | null {
+  if (!assignments.length) return null
+  if (requestedCompanyId) {
+    const match = assignments.find((a) => a.companyId === requestedCompanyId)
+    if (match) return match.companyId
+  }
+  const primary = assignments.find((a) => a.isPrimary) ?? assignments[0]
+  return primary.companyId
+}
+
+/**
+ * Batch preloads employee, pay-rule, shift, calendar override, and holiday lookups
+ * for a biometric sync batch to eliminate per-punch N+1 read round-trips.
+ */
+export async function preloadBiometricBatchContext(
+  punches: ReadonlyArray<BiometricPunchInput>
+): Promise<BiometricBatchPreload | null> {
+  if (
+    punches.length === 0 ||
+    typeof db.employee?.findMany !== 'function' ||
+    typeof db.companyPayRule?.findMany !== 'function' ||
+    typeof db.company?.findMany !== 'function' ||
+    typeof db.shift?.findMany !== 'function' ||
+    typeof db.employeeShiftAssignment?.findMany !== 'function' ||
+    typeof db.calendarOverride?.findMany !== 'function' ||
+    typeof db.holiday?.findMany !== 'function'
+  ) {
+    return null
+  }
+
+  const uniqueCodes = Array.from(new Set(punches.map((p) => p.employeeCode).filter(Boolean)))
+  if (uniqueCodes.length === 0) return null
+
+  const employees = await db.employee.findMany({
+    where: { employeeCode: { in: uniqueCodes } },
+    select: {
+      id: true,
+      employeeCode: true,
+      user: { select: { role: true } },
+      assignments: {
+        where: { isActive: true },
+        orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
+        select: { companyId: true, isPrimary: true },
+      },
+    },
+  })
+
+  const employeesByCode = new Map<
+    string,
+    {
+      id: string
+      employeeCode: string
+      userRole: string | null
+      assignments: Array<{ companyId: string; isPrimary: boolean }>
+    }
+  >()
+  const employeeIds: string[] = []
+  const companyIdSet = new Set<string>()
+
+  for (const emp of employees) {
+    employeesByCode.set(emp.employeeCode, {
+      id: emp.id,
+      employeeCode: emp.employeeCode,
+      userRole: emp.user?.role ?? null,
+      assignments: emp.assignments,
+    })
+    employeeIds.push(emp.id)
+    for (const a of emp.assignments) {
+      companyIdSet.add(a.companyId)
+    }
+  }
+
+  for (const p of punches) {
+    if (p.companyId) companyIdSet.add(p.companyId)
+  }
+
+  const companyIds = Array.from(companyIdSet)
+  if (companyIds.length === 0 || employeeIds.length === 0) {
+    return {
+      employeesByCode,
+      payRuleTzByCompany: new Map(),
+      weeklyOffByCompany: new Map(),
+      defaultShiftByCompany: new Map(),
+      shiftAssignmentsByEmployee: new Map(),
+      overridesByCompanyDate: new Map(),
+      holidaysByCompanyDate: new Set(),
+    }
+  }
+
+  // Date window covers +/- 2 days around all punch dates for timezone-safe calendar lookup
+  let minMs = Infinity
+  let maxMs = -Infinity
+  for (const p of punches) {
+    const rawDate = p.checkIn ?? p.checkOut ?? `${p.date}T00:00:00.000Z`
+    const t = Date.parse(rawDate)
+    if (Number.isFinite(t)) {
+      if (t < minMs) minMs = t
+      if (t > maxMs) maxMs = t
+    }
+    const d = Date.parse(`${p.date}T00:00:00.000Z`)
+    if (Number.isFinite(d)) {
+      if (d < minMs) minMs = d
+      if (d > maxMs) maxMs = d
+    }
+  }
+  const minDate = Number.isFinite(minMs) ? new Date(minMs - 2 * 86400000) : new Date(0)
+  const maxDate = Number.isFinite(maxMs) ? new Date(maxMs + 2 * 86400000) : new Date()
+
+  const [payRules, companies, defaultShifts, shiftAssignments, overrides, holidays] =
+    await Promise.all([
+      db.companyPayRule.findMany({
+        where: { companyId: { in: companyIds } },
+        select: { companyId: true, timezone: true },
+      }),
+      db.company.findMany({
+        where: { id: { in: companyIds } },
+        select: { id: true, weeklyOffDays: true },
+      }),
+      db.shift.findMany({
+        where: { companyId: { in: companyIds }, isDefault: true },
+      }),
+      db.employeeShiftAssignment.findMany({
+        where: { employeeId: { in: employeeIds } },
+        orderBy: { effectiveFrom: 'desc' },
+        include: { shift: true },
+      }),
+      db.calendarOverride.findMany({
+        where: { companyId: { in: companyIds }, date: { gte: minDate, lte: maxDate } },
+        select: { companyId: true, date: true, type: true },
+      }),
+      db.holiday.findMany({
+        where: { companyId: { in: companyIds }, date: { gte: minDate, lte: maxDate } },
+        select: { companyId: true, date: true },
+      }),
+    ])
+
+  const payRuleTzByCompany = new Map(payRules.map((r) => [r.companyId, r.timezone || 'Asia/Kolkata']))
+  const weeklyOffByCompany = new Map(
+    companies.map((c) => [c.id, normalizeWeeklyOffDays(c.weeklyOffDays)])
+  )
+  const defaultShiftByCompany = new Map(defaultShifts.map((s) => [s.companyId, s]))
+
+  const shiftAssignmentsByEmployee = new Map<
+    string,
+    Array<{ effectiveFrom: Date; effectiveTo: Date | null; shift: ResolvedShift }>
+  >()
+  for (const sa of shiftAssignments) {
+    if (!sa.shift) continue
+    const list = shiftAssignmentsByEmployee.get(sa.employeeId) ?? []
+    list.push({
+      effectiveFrom: sa.effectiveFrom,
+      effectiveTo: sa.effectiveTo,
+      shift: sa.shift,
+    })
+    shiftAssignmentsByEmployee.set(sa.employeeId, list)
+  }
+
+  const overridesByCompanyDate = new Map<string, DayStatus>()
+  for (const ov of overrides) {
+    const key = `${ov.companyId}:${ov.date.toISOString().slice(0, 10)}`
+    overridesByCompanyDate.set(key, ov.type as DayStatus)
+  }
+
+  const holidaysByCompanyDate = new Set<string>()
+  for (const h of holidays) {
+    holidaysByCompanyDate.add(`${h.companyId}:${h.date.toISOString().slice(0, 10)}`)
+  }
+
+  return {
+    employeesByCode,
+    payRuleTzByCompany,
+    weeklyOffByCompany,
+    defaultShiftByCompany,
+    shiftAssignmentsByEmployee,
+    overridesByCompanyDate,
+    holidaysByCompanyDate,
+  }
+}
+
 /**
  * Persists a single biometric device punch with per-item isolation, owner exclusion,
  * merge-only non-overwrite upsert, `P2002` retry outside `$transaction`, and
@@ -213,27 +412,60 @@ export interface BiometricPunchResult {
 export async function persistBiometricPunch(params: {
   punch: BiometricPunchInput
   deviceId: string | null
+  preloaded?: BiometricBatchPreload | null
 }): Promise<BiometricPunchResult> {
-  const { punch, deviceId } = params
+  const { punch, deviceId, preloaded } = params
 
-  const emp = await db.employee.findUnique({
-    where: { employeeCode: punch.employeeCode },
-    include: { assignments: true, user: { select: { role: true } } },
-  })
+  let empId: string
+  let empRole: string | null
+  let empAssignments: Array<{ companyId: string; isPrimary: boolean }> | null = null
 
-  if (!emp) {
-    return { outcome: 'skipped', errorReason: 'Employee not found' }
+  if (preloaded) {
+    const cached = preloaded.employeesByCode.get(punch.employeeCode)
+    if (!cached) {
+      return { outcome: 'skipped', errorReason: 'Employee not found' }
+    }
+    empId = cached.id
+    empRole = cached.userRole
+    empAssignments = cached.assignments
+  } else {
+    const emp = await db.employee.findUnique({
+      where: { employeeCode: punch.employeeCode },
+      select: {
+        id: true,
+        user: { select: { role: true } },
+        assignments: {
+          where: { isActive: true },
+          orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
+          select: { companyId: true, isPrimary: true },
+        },
+      },
+    })
+    if (!emp) {
+      return { outcome: 'skipped', errorReason: 'Employee not found' }
+    }
+    empId = emp.id
+    empRole = emp.user?.role ?? null
+    empAssignments = emp.assignments
   }
 
-  if (isOwnerRole(emp.user?.role)) {
+  if (isOwnerRole(empRole)) {
     return { outcome: 'skipped', errorReason: 'Owner account excluded from attendance tracking' }
   }
 
   let targetCompanyId: string
-  try {
-    targetCompanyId = await resolveAttendanceCompanyId(emp.id, punch.companyId)
-  } catch {
-    return { outcome: 'skipped', errorReason: 'No company assignment found for employee' }
+  if (empAssignments && empAssignments.length > 0) {
+    const resolved = resolveCompanyFromAssignments(empAssignments, punch.companyId)
+    if (!resolved) {
+      return { outcome: 'skipped', errorReason: 'No company assignment found for employee' }
+    }
+    targetCompanyId = resolved
+  } else {
+    try {
+      targetCompanyId = await resolveAttendanceCompanyId(empId, punch.companyId)
+    } catch {
+      return { outcome: 'skipped', errorReason: 'No company assignment found for employee' }
+    }
   }
 
   if (punch.companyId && targetCompanyId !== punch.companyId) {
@@ -243,8 +475,9 @@ export async function persistBiometricPunch(params: {
     }
   }
 
-  const payRule = await db.companyPayRule.findUnique({ where: { companyId: targetCompanyId } })
-  const timeZone = payRule?.timezone || 'Asia/Kolkata'
+  const timeZone = preloaded
+    ? preloaded.payRuleTzByCompany.get(targetCompanyId) ?? 'Asia/Kolkata'
+    : (await db.companyPayRule.findUnique({ where: { companyId: targetCompanyId }, select: { timezone: true } }))?.timezone || 'Asia/Kolkata'
 
   const punchInstant = punch.checkIn
     ? new Date(punch.checkIn)
@@ -255,17 +488,56 @@ export async function persistBiometricPunch(params: {
   const targetDate = startOfZonedDay(punchInstant, timeZone)
 
   let shift: ResolvedShift
-  try {
-    const resolved = await resolveShiftForDate(emp.id, targetCompanyId, targetDate, db)
-    shift = resolved.shift
-  } catch (err) {
-    if (err instanceof ShiftResolutionError) {
+  if (preloaded) {
+    const empAssigns = preloaded.shiftAssignmentsByEmployee.get(empId) ?? []
+    const matchedAssign = empAssigns.find(
+      (a) =>
+        a.shift.companyId === targetCompanyId &&
+        a.effectiveFrom <= targetDate &&
+        (a.effectiveTo === null || a.effectiveTo >= targetDate)
+    )
+    const fallback = preloaded.defaultShiftByCompany.get(targetCompanyId)
+    if (matchedAssign?.shift) {
+      shift = matchedAssign.shift
+    } else if (fallback) {
+      shift = fallback
+    } else {
       return { outcome: 'skipped', errorReason: 'No shift configured for company' }
     }
-    throw err
+  } else {
+    try {
+      const resolved = await resolveShiftForDate(empId, targetCompanyId, targetDate, db)
+      shift = resolved.shift
+    } catch (err) {
+      if (err instanceof ShiftResolutionError) {
+        return { outcome: 'skipped', errorReason: 'No shift configured for company' }
+      }
+      throw err
+    }
   }
 
-  const dayStatus = await getCompanyDayStatus(targetCompanyId, targetDate, db)
+  let dayStatus: DayStatus
+  if (preloaded) {
+    const utcKey = targetDate.toISOString().slice(0, 10)
+    const override = preloaded.overridesByCompanyDate.get(`${targetCompanyId}:${utcKey}`)
+    if (override) {
+      dayStatus = override
+    } else {
+      const [y, m, d] = utcKey.split('-').map(Number)
+      const dayOfWeek = new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).getUTCDay()
+      const weeklyOffDays = preloaded.weeklyOffByCompany.get(targetCompanyId) ?? [0]
+      if (weeklyOffDays.includes(dayOfWeek)) {
+        dayStatus = 'WEEK_OFF'
+      } else if (preloaded.holidaysByCompanyDate.has(`${targetCompanyId}:${utcKey}`)) {
+        dayStatus = 'HOLIDAY'
+      } else {
+        dayStatus = 'WORKING_DAY'
+      }
+    }
+  } else {
+    dayStatus = await getCompanyDayStatus(targetCompanyId, targetDate, db)
+  }
+
   const isHoliday = dayStatus === 'HOLIDAY'
   const isWeekoff = dayStatus === 'WEEK_OFF'
   const dateKey = punch.date
@@ -290,13 +562,13 @@ export async function persistBiometricPunch(params: {
           await tx.latePunchQueue.upsert({
             where: {
               employeeId_punchDate: {
-                employeeId: emp.id,
+                employeeId: empId,
                 punchDate: normalizedPunchDate,
               },
             },
             create: {
               companyId: targetCompanyId,
-              employeeId: emp.id,
+              employeeId: empId,
               punchDate: normalizedPunchDate,
               punchTime: lpInstant,
               deviceId,
@@ -316,7 +588,7 @@ export async function persistBiometricPunch(params: {
         const existing = await tx.attendance.findUnique({
           where: {
             employeeId_companyId_date: {
-              employeeId: emp.id,
+              employeeId: empId,
               companyId: targetCompanyId,
               date: targetDate,
             },
@@ -347,7 +619,7 @@ export async function persistBiometricPunch(params: {
 
           await tx.attendance.create({
             data: {
-              employeeId: emp.id,
+              employeeId: empId,
               companyId: targetCompanyId,
               date: targetDate,
               checkIn: punch.checkIn ? new Date(punch.checkIn) : null,
@@ -403,7 +675,7 @@ export async function persistBiometricPunch(params: {
           await tx.attendance.update({
             where: {
               employeeId_companyId_date: {
-                employeeId: emp.id,
+                employeeId: empId,
                 companyId: targetCompanyId,
                 date: targetDate,
               },

@@ -33,7 +33,7 @@ import {
   studentCodeSchema,
   studentIdCorrectionSchema,
   studentNameSchema,
-} from '@/lib/institute/student-validation'
+} from '@/lib/institute/student-schemas'
 import {
   FieldWrapper,
   OutlinedInput,

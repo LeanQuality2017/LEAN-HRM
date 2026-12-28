@@ -3,12 +3,14 @@ import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
 import { HR_ROLES } from '@/lib/constants'
 import { validateBody, jobCreateSchema, jobUpdateSchema } from '@/lib/validation'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 
-// GET /api/jobs - list job openings (?companyId=)
+// GET /api/jobs - paginated job openings (?companyId=&page=&pageSize=)
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth()
     const url = new URL(req.url)
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
     const companyId = url.searchParams.get('companyId')
 
     const scopedIds = await getScopedCompanyIds(auth)
@@ -23,15 +25,23 @@ export async function GET(req: Request) {
       where.companyId = { in: scopedIds }
     }
 
-    const data = await db.jobOpening.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        company: { select: { name: true, code: true } },
-        _count: { select: { applications: true } },
-      },
-    })
-    return Response.json({ ok: true, data })
+    const [totalCount, data] = await Promise.all([
+      typeof db.jobOpening?.count === 'function'
+        ? db.jobOpening.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      db.jobOpening.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+        include: {
+          company: { select: { name: true, code: true } },
+          _count: { select: { applications: true } },
+        },
+      }),
+    ])
+    const total = typeof totalCount === 'number' ? totalCount : data.length
+    return Response.json({ ok: true, data, page, pageSize, total })
   })
 }
 

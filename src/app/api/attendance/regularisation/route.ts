@@ -4,6 +4,7 @@ import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScop
 import { STAFF_ROLES, MANAGEMENT_ROLES, PAYROLL_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, regularisationSubmitSchema } from '@/lib/validation'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 import { resolveAttendanceCompanyId, startOfZonedDay } from '@/lib/attendance'
 import { normalizeDateKey, dateKeyToUtcDate } from '@/lib/shared/timezone'
 import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
@@ -57,24 +58,34 @@ export async function GET(req: Request) {
 
     if (status) where.status = status
 
-    const data = await db.attendanceRegularisation.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        employee: {
-          select: {
-            id: true,
-            employeeCode: true,
-            user: { select: { name: true, email: true } },
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
+
+    const [totalCount, data] = await Promise.all([
+      typeof db.attendanceRegularisation?.count === 'function'
+        ? db.attendanceRegularisation.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      db.attendanceRegularisation.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+        include: {
+          employee: {
+            select: {
+              id: true,
+              employeeCode: true,
+              user: { select: { name: true, email: true } },
+            },
+          },
+          reviewer: {
+            select: { id: true, name: true, email: true },
           },
         },
-        reviewer: {
-          select: { id: true, name: true, email: true },
-        },
-      },
-    })
+      }),
+    ])
 
-    return Response.json({ ok: true, data })
+    const total = typeof totalCount === 'number' ? totalCount : data.length
+    return Response.json({ ok: true, data, page, pageSize, total })
   })
 }
 

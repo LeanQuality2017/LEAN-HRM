@@ -18,7 +18,7 @@ import {
   type StudentEducationLevel,
   type StudentGradingSystem,
 } from '@/lib/constants'
-import { studentEducationItemSchema } from '@/lib/institute/student-validation'
+import { studentEducationItemSchema } from '@/lib/institute/student-schemas'
 import {
   ACADEMIC_STATUS_LABELS,
   EDUCATION_LEVEL_LABELS,

@@ -28,6 +28,37 @@
       "path": "skills/headroom",
       "files": 2,
       "sha256": "b212a1dea3ceba19f8f436e409efa6c4ecb0cb06fde2fd025d871bd386569bfa"
+    },
+    "api-and-interface-design": {
+      "source": "addyosmani/agent-skills",
+      "path": "skills/api-and-interface-design",
+      "files": 1,
+      "sha256": "2f491739b19a34564af4497210f929c79e0d9b363aadc48d5d84a38f9f4f2d3c",
+      "origin": "reused existing installation"
+    },
+    "performance-optimization": {
+      "source": "addyosmani/agent-skills",
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "path": "skills/performance-optimization",
+      "license": "MIT",
+      "files": 4,
+      "sha256": "40641bde386dd26463e878e3c4b1e052b7faf2821bc44038548af7fdc01f8e33"
+    },
+    "frontend-ui-engineering": {
+      "source": "addyosmani/agent-skills",
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "path": "skills/frontend-ui-engineering",
+      "license": "MIT",
+      "files": 3,
+      "sha256": "f0d74f18e29e4743b16e29fa5262c9d60ba440310ac7a47e4ee804c5e4266ff2"
+    },
+    "supabase-postgres-best-practices": {
+      "source": "supabase/agent-skills",
+      "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+      "path": "skills/supabase-postgres-best-practices",
+      "license": "MIT",
+      "files": 37,
+      "sha256": "e894d3398a8329b2b934d938c16719970982b3e55d68a4a33e9f3669883c7218"
     }
   }
 }

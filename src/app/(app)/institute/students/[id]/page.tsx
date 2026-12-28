@@ -41,11 +41,12 @@ export default async function StudentProfilePage({
   const backHref = resolveSafeStudentsReturnHref(sp.returnTo)
   const requestedTab = resolveStudentProfileTab(sp.tab)
 
-  const [student, canViewFees, canViewAssessments, canViewHistory] = await Promise.all([
+  const [student, docs, canViewFees, canViewAssessments, canViewHistory] = await Promise.all([
     db.student.findUnique({
       where: { id },
       include: STUDENT_PROFILE_OVERVIEW_INCLUDE,
     }),
+    listOwnedDocumentsMetadata('STUDENT', id, db),
     canViewStudentFees(auth),
     canViewStudentAssessments(auth),
     canViewStudentHistory(auth),
@@ -76,8 +77,7 @@ export default async function StudentProfilePage({
     )
   }
 
-  const [docs, courses, batches] = await Promise.all([
-    listOwnedDocumentsMetadata('STUDENT', id, db),
+  const [courses, batches] = await Promise.all([
     db.course.findMany({
       where: { companyId: student.companyId },
       orderBy: { name: 'asc' },

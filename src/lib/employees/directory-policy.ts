@@ -303,6 +303,28 @@ export function countActiveDirectoryFilters(query: EmployeeDirectoryQueryInput):
 }
 
 /**
+ * Canonical string key for comparing two employee directory queries
+ * regardless of object identity or key insertion order.
+ */
+export function getEmployeeDirectoryQueryKey(query: EmployeeDirectoryQueryInput): string {
+  return buildEmployeeDirectorySearchParams(query).toString()
+}
+
+/**
+ * Determines whether an incoming server refresh payload (e.g. from router.refresh())
+ * may safely replace the client's current directory rows without overwriting a
+ * newer search, filter, sort, pagination state, or in-flight request.
+ */
+export function shouldApplyEmployeeDirectoryRefresh(params: {
+  initialQueryKey: string
+  activeQueryKey: string
+  hasInFlightRequest: boolean
+}): boolean {
+  if (params.hasInFlightRequest) return false
+  return params.initialQueryKey === params.activeQueryKey
+}
+
+/**
  * Validates returnTo URL for Back navigation from employee details.
  * Prevents open redirects by allowing only relative `/employees` paths.
  */

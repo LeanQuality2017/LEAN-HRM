@@ -31,7 +31,7 @@ import {
 import {
   RESUME_REQUIRED_REASON,
   STUDENT_DOCUMENT_UPLOAD_TYPES,
-} from '@/lib/institute/student-documents'
+} from '@/lib/institute/student-documents-policy'
 import {
   downloadOrPreviewStudentDocument,
   putFileWithProgress,

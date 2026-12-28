@@ -3,12 +3,14 @@ import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-auth'
 import { MANAGEMENT_ROLES } from '@/lib/constants'
 import { validateBody, kpiCreateSchema, kpiUpdateSchema } from '@/lib/validation'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 
-// GET /api/kpis - list KPIs (scoped)
+// GET /api/kpis - list KPIs (scoped, paginated)
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth()
     const url = new URL(req.url)
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
     const employeeId = url.searchParams.get('employeeId')
     const scopedIds = await getScopedCompanyIds(auth)
 
@@ -30,14 +32,22 @@ export async function GET(req: Request) {
       where.employee = { assignments: { some: { companyId: { in: scopedIds }, isActive: true } } }
     }
 
-    const data = await db.kPI.findMany({
-      where,
-      orderBy: { period: 'desc' },
-      include: {
-        employee: { select: { id: true, employeeCode: true, user: { select: { name: true } } } },
-      },
-    })
-    return Response.json({ ok: true, data })
+    const [totalCount, data] = await Promise.all([
+      typeof db.kPI?.count === 'function'
+        ? db.kPI.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      db.kPI.findMany({
+        where,
+        orderBy: [{ period: 'desc' }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+        include: {
+          employee: { select: { id: true, employeeCode: true, user: { select: { name: true } } } },
+        },
+      }),
+    ])
+    const total = typeof totalCount === 'number' ? totalCount : data.length
+    return Response.json({ ok: true, data, page, pageSize, total })
   })
 }
 

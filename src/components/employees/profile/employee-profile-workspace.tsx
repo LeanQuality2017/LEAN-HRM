@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
   Pencil,
@@ -28,20 +29,52 @@ import type {
   ProfileCompletionResult,
   ProfileTabKey,
 } from '@/lib/employees/profile-completion'
-import {
-  AddressRequestDrawer,
-  EmergencyContactsDrawer,
-  PersonalRequestDrawer,
-  PreferredNameDrawer,
-  PrimaryMobileRequestDrawer,
-  ReviewRequestDrawer,
-  SelfContactDrawer,
-  type ChangeRequestItem,
-} from './profile-section-drawers'
-import { EmploymentTab } from './employment-tab'
-import { EducationTab } from './education-tab'
-import { WorkHistoryTab } from './work-history-tab'
-import { LifecycleTab } from './lifecycle-tab'
+import type { ChangeRequestItem } from './profile-section-drawers'
+
+const AddressRequestDrawer = dynamic(
+  () => import('./profile-section-drawers').then((m) => m.AddressRequestDrawer),
+  { ssr: false }
+)
+const EmergencyContactsDrawer = dynamic(
+  () => import('./profile-section-drawers').then((m) => m.EmergencyContactsDrawer),
+  { ssr: false }
+)
+const PersonalRequestDrawer = dynamic(
+  () => import('./profile-section-drawers').then((m) => m.PersonalRequestDrawer),
+  { ssr: false }
+)
+const PreferredNameDrawer = dynamic(
+  () => import('./profile-section-drawers').then((m) => m.PreferredNameDrawer),
+  { ssr: false }
+)
+const PrimaryMobileRequestDrawer = dynamic(
+  () => import('./profile-section-drawers').then((m) => m.PrimaryMobileRequestDrawer),
+  { ssr: false }
+)
+const ReviewRequestDrawer = dynamic(
+  () => import('./profile-section-drawers').then((m) => m.ReviewRequestDrawer),
+  { ssr: false }
+)
+const SelfContactDrawer = dynamic(
+  () => import('./profile-section-drawers').then((m) => m.SelfContactDrawer),
+  { ssr: false }
+)
+const EmploymentTab = dynamic(
+  () => import('./employment-tab').then((m) => m.EmploymentTab),
+  { ssr: false }
+)
+const EducationTab = dynamic(
+  () => import('./education-tab').then((m) => m.EducationTab),
+  { ssr: false }
+)
+const WorkHistoryTab = dynamic(
+  () => import('./work-history-tab').then((m) => m.WorkHistoryTab),
+  { ssr: false }
+)
+const LifecycleTab = dynamic(
+  () => import('./lifecycle-tab').then((m) => m.LifecycleTab),
+  { ssr: false }
+)
 
 interface HistoryItem {
   id: string
@@ -271,6 +304,9 @@ export function EmployeeProfileWorkspace({
               <img
                 src={`/api/employees/${profile.id}/photo`}
                 alt={profile.displayName}
+                width={64}
+                height={64}
+                decoding="async"
                 className="h-full w-full object-cover"
                 onError={() => setPhotoFailed(true)}
               />
@@ -1048,91 +1084,101 @@ export function EmployeeProfileWorkspace({
       )}
 
       {/* Drawers */}
-      <PreferredNameDrawer
-        open={preferredNameOpen}
-        onOpenChange={setPreferredNameOpen}
-        profile={profile}
-        onSaved={refreshProfile}
-      />
-      <SelfContactDrawer
-        open={contactDrawerOpen}
-        onOpenChange={setContactDrawerOpen}
-        profile={profile}
-        onSaved={refreshProfile}
-      />
-      <EmergencyContactsDrawer
-        open={emergencyDrawerOpen}
-        onOpenChange={setEmergencyDrawerOpen}
-        profile={profile}
-        onSaved={refreshProfile}
-      />
-      <PersonalRequestDrawer
-        open={personalReqOpen}
-        onOpenChange={setPersonalReqOpen}
-        profile={profile}
-        mode={personalDrawerMode}
-        onSubmitted={() => {
-          void refreshProfile()
-          void loadRequests()
-          if (personalDrawerMode === 'correct') {
-            if (canViewHistory) void loadHistory()
-          } else {
-            setActiveTab('requests')
+      {preferredNameOpen && (
+        <PreferredNameDrawer
+          open={true}
+          onOpenChange={setPreferredNameOpen}
+          profile={profile}
+          onSaved={refreshProfile}
+        />
+      )}
+      {contactDrawerOpen && (
+        <SelfContactDrawer
+          open={true}
+          onOpenChange={setContactDrawerOpen}
+          profile={profile}
+          onSaved={refreshProfile}
+        />
+      )}
+      {emergencyDrawerOpen && (
+        <EmergencyContactsDrawer
+          open={true}
+          onOpenChange={setEmergencyDrawerOpen}
+          profile={profile}
+          onSaved={refreshProfile}
+        />
+      )}
+      {personalReqOpen && (
+        <PersonalRequestDrawer
+          open={true}
+          onOpenChange={setPersonalReqOpen}
+          profile={profile}
+          mode={personalDrawerMode}
+          onSubmitted={() => {
+            void refreshProfile()
+            void loadRequests()
+            if (personalDrawerMode === 'correct') {
+              if (canViewHistory) void loadHistory()
+            } else {
+              setActiveTab('requests')
+            }
+          }}
+        />
+      )}
+      {mobileReqOpen && (
+        <PrimaryMobileRequestDrawer
+          open={true}
+          onOpenChange={setMobileReqOpen}
+          profile={profile}
+          mode={mobileDrawerMode}
+          onSubmitted={() => {
+            void refreshProfile()
+            void loadRequests()
+            if (mobileDrawerMode === 'correct') {
+              if (canViewHistory) void loadHistory()
+            } else {
+              setActiveTab('requests')
+            }
+          }}
+        />
+      )}
+      {addressReqOpen && (
+        <AddressRequestDrawer
+          open={true}
+          onOpenChange={setAddressReqOpen}
+          profile={profile}
+          mode={addressDrawerMode}
+          onSubmitted={() => {
+            void refreshProfile()
+            void loadRequests()
+            if (addressDrawerMode === 'correct') {
+              if (canViewHistory) void loadHistory()
+            } else {
+              setActiveTab('requests')
+            }
+          }}
+        />
+      )}
+      {reviewingRequest && (
+        <ReviewRequestDrawer
+          open={true}
+          onOpenChange={(next) => {
+            if (!next) setReviewingRequest(null)
+          }}
+          request={reviewingRequest}
+          canReview={
+            canReviewRequests &&
+            reviewingRequest.requestedById !== currentUserId &&
+            !isSelf
           }
-        }}
-      />
-      <PrimaryMobileRequestDrawer
-        open={mobileReqOpen}
-        onOpenChange={setMobileReqOpen}
-        profile={profile}
-        mode={mobileDrawerMode}
-        onSubmitted={() => {
-          void refreshProfile()
-          void loadRequests()
-          if (mobileDrawerMode === 'correct') {
+          canCancel={reviewingRequest.requestedById === currentUserId}
+          onResolved={() => {
+            void refreshProfile()
+            void loadRequests()
             if (canViewHistory) void loadHistory()
-          } else {
-            setActiveTab('requests')
-          }
-        }}
-      />
-      <AddressRequestDrawer
-        open={addressReqOpen}
-        onOpenChange={setAddressReqOpen}
-        profile={profile}
-        mode={addressDrawerMode}
-        onSubmitted={() => {
-          void refreshProfile()
-          void loadRequests()
-          if (addressDrawerMode === 'correct') {
-            if (canViewHistory) void loadHistory()
-          } else {
-            setActiveTab('requests')
-          }
-        }}
-      />
-      <ReviewRequestDrawer
-        open={Boolean(reviewingRequest)}
-        onOpenChange={(next) => {
-          if (!next) setReviewingRequest(null)
-        }}
-        request={reviewingRequest}
-        canReview={
-          Boolean(reviewingRequest) &&
-          canReviewRequests &&
-          reviewingRequest!.requestedById !== currentUserId &&
-          !isSelf
-        }
-        canCancel={
-          Boolean(reviewingRequest) &&
-          reviewingRequest!.requestedById === currentUserId
-        }
-        onResolved={() => {
-          void refreshProfile()
-          void loadRequests()
-          if (canViewHistory) void loadHistory()
-        }}
-      />
+          }}
+        />
+      )}
     </div>
   )
 }

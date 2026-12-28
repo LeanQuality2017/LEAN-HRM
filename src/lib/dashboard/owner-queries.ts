@@ -7,10 +7,8 @@ import { DEFAULT_TIMEZONE, startOfZonedDay } from '@/lib/shared/timezone'
 import { FULL_AND_FINAL_STATUS, ROLES } from '@/lib/constants'
 import { round, toDecimal, ZERO } from '@/lib/shared/money'
 import {
-  buildMonthlyAttendanceSeries,
   buildMonthlyPayrollSeries,
   computeAttendancePercent,
-  computeInstituteFeeTotals,
   getMonthDateBoundsUtc,
   getTrailingMonthBuckets,
   sanitizeActivityMeta,
@@ -225,7 +223,14 @@ export async function loadOwnerDashboardData(
       hasSharedEmployees: false,
       sumCompanyHeadcount: 0,
       companyComparison: [],
-      monthlyAttendanceTrend: buildMonthlyAttendanceSeries(trailingMonths, []),
+      monthlyAttendanceTrend: trailingMonths.map((b) => ({
+        key: b.key,
+        label: b.label,
+        present: 0,
+        absent: 0,
+        onLeave: 0,
+        total: 0,
+      })),
       pendingActions: [],
       instituteOverview: null,
       recentActivity: [],
@@ -237,7 +242,7 @@ export async function loadOwnerDashboardData(
     activeAssignments,
     todayAttendanceRows,
     approvedLeavesToday,
-    sixMonthAttendanceRows,
+    sixMonthAttendanceBuckets,
     newJoinersCount,
     probationDueCount,
     scheduledExits,
@@ -292,15 +297,31 @@ export async function loadOwnerDashboardData(
       },
     }),
 
-    // 6-month attendance trend rows (minimal fields, non-financial)
-    db.attendance.findMany({
-      where: {
-        companyId: { in: scopedIds },
-        date: { gte: trendStart, lt: trendEnd },
-        employee: EXCLUDE_OWNER_EMPLOYEE_WHERE,
-      },
-      select: { date: true, status: true, checkIn: true },
-    }),
+    // 6-month attendance trend aggregated in PostgreSQL
+    db.$queryRaw<
+      Array<{ ym: string; onLeave: number; absent: number; present: number }>
+    >`
+      SELECT
+        to_char(a."date" AT TIME ZONE 'UTC', 'YYYY-MM') AS "ym",
+        COUNT(*) FILTER (WHERE a."status" = 'LEAVE')::int AS "onLeave",
+        COUNT(*) FILTER (WHERE a."status" = 'ABSENT')::int AS "absent",
+        COUNT(*) FILTER (
+          WHERE a."status" <> 'LEAVE'
+            AND a."status" <> 'ABSENT'
+            AND (
+              a."checkIn" IS NOT NULL
+              OR a."status" IN ('PRESENT', 'LATE', 'HALF_DAY', 'WFH')
+            )
+        )::int AS "present"
+      FROM "Attendance" a
+      INNER JOIN "Employee" e ON e."id" = a."employeeId"
+      INNER JOIN "User" u ON u."id" = e."userId"
+      WHERE a."companyId" = ANY(${scopedIds}::text[])
+        AND a."date" >= ${trendStart}
+        AND a."date" < ${trendEnd}
+        AND u."role" <> ${ROLES.SUPER_ADMIN}
+      GROUP BY 1
+    `,
 
     // New joiners in current calendar month (distinct active non-owner employees)
     db.employee.count({
@@ -716,6 +737,22 @@ export async function loadOwnerDashboardData(
     createdAt: row.createdAt.toISOString(),
   }))
 
+  const attendanceTrendMap = new Map(sixMonthAttendanceBuckets.map((row) => [row.ym, row]))
+  const monthlyAttendanceTrend: MonthlyAttendancePoint[] = trailingMonths.map((b) => {
+    const row = attendanceTrendMap.get(b.key)
+    const present = row?.present ?? 0
+    const absent = row?.absent ?? 0
+    const onLeave = row?.onLeave ?? 0
+    return {
+      key: b.key,
+      label: b.label,
+      present,
+      absent,
+      onLeave,
+      total: present + absent + onLeave,
+    }
+  })
+
   return {
     companies,
     selectedCompany,
@@ -741,7 +778,7 @@ export async function loadOwnerDashboardData(
     hasSharedEmployees,
     sumCompanyHeadcount,
     companyComparison,
-    monthlyAttendanceTrend: buildMonthlyAttendanceSeries(trailingMonths, sixMonthAttendanceRows),
+    monthlyAttendanceTrend,
     pendingActions,
     instituteOverview: instituteData,
     recentActivity,
@@ -811,30 +848,66 @@ export async function loadOwnerFinancials(
     instituteCompany
       ? (async () => {
           const cid = instituteCompany.id
-          const [periodPayments, feeAccounts] = await Promise.all([
-            db.feePayment.findMany({
+          const [periodGrouped, outstandingRows] = await Promise.all([
+            db.feePayment.groupBy({
+              by: ['kind'],
               where: {
                 companyId: cid,
                 status: 'CONFIRMED',
                 paidAt: { gte: currentMonthBounds.start, lt: currentMonthBounds.end },
               },
-              select: { kind: true, status: true, amount: true },
+              _sum: { amount: true },
             }),
-            db.studentFeeAccount.findMany({
-              where: { companyId: cid, status: 'ACTIVE', student: { archivedAt: null } },
-              select: {
-                id: true,
-                status: true,
-                netAgreedFee: true,
-                charges: { select: { isVoided: true, totalAmount: true } },
-                payments: {
-                  where: { status: 'CONFIRMED' },
-                  select: { kind: true, status: true, amount: true },
-                },
-              },
-            }),
+            db.$queryRaw<Array<{ totalOutstanding: string }>>`
+              SELECT COALESCE(SUM(
+                GREATEST(
+                  0::numeric,
+                  sfa."netAgreedFee"
+                    + COALESCE(ch.charges_total, 0::numeric)
+                    - COALESCE(pay.paid_total, 0::numeric)
+                )
+              ), 0::numeric)::text AS "totalOutstanding"
+              FROM "StudentFeeAccount" sfa
+              INNER JOIN "Student" st ON st."id" = sfa."studentId"
+              LEFT JOIN (
+                SELECT "feeAccountId", SUM("totalAmount") AS charges_total
+                FROM "StudentFeeCharge"
+                WHERE "isVoided" = false
+                GROUP BY "feeAccountId"
+              ) ch ON ch."feeAccountId" = sfa."id"
+              LEFT JOIN (
+                SELECT "feeAccountId",
+                  SUM(
+                    CASE
+                      WHEN kind = 'PAYMENT' THEN amount
+                      WHEN kind = 'REFUND' THEN -amount
+                      ELSE 0::numeric
+                    END
+                  ) AS paid_total
+                FROM "FeePayment"
+                WHERE status = 'CONFIRMED' AND "feeAccountId" IS NOT NULL
+                GROUP BY "feeAccountId"
+              ) pay ON pay."feeAccountId" = sfa."id"
+              WHERE sfa."companyId" = ${cid}
+                AND sfa."status" = 'ACTIVE'
+                AND st."archivedAt" IS NULL
+            `,
           ])
-          return computeInstituteFeeTotals({ periodPayments, accounts: feeAccounts })
+
+          let collected = ZERO
+          for (const g of periodGrouped) {
+            const sum = g._sum.amount ? toDecimal(g._sum.amount) : ZERO
+            if (g.kind === 'PAYMENT') collected = collected.add(sum)
+            else if (g.kind === 'REFUND') collected = collected.sub(sum)
+          }
+
+          return {
+            periodCollected: round(collected, 2).toFixed(2),
+            totalOutstanding: round(
+              toDecimal(outstandingRows[0]?.totalOutstanding ?? '0'),
+              2
+            ).toFixed(2),
+          }
         })()
       : Promise.resolve(null),
   ])

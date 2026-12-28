@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   getTutorial,
@@ -52,10 +53,23 @@ import type {
 } from '@/lib/tutorial/types'
 import { hasVisibleTutorialTarget } from './tutorial-dom'
 import { createBrowserMissionVerifyContext } from './mission-dom'
-import { TutorialLayer } from './tutorial-layer'
-import { MissionPanel } from './mission-panel'
-import { LearningHubDialog } from './learning-hub-dialog'
-import { OnboardingDialog } from './onboarding-dialog'
+
+const TutorialLayer = dynamic(
+  () => import('./tutorial-layer').then((m) => m.TutorialLayer),
+  { ssr: false }
+)
+const MissionPanel = dynamic(
+  () => import('./mission-panel').then((m) => m.MissionPanel),
+  { ssr: false }
+)
+const LearningHubDialog = dynamic(
+  () => import('./learning-hub-dialog').then((m) => m.LearningHubDialog),
+  { ssr: false }
+)
+const OnboardingDialog = dynamic(
+  () => import('./onboarding-dialog').then((m) => m.OnboardingDialog),
+  { ssr: false }
+)
 
 export interface TutorialController {
   startTutorial: (tutorialId: string) => boolean
@@ -276,25 +290,6 @@ export function TutorialProvider({
   useEffect(() => {
     const timer = window.setTimeout(() => setReadyToPresent(true), 120)
     return () => window.clearTimeout(timer)
-  }, [])
-
-  // Avoid interrupting any open Radix or native dialog.
-  useEffect(() => {
-    const checkDialogs = () => {
-      const openDialog = document.querySelector(
-        '[role="dialog"][data-state="open"]:not([data-learning-hub]), [role="alertdialog"][data-state="open"]'
-      )
-      setHasBlockingDialog(Boolean(openDialog))
-    }
-    checkDialogs()
-    const observer = new MutationObserver(checkDialogs)
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-state', 'role'],
-    })
-    return () => observer.disconnect()
   }, [])
 
   // Load onboarding status per user + role + company and per-session snooze flag.
@@ -1115,7 +1110,7 @@ export function TutorialProvider({
     [availableMissions, missionStatuses, statusKeyFor]
   )
 
-  const showOnboarding =
+  const onboardingEligibleNow =
     readyToPresent &&
     onboardingLoaded &&
     onboardingStatus === 'pending' &&
@@ -1123,8 +1118,7 @@ export function TutorialProvider({
     isEligibleOnboardingRoute(pathname) &&
     !session &&
     !missionSession &&
-    !learningHubOpen &&
-    !hasBlockingDialog
+    !learningHubOpen
 
   const routeModuleTour = useMemo(
     () => findModuleTourForRoute(pathname, availableTutorials),
@@ -1144,6 +1138,43 @@ export function TutorialProvider({
       return false
     }
   }, [companyKey, dismissedHintIds, role, routeModuleTour, userId])
+
+  const moduleSuggestionEligibleNow =
+    readyToPresent &&
+    onboardingLoaded &&
+    !onboardingEligibleNow &&
+    !session &&
+    !missionSession &&
+    !learningHubOpen &&
+    routeModuleTour !== null &&
+    !completedIds.has(routeModuleTour.id) &&
+    !moduleHintDismissed
+
+  // Observe blocking dialogs ONLY when an onboarding or module-guide prompt could actually appear.
+  const shouldWatchDialogs = onboardingEligibleNow || moduleSuggestionEligibleNow
+  useEffect(() => {
+    if (!shouldWatchDialogs) {
+      setHasBlockingDialog(false)
+      return
+    }
+    const checkDialogs = () => {
+      const openDialog = document.querySelector(
+        '[role="dialog"][data-state="open"]:not([data-learning-hub]), [role="alertdialog"][data-state="open"]'
+      )
+      setHasBlockingDialog(Boolean(openDialog))
+    }
+    checkDialogs()
+    const observer = new MutationObserver(checkDialogs)
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-state', 'role'],
+    })
+    return () => observer.disconnect()
+  }, [shouldWatchDialogs])
+
+  const showOnboarding = onboardingEligibleNow && !hasBlockingDialog
 
   const dismissModuleHint = useCallback(() => {
     if (!routeModuleTour) return
@@ -1266,28 +1297,32 @@ export function TutorialProvider({
           onDismissHighlight={dismissMissionHighlight}
         />
       )}
-      <LearningHubDialog
-        open={learningHubOpen}
-        onOpenChange={setLearningHubOpen}
-        role={role}
-        preferredMode={preferredMode}
-        onPreferredModeChange={setPreferredMode}
-        tutorials={availableTutorials}
-        missions={availableMissions}
-        isTutorialCompleted={isCompleted}
-        getMissionStatus={getMissionStatus}
-        onStartTutorial={handleStartTutorialFromHub}
-        onStartMission={handleStartMissionFromHub}
-        onRestartOnboarding={restartOnboarding}
-      />
-      <OnboardingDialog
-        open={showOnboarding}
-        content={onboardingContent}
-        defaultMode={preferredMode}
-        onStartLearning={handleStartOnboarding}
-        onSkip={() => setOnboardingState('skipped')}
-        onRemindLater={handleRemindLater}
-      />
+      {learningHubOpen && (
+        <LearningHubDialog
+          open={learningHubOpen}
+          onOpenChange={setLearningHubOpen}
+          role={role}
+          preferredMode={preferredMode}
+          onPreferredModeChange={setPreferredMode}
+          tutorials={availableTutorials}
+          missions={availableMissions}
+          isTutorialCompleted={isCompleted}
+          getMissionStatus={getMissionStatus}
+          onStartTutorial={handleStartTutorialFromHub}
+          onStartMission={handleStartMissionFromHub}
+          onRestartOnboarding={restartOnboarding}
+        />
+      )}
+      {showOnboarding && (
+        <OnboardingDialog
+          open={showOnboarding}
+          content={onboardingContent}
+          defaultMode={preferredMode}
+          onStartLearning={handleStartOnboarding}
+          onSkip={() => setOnboardingState('skipped')}
+          onRemindLater={handleRemindLater}
+        />
+      )}
       {showModuleSuggestion && routeModuleTour && (
         <aside
           data-module-guide-prompt=""

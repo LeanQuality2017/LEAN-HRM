@@ -110,7 +110,12 @@ export async function queryFeeDashboard(
   const [
     transactions,
     totalTransactions,
-    allScopePayments,
+    statusKindAgg,
+    todayAgg,
+    monthAgg,
+    methodKindAgg,
+    courseAgg,
+    studentCourseAgg,
     feeAccounts,
     courses,
   ] = await Promise.all([
@@ -126,18 +131,50 @@ export async function queryFeeDashboard(
       },
     }),
     db.feePayment.count({ where: txWhere }),
-    db.feePayment.findMany({
+    db.feePayment.groupBy({
+      by: ['status', 'kind'],
       where: scopeFilter,
-      select: {
-        studentId: true,
-        courseId: true,
-        feeAccountId: true,
-        kind: true,
-        status: true,
-        method: true,
-        amount: true,
-        paidAt: true,
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
+    db.feePayment.groupBy({
+      by: ['kind'],
+      where: {
+        ...scopeFilter,
+        status: FEE_STATUS.CONFIRMED,
+        paidAt: { gte: todayBounds.gte, lt: todayBounds.lt },
       },
+      _sum: { amount: true },
+    }),
+    db.feePayment.groupBy({
+      by: ['kind'],
+      where: {
+        ...scopeFilter,
+        status: FEE_STATUS.CONFIRMED,
+        paidAt: { gte: monthBounds.start, lt: monthBounds.endExclusive },
+      },
+      _sum: { amount: true },
+    }),
+    db.feePayment.groupBy({
+      by: ['method', 'kind'],
+      where: { ...scopeFilter, status: FEE_STATUS.CONFIRMED },
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
+    db.feePayment.groupBy({
+      by: ['courseId', 'status', 'kind'],
+      where: { ...scopeFilter, courseId: { not: null } },
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
+    db.feePayment.groupBy({
+      by: ['studentId', 'courseId', 'kind'],
+      where: {
+        ...scopeFilter,
+        status: FEE_STATUS.CONFIRMED,
+        courseId: { not: null },
+      },
+      _sum: { amount: true },
     }),
     db.studentFeeAccount.findMany({
       where: scopeFilter,
@@ -163,50 +200,69 @@ export async function queryFeeDashboard(
   let bouncedChequeAmount = ZERO
   let bouncedChequeCount = 0
 
+  for (const row of statusKindAgg) {
+    const amt = row._sum.amount ? toDecimal(row._sum.amount) : ZERO
+    const isPayment = row.kind === FEE_KIND.PAYMENT
+    const signed = isPayment ? amt : amt.neg()
+    if (row.status === FEE_STATUS.CONFIRMED) {
+      totalCleared = add(totalCleared, signed)
+    } else if (row.status === FEE_STATUS.PENDING && isPayment) {
+      pendingChequeAmount = add(pendingChequeAmount, amt)
+      pendingChequeCount += row._count._all
+    } else if (row.status === FEE_STATUS.BOUNCED && isPayment) {
+      bouncedChequeAmount = add(bouncedChequeAmount, amt)
+      bouncedChequeCount += row._count._all
+    }
+  }
+
+  for (const row of todayAgg) {
+    const amt = row._sum.amount ? toDecimal(row._sum.amount) : ZERO
+    todayCleared = add(todayCleared, row.kind === FEE_KIND.PAYMENT ? amt : amt.neg())
+  }
+
+  for (const row of monthAgg) {
+    const amt = row._sum.amount ? toDecimal(row._sum.amount) : ZERO
+    monthCleared = add(monthCleared, row.kind === FEE_KIND.PAYMENT ? amt : amt.neg())
+  }
+
   const modeSummary = new Map<string, { method: string; cleared: Prisma.Decimal; count: number }>()
+  for (const row of methodKindAgg) {
+    const amt = row._sum.amount ? toDecimal(row._sum.amount) : ZERO
+    const signed = row.kind === FEE_KIND.PAYMENT ? amt : amt.neg()
+    const modeEntry = modeSummary.get(row.method) ?? { method: row.method, cleared: ZERO, count: 0 }
+    modeEntry.cleared = add(modeEntry.cleared, signed)
+    modeEntry.count += row._count._all
+    modeSummary.set(row.method, modeEntry)
+  }
+
   const courseCleared = new Map<string, Prisma.Decimal>()
   const coursePendingCheque = new Map<string, Prisma.Decimal>()
   const courseTxCount = new Map<string, number>()
+  for (const row of courseAgg) {
+    if (!row.courseId) continue
+    courseTxCount.set(row.courseId, (courseTxCount.get(row.courseId) ?? 0) + row._count._all)
+    const amt = row._sum.amount ? toDecimal(row._sum.amount) : ZERO
+    const isPayment = row.kind === FEE_KIND.PAYMENT
+    if (row.status === FEE_STATUS.CONFIRMED) {
+      courseCleared.set(
+        row.courseId,
+        add(courseCleared.get(row.courseId) ?? ZERO, isPayment ? amt : amt.neg())
+      )
+    } else if (row.status === FEE_STATUS.PENDING && isPayment) {
+      coursePendingCheque.set(
+        row.courseId,
+        add(coursePendingCheque.get(row.courseId) ?? ZERO, amt)
+      )
+    }
+  }
+
   const confirmedByStudentCourse = new Map<string, Prisma.Decimal>()
-
-  for (const p of allScopePayments) {
-    const amt = toDecimal(p.amount)
-    const isPayment = p.kind === FEE_KIND.PAYMENT
-    const signed = isPayment ? amt : amt.neg()
-
-    if (p.courseId) {
-      courseTxCount.set(p.courseId, (courseTxCount.get(p.courseId) ?? 0) + 1)
-    }
-
-    if (p.status === FEE_STATUS.CONFIRMED) {
-      totalCleared = add(totalCleared, signed)
-      if (p.paidAt >= todayBounds.gte && p.paidAt < todayBounds.lt) {
-        todayCleared = add(todayCleared, signed)
-      }
-      if (p.paidAt >= monthBounds.start && p.paidAt < monthBounds.endExclusive) {
-        monthCleared = add(monthCleared, signed)
-      }
-
-      const modeEntry = modeSummary.get(p.method) ?? { method: p.method, cleared: ZERO, count: 0 }
-      modeEntry.cleared = add(modeEntry.cleared, signed)
-      modeEntry.count += 1
-      modeSummary.set(p.method, modeEntry)
-
-      if (p.courseId) {
-        courseCleared.set(p.courseId, add(courseCleared.get(p.courseId) ?? ZERO, signed))
-        const scKey = `${p.studentId}::${p.courseId}`
-        confirmedByStudentCourse.set(scKey, add(confirmedByStudentCourse.get(scKey) ?? ZERO, signed))
-      }
-    } else if (p.status === FEE_STATUS.PENDING && isPayment) {
-      pendingChequeAmount = add(pendingChequeAmount, amt)
-      pendingChequeCount += 1
-      if (p.courseId) {
-        coursePendingCheque.set(p.courseId, add(coursePendingCheque.get(p.courseId) ?? ZERO, amt))
-      }
-    } else if (p.status === FEE_STATUS.BOUNCED && isPayment) {
-      bouncedChequeAmount = add(bouncedChequeAmount, amt)
-      bouncedChequeCount += 1
-    }
+  for (const row of studentCourseAgg) {
+    if (!row.courseId) continue
+    const amt = row._sum.amount ? toDecimal(row._sum.amount) : ZERO
+    const signed = row.kind === FEE_KIND.PAYMENT ? amt : amt.neg()
+    const scKey = `${row.studentId}::${row.courseId}`
+    confirmedByStudentCourse.set(scKey, add(confirmedByStudentCourse.get(scKey) ?? ZERO, signed))
   }
 
   let totalOutstanding = ZERO

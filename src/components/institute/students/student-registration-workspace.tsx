@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import {
@@ -28,16 +29,41 @@ import { useStudentDraft, type InitialDraftRecord } from './use-student-draft'
 import { RegistrationHeader } from './registration-header'
 import { RegistrationStepNavigation } from './registration-step-navigation'
 import { RegistrationFooter } from './registration-footer'
-import { RegistrationPreviewDrawer } from './registration-preview-drawer'
 import { PersonalDetailsStep } from './steps/personal-details-step'
-import { ContactAddressStep } from './steps/contact-address-step'
-import { EducationStep } from './steps/education-step'
-import { TrainingStep } from './steps/training-step'
-import { CareerPreferencesStep } from './steps/career-preferences-step'
-import { TechnicalSkillsStep } from './steps/technical-skills-step'
-import { DocumentsStep } from './steps/documents-step'
-import { ReviewSubmitStep } from './steps/review-submit-step'
 import { REG_OUTLINE_BUTTON_CLASS } from './form-primitives'
+
+const RegistrationPreviewDrawer = dynamic(
+  () => import('./registration-preview-drawer').then((m) => m.RegistrationPreviewDrawer),
+  { ssr: false }
+)
+const ContactAddressStep = dynamic(
+  () => import('./steps/contact-address-step').then((m) => m.ContactAddressStep),
+  { ssr: false }
+)
+const EducationStep = dynamic(
+  () => import('./steps/education-step').then((m) => m.EducationStep),
+  { ssr: false }
+)
+const TrainingStep = dynamic(
+  () => import('./steps/training-step').then((m) => m.TrainingStep),
+  { ssr: false }
+)
+const CareerPreferencesStep = dynamic(
+  () => import('./steps/career-preferences-step').then((m) => m.CareerPreferencesStep),
+  { ssr: false }
+)
+const TechnicalSkillsStep = dynamic(
+  () => import('./steps/technical-skills-step').then((m) => m.TechnicalSkillsStep),
+  { ssr: false }
+)
+const DocumentsStep = dynamic(
+  () => import('./steps/documents-step').then((m) => m.DocumentsStep),
+  { ssr: false }
+)
+const ReviewSubmitStep = dynamic(
+  () => import('./steps/review-submit-step').then((m) => m.ReviewSubmitStep),
+  { ssr: false }
+)
 
 export function StudentRegistrationWorkspace({
   companies,
@@ -439,15 +465,17 @@ export function StudentRegistrationWorkspace({
         </div>
       </div>
 
-      <RegistrationPreviewDrawer
-        open={previewOpen}
-        onOpenChange={setPreviewOpen}
-        formState={formState}
-        documents={documents}
-        courses={courses}
-        batches={batches}
-        onEditStep={handleEditFromReview}
-      />
+      {previewOpen && (
+        <RegistrationPreviewDrawer
+          open={true}
+          onOpenChange={setPreviewOpen}
+          formState={formState}
+          documents={documents}
+          courses={courses}
+          batches={batches}
+          onEditStep={handleEditFromReview}
+        />
+      )}
 
       <AlertDialog
         open={Boolean(navFailureDialog)}

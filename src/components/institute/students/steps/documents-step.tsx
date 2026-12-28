@@ -30,7 +30,7 @@ import {
 import {
   STUDENT_DOCUMENT_UPLOAD_TYPES,
   getStudentResumeReadiness,
-} from '@/lib/institute/student-documents'
+} from '@/lib/institute/student-documents-policy'
 import {
   downloadOrPreviewStudentDocument,
   putFileWithProgress,

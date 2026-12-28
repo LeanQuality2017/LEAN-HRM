@@ -57,6 +57,12 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     attendanceSummary: {
       upsert: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      update: vi.fn(),
+    },
+    notification: {
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'audit_1' }),

@@ -11,23 +11,66 @@ import {
 import { HR_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, employeeCreateSchema, employeeUpdateSchema } from '@/lib/validation'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 import { canReadEmployeeSalary, stripSalaryFields } from '@/lib/shared/salary-visibility'
 import {
   lockCompanyHierarchy,
   updateEmployeeLegacy,
 } from '@/lib/employees/employment-service'
 
-// GET /api/employees - list scoped employees (?companyId=)
+const EMPLOYEE_SORT_FIELDS = ['employeeCode', 'name', 'designation', 'joinedAt', 'createdAt', 'status'] as const
+type EmployeeSortField = (typeof EMPLOYEE_SORT_FIELDS)[number]
+
+function buildEmployeeListOrderBy(
+  sortBy: EmployeeSortField,
+  sortDir: 'asc' | 'desc'
+): Prisma.EmployeeOrderByWithRelationInput[] {
+  switch (sortBy) {
+    case 'name':
+      return [{ user: { name: sortDir } }, { id: 'asc' }]
+    case 'designation':
+      return [{ designation: sortDir }, { id: 'asc' }]
+    case 'joinedAt':
+      return [{ joinedAt: sortDir }, { id: 'asc' }]
+    case 'createdAt':
+      return [{ createdAt: sortDir }, { id: 'asc' }]
+    case 'status':
+      return [{ status: sortDir }, { employeeCode: 'asc' }, { id: 'asc' }]
+    case 'employeeCode':
+    default:
+      return [{ employeeCode: sortDir }, { id: 'asc' }]
+  }
+}
+
+// GET /api/employees - paginated, scoped employees (?companyId=&q=&status=&sortBy=&sortDir=&page=&pageSize=)
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth()
     const url = new URL(req.url)
-    const companyId = url.searchParams.get('companyId')
-    const q = url.searchParams.get('q')
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
+    const companyId = url.searchParams.get('companyId')?.trim() || null
+    const q = url.searchParams.get('q')?.trim() || ''
+    const statusParam = url.searchParams.get('status')?.trim().toUpperCase() || ''
+    const sortByRaw = url.searchParams.get('sortBy')?.trim() || 'employeeCode'
+    const sortDirRaw = url.searchParams.get('sortDir')?.trim().toLowerCase() || 'asc'
+
+    if (!(EMPLOYEE_SORT_FIELDS as readonly string[]).includes(sortByRaw)) {
+      throw new ApiError(400, `Invalid sortBy; expected ${EMPLOYEE_SORT_FIELDS.join(', ')}`)
+    }
+    if (sortDirRaw !== 'asc' && sortDirRaw !== 'desc') {
+      throw new ApiError(400, 'Invalid sortDir; expected asc or desc')
+    }
+    if (statusParam && statusParam !== 'ACTIVE' && statusParam !== 'INACTIVE' && statusParam !== 'ALL') {
+      throw new ApiError(400, 'Invalid status; expected ACTIVE, INACTIVE, or ALL')
+    }
 
     const administeredIds = await getAdministeredCompanyIds(auth)
     if (companyId) {
       assertCompanyInScope(companyId, administeredIds)
+    }
+
+    if (administeredIds !== null && administeredIds.length === 0) {
+      return Response.json({ ok: true, data: [], page, pageSize, total: 0 })
     }
 
     const where: Prisma.EmployeeWhereInput = {}
@@ -35,6 +78,10 @@ export async function GET(req: Request) {
       where.assignments = { some: { companyId, isActive: true } }
     } else if (administeredIds) {
       where.assignments = { some: { companyId: { in: administeredIds }, isActive: true } }
+    }
+
+    if (statusParam === 'ACTIVE' || statusParam === 'INACTIVE') {
+      where.status = statusParam
     }
 
     if (q) {
@@ -47,6 +94,7 @@ export async function GET(req: Request) {
     }
 
     const canIncludeSalary = canReadEmployeeSalary(auth.role, administeredIds)
+    const orderBy = buildEmployeeListOrderBy(sortByRaw as EmployeeSortField, sortDirRaw)
     const baseEmployeeSelect = {
       id: true,
       userId: true,
@@ -73,17 +121,26 @@ export async function GET(req: Request) {
       },
     } satisfies Prisma.EmployeeSelect
 
-    const data = canIncludeSalary
-      ? await db.employee.findMany({
-          where,
-          orderBy: { employeeCode: 'asc' },
-          select: { ...baseEmployeeSelect, baseSalary: true },
-        })
-      : await db.employee.findMany({
-          where,
-          orderBy: { employeeCode: 'asc' },
-          select: baseEmployeeSelect,
-        })
+    const [totalCount, data] = await Promise.all([
+      typeof db.employee?.count === 'function'
+        ? db.employee.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      canIncludeSalary
+        ? db.employee.findMany({
+            where,
+            orderBy,
+            skip,
+            take: pageSize,
+            select: { ...baseEmployeeSelect, baseSalary: true },
+          })
+        : db.employee.findMany({
+            where,
+            orderBy,
+            skip,
+            take: pageSize,
+            select: baseEmployeeSelect,
+          }),
+    ])
 
     const sanitized = data.map((emp) => {
       const empCompanyIds = emp.assignments.map((a) => a.companyId)
@@ -118,7 +175,8 @@ export async function GET(req: Request) {
       return stripSalaryFields(dto)
     })
 
-    return Response.json({ ok: true, data: sanitized })
+    const total = typeof totalCount === 'number' ? totalCount : sanitized.length
+    return Response.json({ ok: true, data: sanitized, page, pageSize, total })
   })
 }
 

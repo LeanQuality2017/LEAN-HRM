@@ -10,7 +10,7 @@
 ## 1. Release Governance & Git
 
 - [x] **[PR #59 MERGED]** `release/hrms-core-readiness` (`0921487`) merged into `origin/main @ a3f1e8f` (tree-equivalent: `a67daac59626fbf187f3eb19927eba803149cf32`).
-- [ ] **[BLOCKER / DEP-01C.3]** Review & merge PR for `release/office-network-owner-mfa` -> `main` (reconciled cleanly from `a3f1e8f`, ready for Owner review and GitHub Actions check).
+- [x] **[DEP-01C.3 / PR #60]** `release/office-network-owner-mfa` -> `main` merged as **PR #60 (`aa42481`)**.
 - [x] **[DEP-01C.4 HARDENED]** `docker-compose.yml` loopback-bound (`127.0.0.1:${APP_PORT:-3000}:3000`), `APP_ENV=production` forced, `OFFICE_ALLOWED_CIDRS`/`TRUSTED_PROXY_MODE`/`MFA_ENCRYPTION_KEY` required fail-closed; `deploy/Caddyfile` sets `X-Real-IP` & `X-Forwarded-For` to `{remote_host}` (`caddy validate` + `caddy adapt` verified); `network-access.ts` rejects non-loopback `APP_ENV=local-demo`.
 - [ ] **[FOLLOW-UP / DEP-01C.4]** Remaining `3 high` npm advisories are CLI/build-only (`effect@3.21.0 -> @prisma/config@6.19.3 -> prisma@6.19.3`, verified absent from `.next/standalone` and runner image). Review Prisma 7+ major upgrade separately when ready.
 - [ ] **[BLOCKER]** Approve deployment only after `DEP-01B` Phase 5 verification and `DEP-01C` network/hosting/MFA prerequisites pass.
@@ -21,7 +21,7 @@
 - [ ] **[BLOCKER / DEP-01C]** Approve hosting decision ([`docs/DEP-01C-HOSTING-COMPATIBILITY.md`](DEP-01C-HOSTING-COMPATIBILITY.md)): GoDaddy Deluxe (1 GB shared LVE RAM, no native PostgreSQL, unverified Node 24) is **not recommended**. Approve Linux VPS (e.g. Hostinger KVM 2 ~₹799/mo intro + GST or DigitalOcean 4 GB ~$24/mo; AWS excluded) with Docker Compose + PostgreSQL 16 + Caddy 2, or ask GoDaddy support the 6 verification questions in §6.
 - [ ] **[BLOCKER / DEP-01C]** Confirm Dedicated Static Public IPv4 with Airtel (or approve WireGuard/Tailscale office VPN fallback documented in [`docs/OFFICE-NETWORK-ACCESS.md`](OFFICE-NETWORK-ACCESS.md)). Provide final `OFFICE_ALLOWED_CIDRS` and `TRUSTED_PROXY_MODE` for production.
 - [ ] **[BLOCKER / DEP-01C]** Generate and store `MFA_ENCRYPTION_KEY` (32 bytes / 64 hex chars) separately from DB backups. *(Owner-approved `qrcode@^1.5.4` + `@types/qrcode@^1.5.6` MIT packages are installed and integrated locally in `DEP-01C.1`.)*
-- [x] **[DEP-01C.4]** Hardened on `release/office-network-owner-mfa` (`origin/main @ a3f1e8f`). `npm audit fix` resolved `9/12` advisories (`1 critical` + `8 moderate`). Full Vitest (`259/259`, `1,602/1,602`), full uninterrupted Playwright (`167/167`, `41.3m`, `0` failures), isolated `108/108` build, Compose/Caddy validation, and Docker smoke (`exit 0`, health `503` down + `200` up) verified on `unihr_test:5433`. Ready for PR against `main`.
+- [x] **[DEP-01C.4]** Hardened on `release/office-network-owner-mfa` (merged into `main` as **PR #60 / `aa42481`**). `npm audit fix` resolved `9/12` advisories (`1 critical` + `8 moderate`). Full Vitest (`259/259`, `1,602/1,602`), full uninterrupted Playwright (`167/167`, `41.3m`, `0` failures), isolated `108/108` build, Compose/Caddy validation, and Docker smoke (`exit 0`, health `503` down + `200` up) verified on `unihr_test:5433`.
 - [ ] **[BLOCKER]** Confirm the reverse proxy terminates TLS and **overwrites** `X-Forwarded-For` (rate limiting trusts the first forwarded hop; `src/lib/rate-limit.ts:84-106`). Confirm HSTS behavior.
 - [ ] **[BLOCKER]** Approve monitoring/alerting targets (health endpoint, container restarts, error logs) and log access controls.
 - [ ] **[BLOCKER]** Approve encrypted backup destination, retention, and off-host copy (`scripts/backup.ps1` default `X:\backups` is local-only).
@@ -39,14 +39,15 @@
 
 ## 4. Migration Approval & Maintenance Window
 
-- [ ] **[BLOCKER]** Approve a maintenance window for `prisma migrate deploy` on the populated target database (19 migrations pending from the documented 36 baseline, including the SA-05 migration).
+- [ ] **[BLOCKER]** Approve a maintenance window for `prisma migrate deploy` on the populated target database (**20** migrations pending from the documented 36 baseline, including `#55` SA-05 and `#56` DEP-01C MFA — or follow [`PRODUCTION-FIRST-INSTALL.md`](PRODUCTION-FIRST-INSTALL.md) for an empty DB).
 - [ ] **[BLOCKER]** Provide/confirm target database identity and read-only `prisma migrate status`; reconcile against `docs/PRODUCTION-MIGRATION-PLAN.md`.
-- [ ] **[BLOCKER]** Approve backup + restore rehearsal and the preflight snapshot review before migrating. Specifically review:
-  - `20261222120000_l01_leave_request_deductible_days` — destructive drop of `LeaveRequest.days` after backfill; stop on null/precision/overflow anomalies.
-  - `20261219180000_merge_manager_into_company_admin` — converts/deletes MANAGER scopes; confirm MANAGER accounts and exactly-one-company assignments.
+- [x] **[DEP-02 REHEARSED]** Synthetic backup/restore rehearsal, fresh install (`0→56`), baseline-27 `#28` check, populated upgrade (`36→56`, `0.00` delta), `L01` precision-drift proof (`1.333→1.33`), and `P3018`/`P3009` backup-restore recovery **PASSED** on isolated PostgreSQL `16.15` ([`DEP-02-MIGRATION-REHEARSAL.md`](DEP-02-MIGRATION-REHEARSAL.md)).
+- [ ] **[BLOCKER]** Before migrating any live populated DB, run read-only preflight SQL (check `LeaveRequest.days` precision drift, duplicate enrollments, `MANAGER` cardinality, duplicate mailboxes), take a verified pre-migration backup, and explicitly approve:
+  - `20261222120000_l01_leave_request_deductible_days` — destructive drop of `LeaveRequest.days` after backfill; stop on null/precision/overflow anomalies (`1.333` silently rounds to `1.33`).
+  - `20261219180000_merge_manager_into_company_admin` — converts/deletes MANAGER scopes; confirm MANAGER accounts and exactly-one-company assignments (if still pending on target).
   - `20261223001000_enrollment_history` — unique-key replacement; check duplicate `(studentId, batchId)` rows.
-  - `20261220150000_optimize_payroll_salary_indexes` — choose normal migration or separate approved `CREATE/DROP INDEX CONCURRENTLY` path for large tables.
-- [ ] **[BLOCKER]** Decide whether `SHADOW_DATABASE_URL` will be supplied in the release environment. It is declared in `prisma/schema.prisma` but not provided by Compose's `migrate` service or CI; `migrate deploy` behavior without it is unverified — approve an isolated rehearsal.
+  - `20261220150000_optimize_payroll_salary_indexes` — choose normal migration or separate approved `CREATE/DROP INDEX CONCURRENTLY` path for large tables (if still pending on target).
+- [x] **[DEP-02 RESOLVED]** `SHADOW_DATABASE_URL` is **NOT required** for `prisma validate`, `prisma migrate deploy`, `prisma migrate status`, or `prisma migrate diff --from-schema-datasource` (empirically verified unset in DEP-02).
 - [ ] **[BLOCKER]** Confirm no dev/demo/production DB has drifted or already applied a subset of migrations out of order.
 
 ## 5. Feature Activation Decisions
@@ -109,6 +110,7 @@ CA/statutory confirmation still pending (`docs/PAYROLL-DECISIONS.md`):
 - [ ] **[FOLLOW-UP]** Review dev/test fallback passwords in `scripts/validate-workflow.mjs`, `scripts/check-role-logins.ts`, `scripts/audit-demo-users.sql` before any public repo exposure.
 - [ ] **[FOLLOW-UP]** Confirm `.env.test`, `.env.demo`, `.demo/`, `local-backup/` are never included in release artifacts (already gitignored/`.dockerignore`d).
 - [ ] **[FOLLOW-UP]** Clean up legacy JSON parsing in remaining ~164 routes only incrementally (tracked under `API-01`/`API-04`/`ARCH-06`; not release blockers).
+- [ ] **[FOLLOW-UP / DEP-02]** Move `"prisma": "^6.11.1"` from `dependencies` to `devDependencies` in `package.json` so non-Docker `npm ci --omit=dev` installs also exclude the CLI (`GHSA-7589-6fvf-x4pw` is already absent from `.next/standalone` and Docker runner image).
 - [ ] **[FOLLOW-UP]** Consider Postgres base image digest pinning (`node:24-slim`, `postgres:16-alpine`) and documenting migration runner path in the release image (runner image has no Prisma CLI; Compose runs `migrate` separately).
 
 ## 8. Deferred Optimization Backlog (Explicitly Lower Priority Than Deployment)

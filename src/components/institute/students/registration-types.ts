@@ -28,7 +28,7 @@ import {
   studentDraftPayloadSchema,
   studentFinalSubmitSchema,
   type StudentDraftPayloadInput,
-} from '@/lib/institute/student-validation'
+} from '@/lib/institute/student-schemas'
 
 export type RegistrationStepId = StudentDraftStep | 'REVIEW'
 

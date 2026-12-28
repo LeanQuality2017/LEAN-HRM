@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { STUDENT_SKILL_PROFICIENCIES, type StudentSkillProficiency } from '@/lib/constants'
-import { optionalHttpUrlSchema } from '@/lib/institute/student-validation'
+import { optionalHttpUrlSchema } from '@/lib/institute/student-schemas'
 import {
   SKILL_PROFICIENCY_LABELS,
   createEmptyCertificationItem,

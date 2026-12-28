@@ -5,12 +5,14 @@ import { requireAuth, handle, ApiError, getScopedCompanyIds } from '@/lib/api-au
 import { MANAGEMENT_ROLES, REVIEW_STATUS } from '@/lib/constants'
 import { validateBody, reviewsGetQuerySchema, reviewCreateSchema, reviewUpdateSchema } from '@/lib/validation'
 import { resolveDisplayName } from '@/lib/display-name'
+import { parseDiscretePaginationParams } from '@/lib/pagination'
 
-// GET /api/reviews - list performance reviews (scoped)
+// GET /api/reviews - list performance reviews (scoped, paginated)
 export async function GET(req: Request) {
   return handle(async () => {
     const auth = await requireAuth()
     const url = new URL(req.url)
+    const { page, pageSize, skip } = parseDiscretePaginationParams(url)
     const rawEmployeeId = url.searchParams.get('employeeId') || undefined
     const { employeeId } = reviewsGetQuerySchema.parse({ employeeId: rawEmployeeId })
     const scopedIds = await getScopedCompanyIds(auth)
@@ -35,15 +37,23 @@ export async function GET(req: Request) {
       }
     }
 
-    const data = await db.performanceReview.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        employee: { select: { id: true, employeeCode: true, user: { select: { name: true, email: true } } } },
-        reviewer: { select: { id: true, name: true, email: true } },
-      },
-    })
-    return Response.json({ ok: true, data })
+    const [totalCount, data] = await Promise.all([
+      typeof db.performanceReview?.count === 'function'
+        ? db.performanceReview.count({ where })
+        : Promise.resolve<number | undefined>(undefined),
+      db.performanceReview.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+        include: {
+          employee: { select: { id: true, employeeCode: true, user: { select: { name: true, email: true } } } },
+          reviewer: { select: { id: true, name: true, email: true } },
+        },
+      }),
+    ])
+    const total = typeof totalCount === 'number' ? totalCount : data.length
+    return Response.json({ ok: true, data, page, pageSize, total })
   })
 }
 

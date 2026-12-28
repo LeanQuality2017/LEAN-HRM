@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { ArrowLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -23,25 +24,60 @@ import {
 } from '@/lib/institute/student-profile-view'
 import { cn } from '@/lib/utils'
 import { StudentAvatar } from './student-avatar'
-import {
-  AddressDrawer,
-  ContactDetailsDrawer,
-  CorrectStudentIdDrawer,
-  EmergencyContactDrawer,
-  PersonalInfoDrawer,
-} from './profile-edit/overview-edit-drawers'
 import { SectionEditButton } from './profile-edit/section-edit-button'
 import {
   ProfileFieldRow,
   ProfileSectionHeading,
 } from './profile-tabs/profile-tab-primitives'
-import { StudentCareerSkillsTab } from './profile-tabs/student-career-skills-tab'
-import { StudentDocumentsTab } from './profile-tabs/student-documents-tab'
-import { StudentEducationTab } from './profile-tabs/student-education-tab'
-import { StudentTrainingTab } from './profile-tabs/student-training-tab'
-import { StudentFeesTab } from './profile-tabs/student-fees-tab'
-import { StudentAssessmentsTab } from './profile-tabs/student-assessments-tab'
-import { StudentHistoryTab } from './profile-tabs/student-history-tab'
+
+const AddressDrawer = dynamic(
+  () => import('./profile-edit/overview-edit-drawers').then((m) => m.AddressDrawer),
+  { ssr: false }
+)
+const ContactDetailsDrawer = dynamic(
+  () => import('./profile-edit/overview-edit-drawers').then((m) => m.ContactDetailsDrawer),
+  { ssr: false }
+)
+const CorrectStudentIdDrawer = dynamic(
+  () => import('./profile-edit/overview-edit-drawers').then((m) => m.CorrectStudentIdDrawer),
+  { ssr: false }
+)
+const EmergencyContactDrawer = dynamic(
+  () => import('./profile-edit/overview-edit-drawers').then((m) => m.EmergencyContactDrawer),
+  { ssr: false }
+)
+const PersonalInfoDrawer = dynamic(
+  () => import('./profile-edit/overview-edit-drawers').then((m) => m.PersonalInfoDrawer),
+  { ssr: false }
+)
+const StudentCareerSkillsTab = dynamic(
+  () => import('./profile-tabs/student-career-skills-tab').then((m) => m.StudentCareerSkillsTab),
+  { ssr: false }
+)
+const StudentDocumentsTab = dynamic(
+  () => import('./profile-tabs/student-documents-tab').then((m) => m.StudentDocumentsTab),
+  { ssr: false }
+)
+const StudentEducationTab = dynamic(
+  () => import('./profile-tabs/student-education-tab').then((m) => m.StudentEducationTab),
+  { ssr: false }
+)
+const StudentTrainingTab = dynamic(
+  () => import('./profile-tabs/student-training-tab').then((m) => m.StudentTrainingTab),
+  { ssr: false }
+)
+const StudentFeesTab = dynamic(
+  () => import('./profile-tabs/student-fees-tab').then((m) => m.StudentFeesTab),
+  { ssr: false }
+)
+const StudentAssessmentsTab = dynamic(
+  () => import('./profile-tabs/student-assessments-tab').then((m) => m.StudentAssessmentsTab),
+  { ssr: false }
+)
+const StudentHistoryTab = dynamic(
+  () => import('./profile-tabs/student-history-tab').then((m) => m.StudentHistoryTab),
+  { ssr: false }
+)
 
 type OverviewDrawerKind =
   | 'personal'
@@ -698,46 +734,50 @@ export function StudentProfileOverviewClient({
       </div>
 
       {/* Overview Section Drawers */}
-      {!isArchived && (
-        <>
-          <PersonalInfoDrawer
-            open={activeOverviewDrawer === 'personal'}
-            onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
-            student={student}
-            onSaved={handleSavedProfile}
-            onReloadLatest={reloadProfile}
-          />
-          <ContactDetailsDrawer
-            open={activeOverviewDrawer === 'contact'}
-            onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
-            student={student}
-            onSaved={handleSavedProfile}
-            onReloadLatest={reloadProfile}
-          />
-          <AddressDrawer
-            open={activeOverviewDrawer === 'address'}
-            onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
-            student={student}
-            onSaved={handleSavedProfile}
-            onReloadLatest={reloadProfile}
-          />
-          <EmergencyContactDrawer
-            open={activeOverviewDrawer === 'emergency'}
-            onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
-            student={student}
-            onSaved={handleSavedProfile}
-            onReloadLatest={reloadProfile}
-          />
-          {canCorrectStudentId && (
-            <CorrectStudentIdDrawer
-              open={activeOverviewDrawer === 'correct-id'}
-              onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
-              student={student}
-              onSaved={(msg) => void handleRefreshAndNotify(msg)}
-              onReloadLatest={reloadProfile}
-            />
-          )}
-        </>
+      {!isArchived && activeOverviewDrawer === 'personal' && (
+        <PersonalInfoDrawer
+          open={true}
+          onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
+          student={student}
+          onSaved={handleSavedProfile}
+          onReloadLatest={reloadProfile}
+        />
+      )}
+      {!isArchived && activeOverviewDrawer === 'contact' && (
+        <ContactDetailsDrawer
+          open={true}
+          onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
+          student={student}
+          onSaved={handleSavedProfile}
+          onReloadLatest={reloadProfile}
+        />
+      )}
+      {!isArchived && activeOverviewDrawer === 'address' && (
+        <AddressDrawer
+          open={true}
+          onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
+          student={student}
+          onSaved={handleSavedProfile}
+          onReloadLatest={reloadProfile}
+        />
+      )}
+      {!isArchived && activeOverviewDrawer === 'emergency' && (
+        <EmergencyContactDrawer
+          open={true}
+          onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
+          student={student}
+          onSaved={handleSavedProfile}
+          onReloadLatest={reloadProfile}
+        />
+      )}
+      {!isArchived && canCorrectStudentId && activeOverviewDrawer === 'correct-id' && (
+        <CorrectStudentIdDrawer
+          open={true}
+          onOpenChange={(next) => !next && setActiveOverviewDrawer(null)}
+          student={student}
+          onSaved={(msg) => void handleRefreshAndNotify(msg)}
+          onReloadLatest={reloadProfile}
+        />
       )}
     </div>
   )

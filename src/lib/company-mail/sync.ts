@@ -226,23 +226,31 @@ export async function syncCompanyMailAccount(
         { limit: 50, start: 1 }
       )
 
-      for (const msg of messages) {
-        // Strict forward-only sync: no historic backfill before connectedAt
+      const forwardMessages = messages.filter((msg) => {
         if (msg.messageDate.getTime() < account.connectedAt.getTime()) {
           skippedHistoricCount += 1
-          continue
+          return false
         }
+        return true
+      })
 
-        const isRead = target.folder === COMPANY_MAIL_FOLDER.SENT ? true : msg.isRead
+      if (forwardMessages.length === 0) continue
 
-        await db.companyMailMessage.upsert({
-          where: {
-            mailAccountId_zohoMessageId: {
-              mailAccountId: account.id,
-              zohoMessageId: msg.zohoMessageId,
-            },
-          },
-          create: {
+      const existingRows = await db.companyMailMessage.findMany({
+        where: {
+          mailAccountId: account.id,
+          zohoMessageId: { in: forwardMessages.map((m) => m.zohoMessageId) },
+        },
+        select: { zohoMessageId: true },
+      })
+      const existingIds = new Set(existingRows.map((r) => r.zohoMessageId))
+
+      const toCreate = forwardMessages.filter((m) => !existingIds.has(m.zohoMessageId))
+      const toUpdate = forwardMessages.filter((m) => existingIds.has(m.zohoMessageId))
+
+      if (toCreate.length > 0) {
+        await db.companyMailMessage.createMany({
+          data: toCreate.map((msg) => ({
             mailAccountId: account.id,
             companyId: account.companyId,
             employeeId: account.employeeId,
@@ -254,23 +262,40 @@ export async function syncCompanyMailAccount(
             ccAddresses: msg.ccAddresses,
             subject: msg.subject,
             hasAttachments: msg.hasAttachments,
-            isRead,
+            isRead: target.folder === COMPANY_MAIL_FOLDER.SENT ? true : msg.isRead,
             messageDate: msg.messageDate,
             syncStatus: COMPANY_MAIL_MESSAGE_SYNC_STATUS.SYNCED,
-          },
-          update: {
-            zohoFolderId: msg.zohoFolderId,
-            folder: target.folder,
-            fromAddress: msg.fromAddress,
-            toAddresses: msg.toAddresses,
-            ccAddresses: msg.ccAddresses,
-            subject: msg.subject,
-            hasAttachments: msg.hasAttachments,
-            messageDate: msg.messageDate,
-          },
+          })),
+          skipDuplicates: true,
         })
-        syncedCount += 1
       }
+
+      if (toUpdate.length > 0) {
+        await db.$transaction(
+          toUpdate.map((msg) =>
+            db.companyMailMessage.update({
+              where: {
+                mailAccountId_zohoMessageId: {
+                  mailAccountId: account.id,
+                  zohoMessageId: msg.zohoMessageId,
+                },
+              },
+              data: {
+                zohoFolderId: msg.zohoFolderId,
+                folder: target.folder,
+                fromAddress: msg.fromAddress,
+                toAddresses: msg.toAddresses,
+                ccAddresses: msg.ccAddresses,
+                subject: msg.subject,
+                hasAttachments: msg.hasAttachments,
+                messageDate: msg.messageDate,
+              },
+            })
+          )
+        )
+      }
+
+      syncedCount += forwardMessages.length
     }
 
     await db.companyMailAccount.update({

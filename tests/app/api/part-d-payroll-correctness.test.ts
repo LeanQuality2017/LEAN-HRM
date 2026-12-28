@@ -53,7 +53,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     attendanceSummary: {
       findUnique: vi.fn(),
-      findMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      update: vi.fn(),
       upsert: vi.fn(),
     },
     leaveRequest: {
@@ -147,6 +149,9 @@ describe('PART D - Payroll Correctness (Recompute, Proration, Exceptions)', () =
       },
     })
     mockDb.payrollAdjustment.findMany.mockResolvedValue([])
+    mockDb.payrollLine.findMany.mockResolvedValue([])
+    mockDb.attendanceSummary.findMany.mockResolvedValue([])
+    mockDb.payroll.findMany.mockResolvedValue([])
     mockDb.companyPayRule.findUnique.mockResolvedValue({
       id: 'cpr_1',
       companyId: 'comp_alpha',

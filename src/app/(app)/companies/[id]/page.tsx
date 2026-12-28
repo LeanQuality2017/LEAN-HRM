@@ -47,45 +47,6 @@ export default async function CompanyDrillDownPage({
     }
   }
 
-  const company = await db.company.findUnique({
-    where: { id },
-    include: {
-      assignments: {
-        include: {
-          employee: {
-            select: {
-              id: true,
-              employeeCode: true,
-              designation: true,
-              status: true,
-              user: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                  role: true,
-                  isActive: true,
-                },
-              },
-            },
-          },
-        },
-        orderBy: [{ isPrimary: 'desc' }, { employee: { employeeCode: 'asc' } }],
-      },
-    },
-  })
-
-  if (!company) notFound()
-
-  // Headcount & Attendance stats
-  const headcount = company.assignments.length
-
-  const now = new Date()
-  const tz = company.timezone || 'Asia/Kolkata'
-  const today = startOfZonedDay(now, tz)
-  const tomorrow = new Date(today.getTime() + 86400000)
-  const isInstitute = company.type === 'INSTITUTE'
-
   const loadCandidateEmployees = (): Promise<{ id: string; employeeCode: string; designation: string; user: { name: string } }[]> => {
     if (isSuperAdmin) {
       return db.employee.findMany({
@@ -121,15 +82,33 @@ export default async function CompanyDrillDownPage({
     return Promise.resolve([])
   }
 
-  const [attendanceGroups, pendingLeaves, students, calendarOverrides, candidateEmployees] = await Promise.all([
-    db.attendance.groupBy({
-      by: ['status'],
-      where: {
-        companyId: id,
-        date: { gte: today, lt: tomorrow },
-      },
-      _count: {
-        status: true,
+  const now = new Date()
+  const [company, pendingLeaves, calendarOverrides, candidateEmployees] = await Promise.all([
+    db.company.findUnique({
+      where: { id },
+      include: {
+        assignments: {
+          include: {
+            employee: {
+              select: {
+                id: true,
+                employeeCode: true,
+                designation: true,
+                status: true,
+                user: {
+                  select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                    role: true,
+                    isActive: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: [{ isPrimary: 'desc' }, { employee: { employeeCode: 'asc' } }],
+        },
       },
     }),
     db.leaveRequest.count({
@@ -142,16 +121,52 @@ export default async function CompanyDrillDownPage({
         },
       },
     }),
+    db.calendarOverride.findMany({
+      where: { companyId: id },
+      orderBy: { date: 'asc' },
+    }),
+    loadCandidateEmployees(),
+  ])
+
+  if (!company) notFound()
+
+  // Headcount & Attendance stats
+  const headcount = company.assignments.length
+  const tz = company.timezone || 'Asia/Kolkata'
+  const today = startOfZonedDay(now, tz)
+  const tomorrow = new Date(today.getTime() + 86400000)
+  const isInstitute = company.type === 'INSTITUTE'
+
+  const [attendanceGroups, students] = await Promise.all([
+    db.attendance.groupBy({
+      by: ['status'],
+      where: {
+        companyId: id,
+        date: { gte: today, lt: tomorrow },
+      },
+      _count: {
+        status: true,
+      },
+    }),
     isInstitute
       ? db.student.findMany({
           where: { companyId: id },
           orderBy: { code: 'asc' },
-          include: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            email: true,
+            status: true,
+            createdAt: true,
             enrollments: {
-              include: {
+              take: 1,
+              orderBy: { enrolledAt: 'desc' },
+              select: {
                 batch: {
-                  include: {
-                    course: true,
+                  select: {
+                    name: true,
+                    course: { select: { name: true } },
                   },
                 },
               },
@@ -159,11 +174,6 @@ export default async function CompanyDrillDownPage({
           },
         })
       : Promise.resolve([]),
-    db.calendarOverride.findMany({
-      where: { companyId: id },
-      orderBy: { date: 'asc' },
-    }),
-    loadCandidateEmployees(),
   ])
 
   const statusMap = Object.fromEntries(attendanceGroups.map((g) => [g.status, g._count.status]))

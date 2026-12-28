@@ -69,31 +69,29 @@ export async function GET(req: Request) {
     const year = yearParam ? parseInt(yearParam, 10) : getLeaveYear(new Date())
     const { yearStart, yearEnd } = getLeaveYearBoundaries(year)
 
-    const leaveTypes = await db.leaveType.findMany({
-      where: { companyId: { in: visibleCompanyIds }, isActive: true },
-      orderBy: { name: 'asc' },
-    })
-
-    // Fetch existing balances for this year
-    const balances = await db.leaveBalance.findMany({
-      where: {
-        employeeId: targetEmployeeId,
-        year,
-      },
-    })
-
-    // Fetch all pending requests for this employee in the leave year
-    const pendingRequests = await db.leaveRequest.findMany({
-      where: {
-        employeeId: targetEmployeeId,
-        status: LEAVE_STATUS.PENDING,
-        startDate: { gte: yearStart, lte: yearEnd },
-      },
-      select: {
-        leaveTypeId: true,
-        deductibleDays: true,
-      },
-    })
+    const [leaveTypes, balances, pendingRequests] = await Promise.all([
+      db.leaveType.findMany({
+        where: { companyId: { in: visibleCompanyIds }, isActive: true },
+        orderBy: { name: 'asc' },
+      }),
+      db.leaveBalance.findMany({
+        where: {
+          employeeId: targetEmployeeId,
+          year,
+        },
+      }),
+      db.leaveRequest.findMany({
+        where: {
+          employeeId: targetEmployeeId,
+          status: LEAVE_STATUS.PENDING,
+          startDate: { gte: yearStart, lte: yearEnd },
+        },
+        select: {
+          leaveTypeId: true,
+          deductibleDays: true,
+        },
+      }),
+    ])
 
     // Compute balance details per leave type
     const data = leaveTypes.map((lt) => {

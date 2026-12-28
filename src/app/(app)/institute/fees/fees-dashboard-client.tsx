@@ -113,7 +113,7 @@ export function FeesDashboardClient({
   initialData,
   courses,
   batches,
-  students,
+  students = [],
   canRecord,
   canVoid,
   canExport,
@@ -123,7 +123,7 @@ export function FeesDashboardClient({
   initialData: FeesDashboardData
   courses: ReadonlyArray<{ id: string; code: string; name: string; fee: string }>
   batches: ReadonlyArray<{ id: string; name: string; courseId: string }>
-  students: ReadonlyArray<{ id: string; name: string; code: string }>
+  students?: ReadonlyArray<{ id: string; name: string; code: string }>
   canRecord: boolean
   canVoid: boolean
   canExport: boolean
@@ -240,7 +240,7 @@ export function FeesDashboardClient({
           )}
           {canRecord && (
             <RecordFeeButton
-              students={[...students]}
+              students={students.length > 0 ? [...students] : undefined}
               courses={[...courses]}
             />
           )}

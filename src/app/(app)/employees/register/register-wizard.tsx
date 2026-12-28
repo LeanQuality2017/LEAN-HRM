@@ -1210,6 +1210,9 @@ export function RegisterEmployeeWizard({
                   <img
                     src={`/api/employee-drafts/${draftId}/photo?v=${photoCacheKey}`}
                     alt="Employee profile preview"
+                    width={64}
+                    height={64}
+                    decoding="async"
                     className="h-full w-full object-cover"
                   />
                 ) : (

@@ -81,7 +81,23 @@ export async function GET(req: Request) {
         orderBy: { date: 'desc' },
         skip,
         take: pageSize,
-        include: {
+        select: {
+          id: true,
+          employeeId: true,
+          companyId: true,
+          date: true,
+          checkIn: true,
+          checkOut: true,
+          status: true,
+          source: true,
+          shiftId: true,
+          lateMinutes: true,
+          earlyExitMinutes: true,
+          otMinutes: true,
+          isLop: true,
+          classifiedAt: true,
+          note: true,
+          createdAt: true,
           employee: {
             select: {
               id: true,

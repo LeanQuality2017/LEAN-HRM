@@ -14,7 +14,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     payroll: {
       upsert: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
       update: vi.fn(),
     },
     companyPayRule: {
@@ -29,8 +31,8 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     payrollLine: {
       create: vi.fn(),
-      createMany: vi.fn(),
-      findMany: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     employee: {
       findMany: vi.fn(),
@@ -46,6 +48,9 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     attendanceSummary: {
       upsert: vi.fn().mockResolvedValue({ id: 'sum_1' }),
+      findMany: vi.fn().mockResolvedValue([]),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      update: vi.fn(),
     },
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'audit_1' }),

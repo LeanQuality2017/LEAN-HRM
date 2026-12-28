@@ -67,10 +67,10 @@ test.describe('TUT-08 Tutorial UX refinement, cross-account isolation, and acces
     { width: 1440, height: 900, label: '1440px' },
     { width: 390, height: 844, label: '390px' },
   ]) {
-    test(`All 4 roles complete spotlight tours cleanly at ${vp.label} with Escape and Replay`, async ({
-      browser,
-    }) => {
-      for (const role of ROLES) {
+    for (const role of ROLES) {
+      test(`${role.name} completes spotlight tour cleanly at ${vp.label} with Escape and Replay`, async ({
+        browser,
+      }) => {
         const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } })
         const page = await context.newPage()
         const consoleErrors: string[] = []
@@ -122,8 +122,8 @@ test.describe('TUT-08 Tutorial UX refinement, cross-account isolation, and acces
         expect(consoleErrors, `${role.name} ${vp.label} consoleErrors`).toEqual([])
         expect(pageErrors, `${role.name} ${vp.label} pageErrors`).toEqual([])
         await context.close()
-      }
-    })
+      })
+    }
   }
 
   test('Tour completion is strictly account-scoped and does not bleed across same-role users', async ({

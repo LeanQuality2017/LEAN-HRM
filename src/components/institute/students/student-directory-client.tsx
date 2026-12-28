@@ -8,6 +8,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -59,16 +60,11 @@ import {
   type StudentDirectoryRow,
   type StudentDirectorySortField,
   type StudentDirectoryTab,
-} from '@/lib/institute/student-directory'
+} from '@/lib/institute/student-directory-policy'
 import type { StudentExportFormat } from '@/lib/institute/student-export'
 import { buildStudentProfileHref } from '@/lib/institute/student-profile-view'
 import { toast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
-import {
-  ArchiveStudentButton,
-  RestoreStudentButton,
-  StudentDetailsButton,
-} from '@/app/(app)/institute/students/actions'
 import { StudentAvatar } from './student-avatar'
 import {
   DirectoryStatsStrip,
@@ -84,13 +80,35 @@ import {
   DirectoryFiltersDrawer,
   countAppliedFilters,
 } from './directory-filters-drawer'
-import { StudentQuickPreviewDrawer } from './student-quick-preview-drawer'
 import {
   StudentMobileList,
   StudentRowOverflowMenu,
   type StudentRowActionsCallbacks,
 } from './student-mobile-list'
-import { StudentDraftList } from './student-draft-list'
+
+const ArchiveStudentButton = dynamic(
+  () =>
+    import('@/app/(app)/institute/students/actions').then((m) => m.ArchiveStudentButton),
+  { ssr: false }
+)
+const RestoreStudentButton = dynamic(
+  () =>
+    import('@/app/(app)/institute/students/actions').then((m) => m.RestoreStudentButton),
+  { ssr: false }
+)
+const StudentDetailsButton = dynamic(
+  () =>
+    import('@/app/(app)/institute/students/actions').then((m) => m.StudentDetailsButton),
+  { ssr: false }
+)
+const StudentQuickPreviewDrawer = dynamic(
+  () => import('./student-quick-preview-drawer').then((m) => m.StudentQuickPreviewDrawer),
+  { ssr: false }
+)
+const StudentDraftList = dynamic(
+  () => import('./student-draft-list').then((m) => m.StudentDraftList),
+  { ssr: false }
+)
 
 const SOURCE_DISPLAY: Record<string, string> = {
   WALK_IN: 'Walk-in',
@@ -1317,12 +1335,14 @@ export function StudentDirectoryClient({
         onClearAll={handleClearAllFilters}
       />
 
-      <StudentQuickPreviewDrawer
-        studentId={previewStudentId}
-        open={previewOpen}
-        onOpenChange={setPreviewOpen}
-        getStudentProfileHref={getStudentProfileHref}
-      />
+      {previewOpen && (
+        <StudentQuickPreviewDrawer
+          studentId={previewStudentId}
+          open={true}
+          onOpenChange={setPreviewOpen}
+          getStudentProfileHref={getStudentProfileHref}
+        />
+      )}
 
       {detailStudent && (
         <StudentDetailsButton

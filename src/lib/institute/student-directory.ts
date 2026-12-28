@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
+import { ApiError } from '@/lib/api-auth'
 import { db } from '@/lib/db'
 import {
   PLACEMENT_STATUSES,
@@ -14,104 +15,52 @@ import {
   type StudentProfileCompletionResult,
 } from '@/lib/institute/student-completion'
 import type { StudentExportColumnDef } from '@/lib/institute/student-export'
+import {
+  DIRECTORY_TABS,
+  DIRECTORY_PAGE_SIZES,
+  DIRECTORY_SORT_FIELDS,
+  DIRECTORY_COLUMN_KEYS,
+  DEFAULT_VISIBLE_DIRECTORY_COLUMNS,
+  DIRECTORY_COLUMN_CATALOG,
+  DIRECTORY_COLUMN_STORAGE_KEY,
+  type StudentDirectoryTab,
+  type StudentDirectoryPageSize,
+  type StudentDirectorySortField,
+  type DirectoryOptionalColumnKey,
+  type DirectoryColumnMeta,
+  type StudentDirectoryFilters,
+  type StudentDirectoryQueryInput,
+  type StudentDirectoryStats,
+  type StudentDirectoryTabCounts,
+  type StudentDirectoryRow,
+  type StudentDirectoryDraftRow,
+  type StudentDirectoryFilterOptions,
+  type StudentDirectoryResponse,
+  type StudentQuickPreviewData,
+} from '@/lib/institute/student-directory-policy'
 
-export const DIRECTORY_TABS = ['active', 'drafts', 'archived'] as const
-export type StudentDirectoryTab = (typeof DIRECTORY_TABS)[number]
-
-export const DIRECTORY_PAGE_SIZES = [10, 20, 25, 50] as const
-export type StudentDirectoryPageSize = (typeof DIRECTORY_PAGE_SIZES)[number]
-
-export const DIRECTORY_SORT_FIELDS = [
-  'registrationDate',
-  'name',
-  'code',
-  'status',
-  'completion',
-  'updatedAt',
-] as const
-export type StudentDirectorySortField = (typeof DIRECTORY_SORT_FIELDS)[number]
-
-export const DIRECTORY_COLUMN_KEYS = [
-  'phone',
-  'course',
-  'batch',
-  'status',
-  'completion',
-  'email',
-  'registrationDate',
-  'registrationSource',
-  'education',
-  'qualification',
-  'resumeStatus',
-  'trainingStatus',
-  'placementStatus',
-  'preferredLocation',
-  'experienceType',
-  'lastUpdated',
-] as const
-export type DirectoryOptionalColumnKey = (typeof DIRECTORY_COLUMN_KEYS)[number]
-
-export const DEFAULT_VISIBLE_DIRECTORY_COLUMNS: ReadonlyArray<DirectoryOptionalColumnKey> = [
-  'phone',
-  'course',
-  'batch',
-  'status',
-  'completion',
-]
-
-export interface DirectoryColumnMeta {
-  key: DirectoryOptionalColumnKey
-  label: string
-  defaultVisible: boolean
-  sortField?: StudentDirectorySortField
-}
-
-export const DIRECTORY_COLUMN_CATALOG: ReadonlyArray<DirectoryColumnMeta> = [
-  { key: 'phone', label: 'Mobile Number', defaultVisible: true },
-  { key: 'course', label: 'Course', defaultVisible: true },
-  { key: 'batch', label: 'Batch', defaultVisible: true },
-  { key: 'status', label: 'Status', defaultVisible: true, sortField: 'status' },
-  { key: 'completion', label: 'Profile Completion', defaultVisible: true, sortField: 'completion' },
-  { key: 'email', label: 'Email', defaultVisible: false },
-  { key: 'registrationDate', label: 'Registration Date', defaultVisible: false, sortField: 'registrationDate' },
-  { key: 'registrationSource', label: 'Registration Source', defaultVisible: false },
-  { key: 'education', label: 'Education', defaultVisible: false },
-  { key: 'qualification', label: 'Qualification', defaultVisible: false },
-  { key: 'resumeStatus', label: 'Resume Status', defaultVisible: false },
-  { key: 'trainingStatus', label: 'Training Status', defaultVisible: false },
-  { key: 'placementStatus', label: 'Placement Status', defaultVisible: false },
-  { key: 'preferredLocation', label: 'Preferred Location', defaultVisible: false },
-  { key: 'experienceType', label: 'Experience Type', defaultVisible: false },
-  { key: 'lastUpdated', label: 'Last Updated', defaultVisible: false, sortField: 'updatedAt' },
-]
-
-export const DIRECTORY_COLUMN_STORAGE_KEY = 'unihr.studentDirectory.visibleColumns.v1'
-
-export interface StudentDirectoryFilters {
-  courseId?: string
-  batchId?: string
-  trainingStatus?: 'ACTIVE' | 'COMPLETED' | 'DROPPED' | 'UNASSIGNED' | 'IN_TRAINING'
-  registrationSource?: string
-  regDateFrom?: string
-  regDateTo?: string
-  qualification?: string
-  experienceType?: 'FRESHER' | 'EXPERIENCED'
-  preferredLocation?: string
-  skill?: string
-  hasResume?: 'yes' | 'no'
-  completionMin?: number
-  completionMax?: number
-  missing?: MissingInfoFilterKey[]
-  placedJoinedOnly?: boolean
-}
-
-export interface StudentDirectoryQueryInput extends StudentDirectoryFilters {
-  tab: StudentDirectoryTab
-  page: number
-  pageSize: StudentDirectoryPageSize
-  sortBy: StudentDirectorySortField
-  sortDir: 'asc' | 'desc'
-  search?: string
+export {
+  DIRECTORY_TABS,
+  DIRECTORY_PAGE_SIZES,
+  DIRECTORY_SORT_FIELDS,
+  DIRECTORY_COLUMN_KEYS,
+  DEFAULT_VISIBLE_DIRECTORY_COLUMNS,
+  DIRECTORY_COLUMN_CATALOG,
+  DIRECTORY_COLUMN_STORAGE_KEY,
+  type StudentDirectoryTab,
+  type StudentDirectoryPageSize,
+  type StudentDirectorySortField,
+  type DirectoryOptionalColumnKey,
+  type DirectoryColumnMeta,
+  type StudentDirectoryFilters,
+  type StudentDirectoryQueryInput,
+  type StudentDirectoryStats,
+  type StudentDirectoryTabCounts,
+  type StudentDirectoryRow,
+  type StudentDirectoryDraftRow,
+  type StudentDirectoryFilterOptions,
+  type StudentDirectoryResponse,
+  type StudentQuickPreviewData,
 }
 
 const optionalDateStr = z
@@ -211,113 +160,6 @@ export function parseDirectorySearchParams(
     sortBy: 'registrationDate',
     sortDir: 'desc',
   }
-}
-
-export interface StudentDirectoryStats {
-  totalStudents: number
-  inTraining: number
-  placedJoined: number
-  resumePending: number
-}
-
-export interface StudentDirectoryTabCounts {
-  active: number
-  drafts: number
-  archived: number
-}
-
-export interface StudentDirectoryRow {
-  id: string
-  companyId: string
-  code: string
-  name: string
-  gender: string | null
-  phone: string | null
-  email: string | null
-  status: string
-  archivedAt: string | null
-  registrationDate: string
-  registrationSource: string | null
-  courseName: string | null
-  courseCount: number
-  batchName: string | null
-  batchCount: number
-  trainingStatus: string | null
-  placementStatus: string | null
-  placementCompanyName: string | null
-  educationSummary: string | null
-  qualification: string | null
-  hasResume: boolean
-  preferredLocations: string[]
-  experienceType: string | null
-  completionPercentage: number
-  completedSections: StudentProfileCompletionResult['completedSections']
-  incompleteSections: StudentProfileCompletionResult['incompleteSections']
-  missingDescriptions: string[]
-  updatedAt: string
-}
-
-export interface StudentDirectoryDraftRow {
-  id: string
-  reservedCode: string | null
-  fullName: string | null
-  primaryMobile: string | null
-  email: string | null
-  currentStep: string
-  updatedAt: string
-  updatedByName: string | null
-}
-
-export interface StudentDirectoryFilterOptions {
-  courses: Array<{ id: string; name: string; code: string }>
-  batches: Array<{ id: string; courseId: string; name: string; status: string }>
-  qualifications: string[]
-}
-
-export interface StudentDirectoryResponse {
-  tab: StudentDirectoryTab
-  rows: StudentDirectoryRow[]
-  drafts: StudentDirectoryDraftRow[]
-  total: number
-  page: number
-  pageSize: StudentDirectoryPageSize
-  totalPages: number
-  stats: StudentDirectoryStats
-  tabCounts: StudentDirectoryTabCounts
-  filterOptions: StudentDirectoryFilterOptions
-}
-
-export interface StudentQuickPreviewData {
-  id: string
-  code: string
-  name: string
-  gender: string | null
-  status: string
-  archivedAt: string | null
-  phone: string | null
-  email: string | null
-  registrationDate: string
-  city: string | null
-  state: string | null
-  courseName: string | null
-  batchSummary: string | null
-  enrollments: Array<{
-    id: string
-    batchName: string
-    courseName: string
-    status: string
-    enrolledAt: string
-  }>
-  latestEducation: string | null
-  experienceType: string | null
-  preferredRoles: string[]
-  preferredLocations: string[]
-  skills: string[]
-  hasResume: boolean
-  resumeCount: number
-  totalDocuments: number
-  placementOutcome: string | null
-  completion: StudentProfileCompletionResult
 }
 
 const MEANINGFUL_EDUCATION_WHERE: Prisma.StudentEducationWhereInput = {
@@ -900,26 +742,119 @@ export async function getDirectoryFilterOptions(
   }
 }
 
+async function getActiveResumeUploadedCount(scopeIds: string[] | null): Promise<number> {
+  if (scopeIds !== null && scopeIds.length === 0) return 0
+  if (typeof db.$queryRaw !== 'function') {
+    const ids = (
+      await db.student.findMany({
+        where: { ...scopeWhere(scopeIds), archivedAt: null },
+        select: { id: true },
+      })
+    ).map((s) => s.id)
+    return (await getResumeStudentIdsForIds(ids)).size
+  }
+
+  const rows =
+    scopeIds === null
+      ? await db.$queryRaw<Array<{ cnt: number }>>`
+          SELECT COUNT(DISTINCT s.id)::int AS cnt
+          FROM "Student" s
+          INNER JOIN "Document" d ON d."ownerId" = s.id
+          WHERE s."archivedAt" IS NULL
+            AND d."ownerType" = 'STUDENT'
+            AND d.type = 'RESUME'
+        `
+      : await db.$queryRaw<Array<{ cnt: number }>>`
+          SELECT COUNT(DISTINCT s.id)::int AS cnt
+          FROM "Student" s
+          INNER JOIN "Document" d ON d."ownerId" = s.id
+          WHERE s."archivedAt" IS NULL
+            AND s."companyId" = ANY(${scopeIds})
+            AND d."ownerType" = 'STUDENT'
+            AND d.type = 'RESUME'
+        `
+  return Number(rows[0]?.cnt ?? 0)
+}
+
+async function getResumeStudentIdsInScope(
+  scopeIds: string[] | null,
+  archived: boolean
+): Promise<Set<string>> {
+  if (scopeIds !== null && scopeIds.length === 0) return new Set()
+  if (typeof db.$queryRaw !== 'function') {
+    const ids = (
+      await db.student.findMany({
+        where: {
+          ...scopeWhere(scopeIds),
+          ...(archived ? { archivedAt: { not: null } } : { archivedAt: null }),
+        },
+        select: { id: true },
+      })
+    ).map((s) => s.id)
+    return getResumeStudentIdsForIds(ids)
+  }
+
+  const rows =
+    scopeIds === null
+      ? archived
+        ? await db.$queryRaw<Array<{ id: string }>>`
+            SELECT DISTINCT s.id AS id
+            FROM "Student" s
+            INNER JOIN "Document" d ON d."ownerId" = s.id
+            WHERE s."archivedAt" IS NOT NULL
+              AND d."ownerType" = 'STUDENT'
+              AND d.type = 'RESUME'
+          `
+        : await db.$queryRaw<Array<{ id: string }>>`
+            SELECT DISTINCT s.id AS id
+            FROM "Student" s
+            INNER JOIN "Document" d ON d."ownerId" = s.id
+            WHERE s."archivedAt" IS NULL
+              AND d."ownerType" = 'STUDENT'
+              AND d.type = 'RESUME'
+          `
+      : archived
+        ? await db.$queryRaw<Array<{ id: string }>>`
+            SELECT DISTINCT s.id AS id
+            FROM "Student" s
+            INNER JOIN "Document" d ON d."ownerId" = s.id
+            WHERE s."archivedAt" IS NOT NULL
+              AND s."companyId" = ANY(${scopeIds})
+              AND d."ownerType" = 'STUDENT'
+              AND d.type = 'RESUME'
+          `
+        : await db.$queryRaw<Array<{ id: string }>>`
+            SELECT DISTINCT s.id AS id
+            FROM "Student" s
+            INNER JOIN "Document" d ON d."ownerId" = s.id
+            WHERE s."archivedAt" IS NULL
+              AND s."companyId" = ANY(${scopeIds})
+              AND d."ownerType" = 'STUDENT'
+              AND d.type = 'RESUME'
+          `
+  return new Set(rows.map((r) => r.id))
+}
+
 export async function getStatsAndTabCounts(
   scopeIds: string[] | null
 ): Promise<{
   stats: StudentDirectoryStats
   tabCounts: StudentDirectoryTabCounts
-  activeResumeIdSet: Set<string>
 }> {
   const baseScope = scopeWhere(scopeIds)
 
   const [
-    activeStudentIds,
+    totalStudents,
+    resumeUploadedCount,
     archivedCount,
     draftsCount,
     inTraining,
     placedJoined,
   ] = await Promise.all([
-    db.student.findMany({
+    db.student.count({
       where: { ...baseScope, archivedAt: null },
-      select: { id: true },
     }),
+    getActiveResumeUploadedCount(scopeIds),
     db.student.count({
       where: { ...baseScope, archivedAt: { not: null } },
     }),
@@ -948,10 +883,7 @@ export async function getStatsAndTabCounts(
     }),
   ])
 
-  const ids = activeStudentIds.map((s) => s.id)
-  const activeResumeIdSet = await getResumeStudentIdsForIds(ids)
-  const totalStudents = ids.length
-  const resumePending = Math.max(0, totalStudents - activeResumeIdSet.size)
+  const resumePending = Math.max(0, totalStudents - resumeUploadedCount)
 
   return {
     stats: {
@@ -965,7 +897,6 @@ export async function getStatsAndTabCounts(
       drafts: draftsCount,
       archived: archivedCount,
     },
-    activeResumeIdSet,
   }
 }
 
@@ -973,7 +904,7 @@ export async function queryStudentDirectory(
   scopeIds: string[] | null,
   input: StudentDirectoryQueryInput
 ): Promise<StudentDirectoryResponse> {
-  const [{ stats, tabCounts, activeResumeIdSet }, filterOptions] = await Promise.all([
+  const [{ stats, tabCounts }, filterOptions] = await Promise.all([
     getStatsAndTabCounts(scopeIds),
     getDirectoryFilterOptions(scopeIds),
   ])
@@ -1041,22 +972,20 @@ export async function queryStudentDirectory(
     }
   }
 
-  let tabResumeIdSet = activeResumeIdSet
-  if (input.tab === 'archived' && (input.hasResume || input.missing?.includes('RESUME_MISSING'))) {
-    const archivedIds = (
-      await db.student.findMany({
-        where: { ...scopeWhere(scopeIds), archivedAt: { not: null } },
-        select: { id: true },
-      })
-    ).map((s) => s.id)
-    tabResumeIdSet = await getResumeStudentIdsForIds(archivedIds)
-  }
-
-  const where = buildStudentWhereFromFilters(scopeIds, input, tabResumeIdSet)
   const needsCompletionScan =
     input.completionMin !== undefined ||
     input.completionMax !== undefined ||
     input.sortBy === 'completion'
+  const needsTabResumeSet =
+    Boolean(input.hasResume) ||
+    Boolean(input.missing?.includes('RESUME_MISSING')) ||
+    needsCompletionScan
+
+  const tabResumeIdSet = needsTabResumeSet
+    ? await getResumeStudentIdsInScope(scopeIds, input.tab === 'archived')
+    : undefined
+
+  const where = buildStudentWhereFromFilters(scopeIds, input, tabResumeIdSet)
 
   let pagedRows: DirectoryDbRow[] = []
   let pageResumeSet: Set<string> = new Set()
@@ -1079,9 +1008,8 @@ export async function queryStudentDirectory(
     })
 
     pageResumeSet =
-      input.tab === 'active'
-        ? activeResumeIdSet
-        : await getResumeStudentIdsForIds(pagedRows.map((r) => r.id))
+      tabResumeIdSet ??
+      (await getResumeStudentIdsForIds(pagedRows.map((r) => r.id)))
   } else {
     const candidates = await db.student.findMany({
       where,
@@ -1089,10 +1017,7 @@ export async function queryStudentDirectory(
       select: COMPLETION_SCAN_SELECT,
     })
 
-    const resumeSet =
-      input.tab === 'active'
-        ? activeResumeIdSet
-        : await getResumeStudentIdsForIds(candidates.map((c) => c.id))
+    const resumeSet = tabResumeIdSet ?? new Set<string>()
 
     const scored = candidates
       .map((c) => ({
@@ -1202,6 +1127,9 @@ export async function queryStudentDirectory(
   }
 }
 
+const MAX_STUDENT_EXPORT_ROWS = 10_000
+const STUDENT_EXPORT_BATCH_SIZE = 250
+
 export async function queryStudentsForExport(
   scopeIds: string[] | null,
   params: {
@@ -1211,73 +1139,82 @@ export async function queryStudentsForExport(
     filters: StudentDirectoryQueryInput
   }
 ): Promise<StudentDirectoryRow[]> {
-  let targetIds: string[] | undefined
-
   if (params.scope === 'selected') {
     const requestedIds = Array.from(new Set((params.selectedIds ?? []).filter(Boolean)))
     if (requestedIds.length === 0) return []
-    targetIds = requestedIds
-  }
-
-  const archivedFilter: Prisma.StudentWhereInput =
-    params.tab === 'archived' ? { archivedAt: { not: null } } : { archivedAt: null }
-
-  const activeIdsScope = await db.student.findMany({
-    where: {
-      ...scopeWhere(scopeIds),
-      ...archivedFilter,
-      ...(targetIds ? { id: { in: targetIds } } : {}),
-    },
-    select: { id: true },
-  })
-  const resumeSet = await getResumeStudentIdsForIds(activeIdsScope.map((s) => s.id))
-
-  if (params.scope === 'selected') {
-    if (!activeIdsScope.length) return []
+    const archivedFilter: Prisma.StudentWhereInput =
+      params.tab === 'archived' ? { archivedAt: { not: null } } : { archivedAt: null }
     const rows = await db.student.findMany({
       where: {
-        id: { in: activeIdsScope.map((s) => s.id) },
+        ...scopeWhere(scopeIds),
+        ...archivedFilter,
+        id: { in: requestedIds },
       },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       select: DIRECTORY_ROW_SELECT,
     })
+    const resumeSet = await getResumeStudentIdsForIds(rows.map((s) => s.id))
     return rows.map((row) => serializeDirectoryRow(row, resumeSet.has(row.id)))
   }
 
+  const resumeSet = await getResumeStudentIdsInScope(scopeIds, params.tab === 'archived')
   const where = buildStudentWhereFromFilters(
     scopeIds,
     { ...params.filters, tab: params.tab },
     resumeSet
   )
+  const orderBy = buildOrderBy(
+    params.filters.sortBy === 'completion' ? 'registrationDate' : params.filters.sortBy,
+    params.filters.sortDir
+  )
 
-  const candidates = await db.student.findMany({
-    where,
-    orderBy: buildOrderBy(
-      params.filters.sortBy === 'completion' ? 'registrationDate' : params.filters.sortBy,
-      params.filters.sortDir
-    ),
-    take: 5000, // Bounded export safety limit
-    select: DIRECTORY_ROW_SELECT,
-  })
+  const serialized: StudentDirectoryRow[] = []
+  let cursorId: string | undefined
+  let truncated = false
 
-  let serialized = candidates.map((row) => serializeDirectoryRow(row, resumeSet.has(row.id)))
-  if (params.filters.completionMin !== undefined || params.filters.completionMax !== undefined) {
-    serialized = serialized.filter((row) => {
+  while (true) {
+    const batch = await db.student.findMany({
+      where,
+      orderBy,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      take: STUDENT_EXPORT_BATCH_SIZE,
+      select: DIRECTORY_ROW_SELECT,
+    })
+    if (batch.length === 0) break
+
+    for (const row of batch) {
+      const item = serializeDirectoryRow(row, resumeSet.has(row.id))
       if (
         params.filters.completionMin !== undefined &&
-        row.completionPercentage < params.filters.completionMin
+        item.completionPercentage < params.filters.completionMin
       ) {
-        return false
+        continue
       }
       if (
         params.filters.completionMax !== undefined &&
-        row.completionPercentage > params.filters.completionMax
+        item.completionPercentage > params.filters.completionMax
       ) {
-        return false
+        continue
       }
-      return true
-    })
+      if (serialized.length >= MAX_STUDENT_EXPORT_ROWS) {
+        truncated = true
+        break
+      }
+      serialized.push(item)
+    }
+
+    if (truncated) break
+    cursorId = batch[batch.length - 1].id
+    if (batch.length < STUDENT_EXPORT_BATCH_SIZE) break
   }
+
+  if (truncated) {
+    throw new ApiError(
+      400,
+      'Export exceeds maximum limit of 10,000 rows. Please narrow your filters.'
+    )
+  }
+
   if (params.filters.sortBy === 'completion') {
     serialized.sort((a, b) => {
       const diff =

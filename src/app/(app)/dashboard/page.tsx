@@ -214,14 +214,14 @@ export default async function DashboardPage({
 
   // ============ SUPER_ADMIN OWNER DASHBOARD (SA-04) ============
   if (isSuperAdmin) {
-    const [ownerData, ownerNotifs] = await Promise.all([
+    const [ownerData, ownerNotifs, initialAnnouncements] = await Promise.all([
       loadOwnerDashboardData(auth, requestedCompanyId || null),
       db.notification.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 10 }),
+      requestedCompanyId ? Promise.resolve(null) : getDashboardAnnouncements(auth, null),
     ])
-    const ownerAnnouncements = await getDashboardAnnouncements(
-      auth,
-      ownerData.selectedCompany?.id ?? null
-    )
+    const ownerAnnouncements =
+      initialAnnouncements ??
+      (await getDashboardAnnouncements(auth, ownerData.selectedCompany?.id ?? null))
 
     const ownerGreeting = getTimeZoneGreeting(
       ownerData.selectedCompany?.timezone ?? ownerData.companies[0]?.timezone ?? null
@@ -346,10 +346,9 @@ export default async function DashboardPage({
       // Scoped to selectedCompanyId (SUPER_ADMIN or COMPANY_ADMIN/HR) or all administeredCids (COMPANY_ADMIN/HR)
       const scopedList = effectiveAdminCids || []
       if (scopedList.length > 0) {
-        const instCount = instituteAllowed
-          ? await db.company.count({ where: { id: { in: scopedList }, type: 'INSTITUTE' } })
-          : 0
-        hasInstituteScope = instituteAllowed && instCount > 0
+        hasInstituteScope =
+          instituteAllowed &&
+          availableCompanies.some((c) => scopedList.includes(c.id) && c.type === 'INSTITUTE')
         const leaveRequesterRoles = isSuperAdmin
           ? ['EMPLOYEE', 'HR', 'COMPANY_ADMIN']
           : role === 'COMPANY_ADMIN'

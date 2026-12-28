@@ -21,7 +21,7 @@ export default async function FeesPage() {
   const defaultExportFrom = new Date(now.getTime() - 365 * 86400000).toISOString().slice(0, 10)
   const defaultExportTo = now.toISOString().slice(0, 10)
 
-  const [initialData, courses, batches, students] = await Promise.all([
+  const [initialData, courses, batches] = await Promise.all([
     queryFeeDashboard(scopeIds, { page: 1, pageSize: 25 }),
     db.course.findMany({
       where: scopeFilter,
@@ -33,13 +33,6 @@ export default async function FeesPage() {
       orderBy: { startDate: 'desc' },
       select: { id: true, name: true, courseId: true },
     }),
-    canRecord
-      ? db.student.findMany({
-          where: { ...scopeFilter, archivedAt: null },
-          orderBy: { name: 'asc' },
-          select: { id: true, name: true, code: true },
-        })
-      : Promise.resolve([]),
   ])
 
   return (
@@ -47,7 +40,6 @@ export default async function FeesPage() {
       initialData={initialData}
       courses={courses.map((c) => ({ ...c, fee: serializeMoney(c.fee) }))}
       batches={batches}
-      students={students}
       canRecord={canRecord}
       canVoid={canVoid}
       canExport={canExport}

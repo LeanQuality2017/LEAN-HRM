@@ -121,8 +121,8 @@ export function RegularisationPanel({
     setMyError(null)
     try {
       const url = isManager
-        ? `/api/attendance/regularisation?employeeId=${encodeURIComponent(employeeId)}`
-        : '/api/attendance/regularisation'
+        ? `/api/attendance/regularisation?employeeId=${encodeURIComponent(employeeId)}&pageSize=100`
+        : '/api/attendance/regularisation?pageSize=100'
       const res = await fetch(url)
       const json = await res.json()
       if (!res.ok) {
@@ -146,7 +146,7 @@ export function RegularisationPanel({
     setPendingLoading(true)
     setPendingError(null)
     try {
-      const res = await fetch('/api/attendance/regularisation?status=PENDING')
+      const res = await fetch('/api/attendance/regularisation?status=PENDING&pageSize=100')
       const json = await res.json()
       if (!res.ok) {
         setPendingError(json.error || 'Failed to load pending approvals.')

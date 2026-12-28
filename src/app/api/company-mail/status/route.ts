@@ -24,58 +24,62 @@ export async function GET() {
     }
 
     const canViewGlobal = auth.role === ROLES.SUPER_ADMIN
-    const allCompanies = canViewGlobal
-      ? await db.company.findMany({
-          where: { isActive: true },
-          select: { id: true, code: true, name: true, type: true },
-          orderBy: { code: 'asc' },
-        })
-      : []
+    const ownedAccountsWhere = actor.employeeId
+      ? { employeeId: actor.employeeId }
+      : { employeeId: null, userId: auth.userId }
 
-    const assignedCompanies = actor.employeeId
-      ? await db.employeeCompanyAssignment.findMany({
-          where: {
-            employeeId: actor.employeeId,
-            company: { isActive: true },
-          },
-          select: {
-            isPrimary: true,
-            company: {
-              select: { id: true, code: true, name: true, type: true },
+    const [allCompanies, rawAssignedCompanies, accounts] = await Promise.all([
+      canViewGlobal
+        ? db.company.findMany({
+            where: { isActive: true },
+            select: { id: true, code: true, name: true, type: true },
+            orderBy: { code: 'asc' },
+          })
+        : Promise.resolve([]),
+      actor.employeeId
+        ? db.employeeCompanyAssignment.findMany({
+            where: {
+              employeeId: actor.employeeId,
+              company: { isActive: true },
             },
+            select: {
+              isPrimary: true,
+              company: {
+                select: { id: true, code: true, name: true, type: true },
+              },
+            },
+            orderBy: [{ isPrimary: 'desc' }, { company: { code: 'asc' } }],
+          })
+        : Promise.resolve(null),
+      db.companyMailAccount.findMany({
+        where: ownedAccountsWhere,
+        select: {
+          id: true,
+          companyId: true,
+          mailboxEmail: true,
+          zohoRegion: true,
+          status: true,
+          connectedAt: true,
+          lastSyncedAt: true,
+          lastSyncStatus: true,
+          lastSyncError: true,
+          disconnectedAt: true,
+          company: {
+            select: { id: true, code: true, name: true },
           },
-          orderBy: [{ isPrimary: 'desc' }, { company: { code: 'asc' } }],
-        })
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ])
+
+    const assignedCompanies = rawAssignedCompanies !== null
+      ? rawAssignedCompanies
       : actor.isIndependentOwner
         ? allCompanies.map((company, index) => ({
             company,
             isPrimary: index === 0,
           }))
         : []
-
-    const ownedAccountsWhere = actor.employeeId
-      ? { employeeId: actor.employeeId }
-      : { employeeId: null, userId: auth.userId }
-
-    const accounts = await db.companyMailAccount.findMany({
-      where: ownedAccountsWhere,
-      select: {
-        id: true,
-        companyId: true,
-        mailboxEmail: true,
-        zohoRegion: true,
-        status: true,
-        connectedAt: true,
-        lastSyncedAt: true,
-        lastSyncStatus: true,
-        lastSyncError: true,
-        disconnectedAt: true,
-        company: {
-          select: { id: true, code: true, name: true },
-        },
-      },
-      orderBy: { createdAt: 'asc' },
-    })
 
     const unreadRows = accounts.length
       ? await db.companyMailMessage.groupBy({

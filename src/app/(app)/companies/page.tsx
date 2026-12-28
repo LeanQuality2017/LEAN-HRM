@@ -23,7 +23,16 @@ export default async function CompaniesPage() {
   const companies = await db.company.findMany({
     where,
     orderBy: { createdAt: 'asc' },
-    include: { _count: { select: { assignments: true, attendance: true } } },
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      type: true,
+      address: true,
+      isActive: true,
+      createdAt: true,
+      _count: { select: { assignments: true, attendance: true } },
+    },
   })
 
   const instituteCompanyIds = companies.filter((c) => c.type === 'INSTITUTE').map((c) => c.id)

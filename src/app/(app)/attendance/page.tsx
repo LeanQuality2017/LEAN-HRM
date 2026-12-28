@@ -26,45 +26,22 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const canManageLatePunches = isSuperAdmin || isCompanyAdminOrHr
   const sp = await searchParams
 
-  // Compute effective attendance regularisation deadline for the active/assigned company
-  let regCompanyId: string | null = sp.companyId || null
-  if (!regCompanyId && employeeId) {
+  // Resolve employee's active attendance company once (used for both regularisation window & today punch status)
+  let resolvedEmployeeCompanyId: string | null = null
+  if (employeeId) {
     try {
-      regCompanyId = await resolveAttendanceCompanyId(employeeId)
+      resolvedEmployeeCompanyId = await resolveAttendanceCompanyId(employeeId)
     } catch {
-      regCompanyId = null
+      resolvedEmployeeCompanyId = null
     }
   }
-  const regCompany = regCompanyId
-    ? await db.company.findUnique({ where: { id: regCompanyId }, select: { timezone: true } })
-    : null
-  const regTz = regCompany?.timezone || 'Asia/Kolkata'
+  const regCompanyId: string | null = sp.companyId || resolvedEmployeeCompanyId
   const regNow = new Date()
-  const [regVersions, regLegacyRule] = regCompanyId
-    ? await Promise.all([
-        db.companyPayRuleVersion.findMany({
-          where: { companyId: regCompanyId },
-          orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
-        }),
-        db.companyPayRule.findUnique({ where: { companyId: regCompanyId } }),
-      ])
-    : [[], null]
-  const regWindow = computeEligibleRegularisationWindow(
-    regVersions,
-    regLegacyRule,
-    regNow,
-    regTz
-  )
-  const regWindowDays = regWindow.currentMonthWindowDays
-  const regPrevMonthWindowDays = regWindow.previousMonthWindowDays
-  const regTodayDateKey = regWindow.todayDateKey
-  const regEarliestDateKey = regWindow.earliestAllowedDateKey
   const isLatePunchTab = canManageLatePunches && sp.tab === 'late-punches'
   const page = Math.max(1, parseInt(sp.page || '1', 10) || 1)
   const pageSize = 25
   const skip = (page - 1) * pageSize
 
-  const today = startOfToday()
   const dateFilter = sp.date ? { gte: new Date(sp.date), lt: new Date(new Date(sp.date).getTime() + 86400000) } : undefined
 
   const where: Record<string, unknown> = {}
@@ -112,7 +89,33 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     }
   }
 
-  const [pendingLatePunchesCount, companies, total, records, latePunchTotal, latePunches, myToday, myMonthLateRows] = await Promise.all([
+  const [
+    regCompany,
+    regVersions,
+    regLegacyRule,
+    resolvedEmpCompany,
+    pendingLatePunchesCount,
+    companies,
+    total,
+    records,
+    latePunchTotal,
+    latePunches,
+  ] = await Promise.all([
+    regCompanyId
+      ? db.company.findUnique({ where: { id: regCompanyId }, select: { timezone: true } })
+      : Promise.resolve(null),
+    regCompanyId
+      ? db.companyPayRuleVersion.findMany({
+          where: { companyId: regCompanyId },
+          orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+        })
+      : Promise.resolve([]),
+    regCompanyId
+      ? db.companyPayRule.findUnique({ where: { companyId: regCompanyId } })
+      : Promise.resolve(null),
+    resolvedEmployeeCompanyId && resolvedEmployeeCompanyId !== regCompanyId
+      ? db.company.findUnique({ where: { id: resolvedEmployeeCompanyId }, select: { timezone: true } })
+      : Promise.resolve(null),
     canManageLatePunches
       ? db.latePunchQueue.count({
           where: isSuperAdmin
@@ -151,20 +154,36 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           include: { employee: { select: { employeeCode: true, user: { select: { name: true } } } }, company: { select: { code: true } } },
         })
       : Promise.resolve([]),
-    employeeId
-      ? (async () => {
-          try {
-            const companyId = await resolveAttendanceCompanyId(employeeId)
-            const comp = await db.company.findUnique({ where: { id: companyId }, select: { timezone: true } })
-            const zonedToday = startOfZonedDay(new Date(), comp?.timezone || 'Asia/Kolkata')
-            return await db.attendance.findUnique({
-              where: { employeeId_companyId_date: { employeeId, companyId, date: zonedToday } },
-            })
-          } catch (err) {
-            console.error('[attendance-scope]', err)
-            return null
-          }
-        })()
+  ])
+
+  const regTz = regCompany?.timezone || 'Asia/Kolkata'
+  const regWindow = computeEligibleRegularisationWindow(
+    regVersions,
+    regLegacyRule,
+    regNow,
+    regTz
+  )
+  const regWindowDays = regWindow.currentMonthWindowDays
+  const regPrevMonthWindowDays = regWindow.previousMonthWindowDays
+  const regTodayDateKey = regWindow.todayDateKey
+  const regEarliestDateKey = regWindow.earliestAllowedDateKey
+
+  const myTodayTz =
+    resolvedEmployeeCompanyId === regCompanyId
+      ? regTz
+      : resolvedEmpCompany?.timezone || 'Asia/Kolkata'
+
+  const [myToday, myMonthLateRows] = await Promise.all([
+    employeeId && resolvedEmployeeCompanyId
+      ? db.attendance.findUnique({
+          where: {
+            employeeId_companyId_date: {
+              employeeId,
+              companyId: resolvedEmployeeCompanyId,
+              date: startOfZonedDay(regNow, myTodayTz),
+            },
+          },
+        })
       : Promise.resolve(null),
     employeeId && regCompanyId
       ? (() => {
@@ -358,10 +377,4 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       )}
     </div>
   )
-}
-
-function startOfToday() {
-  const d = new Date()
-  d.setHours(0, 0, 0, 0)
-  return d
 }

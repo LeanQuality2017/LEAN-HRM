@@ -46,11 +46,12 @@ export async function GET(req: Request) {
           }
         } else if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
           const administeredIds = await getAdministeredCompanyIds(auth)
-          const inScope = (
-            await db.employeeCompanyAssignment.count({
+          const inScope = Boolean(
+            await db.employeeCompanyAssignment.findFirst({
               where: { employeeId: ownerId, companyId: { in: administeredIds ?? [] }, isActive: true },
+              select: { id: true },
             })
-          ) > 0
+          )
           if (!inScope) {
             throw new ApiError(403, 'Forbidden: employee outside administered companies')
           }
@@ -116,6 +117,7 @@ export async function GET(req: Request) {
         const employeeIds = (
           await db.employeeCompanyAssignment.findMany({
             where: { companyId: { in: administeredIds }, isActive: true },
+            distinct: ['employeeId'],
             select: { employeeId: true },
           })
         ).map((a) => a.employeeId)

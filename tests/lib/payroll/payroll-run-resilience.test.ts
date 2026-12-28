@@ -36,16 +36,22 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     attendanceSummary: {
       upsert: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      update: vi.fn(),
     },
     payrollLine: {
-      findMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     payroll: {
       upsert: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       findUnique: vi.fn().mockResolvedValue(null),
       create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
       update: vi.fn(),
     },
     notification: {
@@ -312,8 +318,8 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
 
     mockDb.employee.findMany.mockResolvedValueOnce([emp])
 
-    // Simulate unexpected DB failure when creating payroll line
-    mockDb.payrollLine.create.mockRejectedValueOnce(new Error('FATAL: Database disk full'))
+    // Simulate unexpected DB failure when creating payroll lines
+    mockDb.payrollLine.createMany.mockRejectedValueOnce(new Error('FATAL: Database disk full'))
 
     const req = new Request('http://localhost:3001/api/payroll', {
       method: 'POST',

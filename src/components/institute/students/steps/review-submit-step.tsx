@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { AlertCircle, CheckCircle2, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DOCUMENT_TYPE_LABELS, formatFileSize, type DocumentType } from '@/lib/documents/constants'
-import { getStudentResumeReadiness } from '@/lib/institute/student-documents'
+import { getStudentResumeReadiness } from '@/lib/institute/student-documents-policy'
 import { fmtMoney } from '@/lib/constants'
 import {
   AVAILABILITY_LABELS,

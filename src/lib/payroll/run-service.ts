@@ -25,7 +25,12 @@ import {
 } from '@/lib/payroll'
 import { isEmployedDuring } from '@/lib/payroll/eligibility'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
-import { loadAttendanceSummary, loadTdsContext } from '@/lib/payroll/inputs'
+import {
+  loadBatchAttendanceInputs,
+  loadBatchPriorTdsByEmployee,
+  parseDeclaredDeductions,
+  summarizeAttendance,
+} from '@/lib/payroll/inputs'
 import { comparePayrollComponentBreakdown } from '@/lib/payroll/integrity'
 import { isManualPayrollLine, summarizeAdjustments } from '@/lib/payroll/recalculate-draft'
 import { validateAdjacentStatusTransition } from '@/lib/payroll/state-machine'
@@ -167,29 +172,35 @@ export async function generatePayrollRun(params: {
   }
 
   return db.$transaction(async (tx) => {
-    const resolvedPayRule = await resolveCompanyPayRuleForPeriod(tx, targetCompanyId, year, month)
+    const monthEndDay = new Date(Date.UTC(year, month, 0, 0, 0, 0, 0))
+    const [resolvedPayRule, settledCases] = await Promise.all([
+      resolveCompanyPayRuleForPeriod(tx, targetCompanyId, year, month),
+      tx.fullAndFinalCase
+        ? tx.fullAndFinalCase.findMany({
+            where: {
+              companyId: targetCompanyId,
+              salaryMonth: month,
+              salaryYear: year,
+              finalSalaryIncluded: true,
+              status: { in: [FULL_AND_FINAL_STATUS.APPROVED, FULL_AND_FINAL_STATUS.PAID] },
+            },
+            select: { employeeId: true },
+          })
+        : Promise.resolve([]),
+    ])
+
     if (!resolvedPayRule) {
       throw new ApiError(400, 'Company pay rule is not configured')
     }
     const payRule = resolvedPayRule.raw
 
-    const settledCases = tx.fullAndFinalCase
-      ? await tx.fullAndFinalCase.findMany({
-          where: {
-            companyId: targetCompanyId,
-            salaryMonth: month,
-            salaryYear: year,
-            finalSalaryIncluded: true,
-            status: { in: [FULL_AND_FINAL_STATUS.APPROVED, FULL_AND_FINAL_STATUS.PAID] },
-          },
-          select: { employeeId: true },
-        })
-      : []
     const settledEmployeeIds = new Set(settledCases.map((c) => c.employeeId))
     const eligibleEmployees = employees.filter((e) => !settledEmployeeIds.has(e.id))
     if (!eligibleEmployees.length) {
       throw new ApiError(400, 'No unsettled active employees in scope for this payroll period')
     }
+
+    const eligibleIds = eligibleEmployees.map((e) => e.id)
 
     const payrollRun = await tx.payrollRun.create({
       data: {
@@ -202,9 +213,86 @@ export async function generatePayrollRun(params: {
       },
     })
 
-    const monthEndDay = new Date(Date.UTC(year, month, 0, 0, 0, 0, 0))
     const workingDaysRes = await getWorkingDaysInRange(targetCompanyId, monthStart, monthEndDay, tx)
     const totalWorkingDaysInMonth = workingDaysRes.totalWorkingDays
+
+    const [
+      batchAttendance,
+      batchPriorTds,
+      allPendingAdjustments,
+      existingSummaries,
+      otherCompanyLines,
+      existingLegacyPayrolls,
+    ] = await Promise.all([
+      loadBatchAttendanceInputs(tx, {
+        companyId: targetCompanyId,
+        employeeIds: eligibleIds,
+        monthStart,
+        monthEnd,
+      }),
+      loadBatchPriorTdsByEmployee(tx, {
+        companyId: targetCompanyId,
+        employeeIds: eligibleIds,
+        month,
+        year,
+        excludeRunId: payrollRun.id,
+      }),
+      tx.payrollAdjustment.findMany({
+        where: {
+          companyId: targetCompanyId,
+          employeeId: { in: eligibleIds },
+          status: 'PENDING',
+          OR: [
+            { targetYear: { lt: year } },
+            { targetYear: year, targetMonth: { lte: month } },
+          ],
+        },
+      }),
+      tx.attendanceSummary.findMany({
+        where: {
+          companyId: targetCompanyId,
+          month,
+          year,
+          employeeId: { in: eligibleIds },
+        },
+        select: { id: true, employeeId: true },
+      }),
+      tx.payrollLine.findMany({
+        where: {
+          employeeId: { in: eligibleIds },
+          run: {
+            companyId: { not: targetCompanyId },
+            month,
+            year,
+          },
+        },
+        select: { employeeId: true },
+      }),
+      tx.payroll.findMany({
+        where: {
+          employeeId: { in: eligibleIds },
+          month,
+          year,
+        },
+        select: { id: true, employeeId: true, status: true },
+      }),
+    ])
+
+    const pendingAdjByEmp = new Map<string, typeof allPendingAdjustments>()
+    for (const adj of allPendingAdjustments) {
+      const list = pendingAdjByEmp.get(adj.employeeId) ?? []
+      list.push(adj)
+      pendingAdjByEmp.set(adj.employeeId, list)
+    }
+    const existingSummaryByEmp = new Map<string, string>()
+    for (const s of existingSummaries) {
+      existingSummaryByEmp.set(s.employeeId, s.id)
+    }
+    const otherCompanyEmpSet = new Set(otherCompanyLines.map((l) => l.employeeId))
+    const existingLegacyByEmp = new Map<string, { id: string; employeeId: string; status: string }>()
+    for (const p of existingLegacyPayrolls) {
+      existingLegacyByEmp.set(p.employeeId, p)
+    }
 
     let totalGross = new Prisma.Decimal('0.00')
     let totalDeductions = new Prisma.Decimal('0.00')
@@ -229,20 +317,42 @@ export async function generatePayrollRun(params: {
       employeeCode: string
       error: string
     }> = []
-    let createdLinesCount = 0
+
+    const summariesToCreate: Prisma.AttendanceSummaryCreateManyInput[] = []
+    const summariesToUpdate: Array<{
+      id: string
+      presentDays: Prisma.Decimal
+      lopDays: Prisma.Decimal
+      otHours: Prisma.Decimal
+    }> = []
+    const linesToCreate: Prisma.PayrollLineCreateManyInput[] = []
+    const claimedAdjustmentIds: string[] = []
+    const claimedLatePunchIds: string[] = []
+    const legacyToCreate: Prisma.PayrollCreateManyInput[] = []
+    const legacyToUpdate: Array<{
+      id: string
+      basic: Prisma.Decimal
+      allowances: Prisma.Decimal
+      deductions: Prisma.Decimal
+      netPay: Prisma.Decimal
+    }> = []
 
     for (const emp of eligibleEmployees) {
-      let attendanceCounts: Awaited<ReturnType<typeof loadAttendanceSummary>>
+      let attendanceCounts: ReturnType<typeof summarizeAttendance>
       try {
-        attendanceCounts = await loadAttendanceSummary(tx, {
-          employeeId: emp.id,
-          companyId: targetCompanyId,
-          monthStart,
-          monthEnd,
-          timeZone: payRule.timezone || tz,
-          joinedAt: emp.joinedAt,
-          exitDate: emp.exitDate,
-        })
+        attendanceCounts = summarizeAttendance(
+          batchAttendance.attendancesByEmployee.get(emp.id) ?? [],
+          batchAttendance.leavesByEmployee.get(emp.id) ?? [],
+          {
+            periodStart: monthStart,
+            periodEnd: monthEnd,
+            companyId: targetCompanyId,
+            timeZone: payRule.timezone || tz,
+            joinedAt: emp.joinedAt,
+            exitDate: emp.exitDate,
+            applyLateMarkDeduction: true,
+          }
+        )
       } catch (err) {
         if (err instanceof PayrollCalculationError) {
           console.warn(`[PAYROLL_SKIP] Employee ${emp.id} skipped:`, redactErrorForLog(err))
@@ -257,16 +367,16 @@ export async function generatePayrollRun(params: {
         throw err
       }
 
-      const summary = await tx.attendanceSummary.upsert({
-        where: {
-          employeeId_companyId_month_year: {
-            employeeId: emp.id,
-            companyId: targetCompanyId,
-            month,
-            year,
-          },
-        },
-        create: {
+      const existingSummaryId = existingSummaryByEmp.get(emp.id)
+      if (existingSummaryId) {
+        summariesToUpdate.push({
+          id: existingSummaryId,
+          presentDays: attendanceCounts.presentDays,
+          lopDays: attendanceCounts.lopDays,
+          otHours: attendanceCounts.otHours,
+        })
+      } else {
+        summariesToCreate.push({
           employeeId: emp.id,
           companyId: targetCompanyId,
           month,
@@ -274,21 +384,11 @@ export async function generatePayrollRun(params: {
           presentDays: attendanceCounts.presentDays,
           lopDays: attendanceCounts.lopDays,
           otHours: attendanceCounts.otHours,
-        },
-        update: {
-          presentDays: attendanceCounts.presentDays,
-          lopDays: attendanceCounts.lopDays,
-          otHours: attendanceCounts.otHours,
-        },
-      })
+        })
+      }
 
-      const { previousTdsDeducted, declaredDeductions } = await loadTdsContext(tx, {
-        employeeId: emp.id,
-        companyId: targetCompanyId,
-        month,
-        year,
-        declarations: emp.statutoryProfile?.declarations,
-      })
+      const previousTdsDeducted = batchPriorTds.get(emp.id) ?? new Prisma.Decimal('0.00')
+      const declaredDeductions = parseDeclaredDeductions(emp.statutoryProfile?.declarations)
 
       let draft: PayrollLineDraft
       try {
@@ -299,7 +399,7 @@ export async function generatePayrollRun(params: {
           year,
           employee: emp,
           payRule,
-          summary,
+          summary: attendanceCounts,
           previousTdsDeducted,
           declaredDeductions,
           totalWorkingDays: totalWorkingDaysInMonth,
@@ -326,18 +426,7 @@ export async function generatePayrollRun(params: {
         throw err
       }
 
-      const pendingAdjustments = await tx.payrollAdjustment.findMany({
-        where: {
-          companyId: targetCompanyId,
-          employeeId: emp.id,
-          status: 'PENDING',
-          OR: [
-            { targetYear: { lt: year } },
-            { targetYear: year, targetMonth: { lte: month } },
-          ],
-        },
-      })
-
+      const pendingAdjustments = pendingAdjByEmp.get(emp.id) ?? []
       const adjSummary = summarizeAdjustments(pendingAdjustments)
       const finalGross = draft.gross.add(adjSummary.additions)
       const finalDeductions = draft.deductions.add(adjSummary.deductions)
@@ -363,106 +452,52 @@ export async function generatePayrollRun(params: {
         }
       }
 
-      createdLinesCount++
-
-      await tx.payrollLine.create({
-        data: {
-          runId: payrollRun.id,
-          employeeId: emp.id,
-          gross: finalGross,
-          deductions: finalDeductions,
-          statutory: draft.statutory,
-          tds: draft.tds,
-          net: finalNet,
-          daysPaid: draft.daysPaid,
-          lopDays: draft.lopDays,
-          componentBreakdown: finalComponentBreakdown,
-        },
+      linesToCreate.push({
+        runId: payrollRun.id,
+        employeeId: emp.id,
+        gross: finalGross,
+        deductions: finalDeductions,
+        statutory: draft.statutory,
+        tds: draft.tds,
+        net: finalNet,
+        daysPaid: draft.daysPaid,
+        lopDays: draft.lopDays,
+        componentBreakdown: finalComponentBreakdown,
       })
 
-      if (pendingAdjustments.length > 0) {
-        const claimedAdjustments = await tx.payrollAdjustment.updateMany({
-          where: {
-            id: { in: pendingAdjustments.map((a) => a.id) },
-            status: 'PENDING',
-          },
-          data: {
-            status: 'APPLIED',
-            appliedAt: new Date(),
-            appliedRunId: payrollRun.id,
-          },
-        })
-        if (claimedAdjustments.count !== pendingAdjustments.length) {
-          throw new ApiError(
-            409,
-            'One or more pending payroll adjustments were concurrently modified or dropped; please retry'
-          )
-        }
-        const lpIds = pendingAdjustments
-          .map((a) => a.sourceLatePunchId)
-          .filter((id): id is string => Boolean(id))
-        if (lpIds.length > 0) {
-          await tx.latePunchQueue.updateMany({
-            where: { id: { in: lpIds } },
-            data: { status: 'APPLIED' },
-          })
+      for (const adj of pendingAdjustments) {
+        claimedAdjustmentIds.push(adj.id)
+        if (adj.sourceLatePunchId) {
+          claimedLatePunchIds.push(adj.sourceLatePunchId)
         }
       }
 
-      // Upsert legacy Payroll record for backwards compatibility using authoritative engine breakdown
+      // Queue legacy Payroll record sync for backwards compatibility
       const parsedLegacy = parseEarningsBreakdown(finalComponentBreakdown)
       const basicAmount =
         parsedLegacy.basic !== null ? new Prisma.Decimal(parsedLegacy.basic) : new Prisma.Decimal('0.00')
       const allowancesAmount = finalGross.sub(basicAmount)
 
-      const otherCompanyLine = await tx.payrollLine.findFirst({
-        where: {
-          employeeId: emp.id,
-          run: {
-            companyId: { not: targetCompanyId },
-            month,
-            year,
-          },
-        },
-        select: { id: true },
-      })
-
-      const existingLegacy = await tx.payroll.findUnique({
-        where: {
-          employeeId_month_year: {
-            employeeId: emp.id,
-            month,
-            year,
-          },
-        },
-        select: { id: true, status: true },
-      })
-
+      const existingLegacy = existingLegacyByEmp.get(emp.id)
       if (!existingLegacy) {
-        await tx.payroll.create({
-          data: {
-            employeeId: emp.id,
-            month,
-            year,
-            basic: basicAmount,
-            allowances: allowancesAmount,
-            deductions: finalDeductions,
-            netPay: finalNet,
-            status: PAYROLL_STATUS.DRAFT,
-            generatedById: auth.userId,
-          },
+        legacyToCreate.push({
+          employeeId: emp.id,
+          month,
+          year,
+          basic: basicAmount,
+          allowances: allowancesAmount,
+          deductions: finalDeductions,
+          netPay: finalNet,
+          status: PAYROLL_STATUS.DRAFT,
+          generatedById: auth.userId,
         })
-      } else if (!otherCompanyLine && existingLegacy.status !== PAYROLL_STATUS.PAID) {
-        await tx.payroll.update({
-          where: { id: existingLegacy.id },
-          data: {
-            basic: basicAmount,
-            allowances: allowancesAmount,
-            deductions: finalDeductions,
-            netPay: finalNet,
-            status: PAYROLL_STATUS.DRAFT,
-            generatedById: auth.userId,
-          },
+      } else if (!otherCompanyEmpSet.has(emp.id) && existingLegacy.status !== PAYROLL_STATUS.PAID) {
+        legacyToUpdate.push({
+          id: existingLegacy.id,
+          basic: basicAmount,
+          allowances: allowancesAmount,
+          deductions: finalDeductions,
+          netPay: finalNet,
         })
       }
 
@@ -478,6 +513,69 @@ export async function generatePayrollRun(params: {
         errors: negativeNetErrors,
       })
     }
+
+    if (summariesToCreate.length > 0) {
+      await tx.attendanceSummary.createMany({ data: summariesToCreate })
+    }
+    for (const upd of summariesToUpdate) {
+      await tx.attendanceSummary.update({
+        where: { id: upd.id },
+        data: {
+          presentDays: upd.presentDays,
+          lopDays: upd.lopDays,
+          otHours: upd.otHours,
+        },
+      })
+    }
+
+    if (linesToCreate.length > 0) {
+      await tx.payrollLine.createMany({ data: linesToCreate })
+    }
+
+    if (claimedAdjustmentIds.length > 0) {
+      const claimedAdjustments = await tx.payrollAdjustment.updateMany({
+        where: {
+          id: { in: claimedAdjustmentIds },
+          status: 'PENDING',
+        },
+        data: {
+          status: 'APPLIED',
+          appliedAt: new Date(),
+          appliedRunId: payrollRun.id,
+        },
+      })
+      if (claimedAdjustments.count !== claimedAdjustmentIds.length) {
+        throw new ApiError(
+          409,
+          'One or more pending payroll adjustments were concurrently modified or dropped; please retry'
+        )
+      }
+      if (claimedLatePunchIds.length > 0) {
+        await tx.latePunchQueue.updateMany({
+          where: { id: { in: claimedLatePunchIds } },
+          data: { status: 'APPLIED' },
+        })
+      }
+    }
+
+    if (legacyToCreate.length > 0) {
+      await tx.payroll.createMany({ data: legacyToCreate })
+    }
+    for (const upd of legacyToUpdate) {
+      await tx.payroll.update({
+        where: { id: upd.id },
+        data: {
+          basic: upd.basic,
+          allowances: upd.allowances,
+          deductions: upd.deductions,
+          netPay: upd.netPay,
+          status: PAYROLL_STATUS.DRAFT,
+          generatedById: auth.userId,
+        },
+      })
+    }
+
+    const createdLinesCount = linesToCreate.length
 
     const updatedRun = await tx.payrollRun.update({
       where: { id: payrollRun.id },
@@ -651,26 +749,89 @@ export async function transitionPayrollRun(params: {
           ? (await getWorkingDaysInRange(existingRun.companyId, monthStart, monthEndDay, tx)).totalWorkingDays
           : 0
 
+      const checkableEmployees = activeEmployees.filter((emp) => {
+        const existingLine = freshLines.find((l) => l.employeeId === emp.id)
+        return Boolean(existingLine && !isManualPayrollLine(existingLine))
+      })
+      const checkableIds = checkableEmployees.map((e) => e.id)
+
+      const [lockBatchAtt, lockBatchTds, lockAppliedAdjs, lockPendingAdjs] =
+        checkableIds.length > 0
+          ? await Promise.all([
+              loadBatchAttendanceInputs(tx, {
+                companyId: freshRun.companyId,
+                employeeIds: checkableIds,
+                monthStart,
+                monthEnd,
+              }),
+              loadBatchPriorTdsByEmployee(tx, {
+                companyId: existingRun.companyId,
+                employeeIds: checkableIds,
+                month: existingRun.month,
+                year: existingRun.year,
+                excludeRunId: existingRun.id,
+              }),
+              tx.payrollAdjustment.findMany({
+                where: {
+                  companyId: existingRun.companyId,
+                  employeeId: { in: checkableIds },
+                  status: 'APPLIED',
+                  appliedRunId: existingRun.id,
+                },
+              }),
+              tx.payrollAdjustment.findMany({
+                where: {
+                  companyId: existingRun.companyId,
+                  employeeId: { in: checkableIds },
+                  status: 'PENDING',
+                  OR: [
+                    { targetYear: { lt: existingRun.year } },
+                    { targetYear: existingRun.year, targetMonth: { lte: existingRun.month } },
+                  ],
+                },
+              }),
+            ])
+          : [
+              { attendancesByEmployee: new Map(), leavesByEmployee: new Map() },
+              new Map<string, Prisma.Decimal>(),
+              [],
+              [],
+            ]
+
+      const lockAppliedByEmp = new Map<string, typeof lockAppliedAdjs>()
+      for (const a of lockAppliedAdjs) {
+        const list = lockAppliedByEmp.get(a.employeeId) ?? []
+        list.push(a)
+        lockAppliedByEmp.set(a.employeeId, list)
+      }
+      const lockPendingByEmp = new Map<string, typeof lockPendingAdjs>()
+      for (const a of lockPendingAdjs) {
+        const list = lockPendingByEmp.get(a.employeeId) ?? []
+        list.push(a)
+        lockPendingByEmp.set(a.employeeId, list)
+      }
+
       const staleLines: Array<{ employeeId: string; employeeCode: string; fields: string[] }> = []
       const calcErrors: Array<{ employeeId: string; employeeCode: string; error: string }> = []
 
-      for (const emp of activeEmployees) {
-        const existingLine = freshLines.find((l) => l.employeeId === emp.id)
-        if (!existingLine || isManualPayrollLine(existingLine)) {
-          continue
-        }
+      for (const emp of checkableEmployees) {
+        const existingLine = freshLines.find((l) => l.employeeId === emp.id)!
 
-        let attendanceCounts: Awaited<ReturnType<typeof loadAttendanceSummary>>
+        let attendanceCounts: ReturnType<typeof summarizeAttendance>
         try {
-          attendanceCounts = await loadAttendanceSummary(tx, {
-            employeeId: emp.id,
-            companyId: freshRun.companyId,
-            monthStart,
-            monthEnd,
-            timeZone: resolvedLockRule?.timezone || comp.payRule?.timezone || comp.timezone || 'Asia/Kolkata',
-            joinedAt: emp.joinedAt,
-            exitDate: emp.exitDate,
-          })
+          attendanceCounts = summarizeAttendance(
+            lockBatchAtt.attendancesByEmployee.get(emp.id) ?? [],
+            lockBatchAtt.leavesByEmployee.get(emp.id) ?? [],
+            {
+              periodStart: monthStart,
+              periodEnd: monthEnd,
+              companyId: freshRun.companyId,
+              timeZone: resolvedLockRule?.timezone || comp.payRule?.timezone || comp.timezone || 'Asia/Kolkata',
+              joinedAt: emp.joinedAt,
+              exitDate: emp.exitDate,
+              applyLateMarkDeduction: true,
+            }
+          )
         } catch (err) {
           if (err instanceof PayrollCalculationError) {
             calcErrors.push({ employeeId: emp.id, employeeCode: emp.employeeCode, error: err.message })
@@ -679,14 +840,8 @@ export async function transitionPayrollRun(params: {
           throw err
         }
 
-        const { previousTdsDeducted, declaredDeductions } = await loadTdsContext(tx, {
-          employeeId: emp.id,
-          companyId: existingRun.companyId,
-          month: existingRun.month,
-          year: existingRun.year,
-          declarations: emp.statutoryProfile?.declarations,
-          excludeRunId: existingRun.id,
-        })
+        const previousTdsDeducted = lockBatchTds.get(emp.id) ?? new Prisma.Decimal('0.00')
+        const declaredDeductions = parseDeclaredDeductions(emp.statutoryProfile?.declarations)
 
         let draft: PayrollLineDraft
         try {
@@ -710,25 +865,8 @@ export async function transitionPayrollRun(params: {
           throw err
         }
 
-        const appliedAdjustments = await tx.payrollAdjustment.findMany({
-          where: {
-            companyId: existingRun.companyId,
-            employeeId: emp.id,
-            status: 'APPLIED',
-            appliedRunId: existingRun.id,
-          },
-        })
-        const pendingAdjustments = await tx.payrollAdjustment.findMany({
-          where: {
-            companyId: existingRun.companyId,
-            employeeId: emp.id,
-            status: 'PENDING',
-            OR: [
-              { targetYear: { lt: existingRun.year } },
-              { targetYear: existingRun.year, targetMonth: { lte: existingRun.month } },
-            ],
-          },
-        })
+        const appliedAdjustments = lockAppliedByEmp.get(emp.id) ?? []
+        const pendingAdjustments = lockPendingByEmp.get(emp.id) ?? []
         const adjSummary = summarizeAdjustments([...appliedAdjustments, ...pendingAdjustments])
         const finalGross = draft.gross.add(adjSummary.additions)
         const finalDeductions = draft.deductions.add(adjSummary.deductions)
@@ -849,24 +987,114 @@ export async function transitionPayrollRun(params: {
           ? (await getWorkingDaysInRange(existingRun.companyId, monthStart, monthEndDay, tx)).totalWorkingDays
           : 0
 
-      for (const emp of activeEmployees) {
+      const recalcEmployees = activeEmployees.filter((emp) => {
         const existingLine = freshLines.find((l) => l.employeeId === emp.id)
         if (existingLine && isManualPayrollLine(existingLine)) {
           manualCodes.push(emp.employeeCode)
-          continue
+          return false
         }
+        return true
+      })
+      const recalcIds = recalcEmployees.map((e) => e.id)
 
-        let attendanceCounts: Awaited<ReturnType<typeof loadAttendanceSummary>>
+      const [
+        procBatchAtt,
+        procBatchTds,
+        procExistingSummaries,
+        procAppliedAdjs,
+        procPendingAdjs,
+      ] =
+        recalcIds.length > 0
+          ? await Promise.all([
+              loadBatchAttendanceInputs(tx, {
+                companyId: existingRun.companyId,
+                employeeIds: recalcIds,
+                monthStart,
+                monthEnd,
+              }),
+              loadBatchPriorTdsByEmployee(tx, {
+                companyId: existingRun.companyId,
+                employeeIds: recalcIds,
+                month: existingRun.month,
+                year: existingRun.year,
+                excludeRunId: existingRun.id,
+              }),
+              tx.attendanceSummary.findMany({
+                where: {
+                  companyId: existingRun.companyId,
+                  month: existingRun.month,
+                  year: existingRun.year,
+                  employeeId: { in: recalcIds },
+                },
+                select: { id: true, employeeId: true },
+              }),
+              tx.payrollAdjustment.findMany({
+                where: {
+                  companyId: existingRun.companyId,
+                  employeeId: { in: recalcIds },
+                  status: 'APPLIED',
+                  appliedRunId: existingRun.id,
+                },
+              }),
+              tx.payrollAdjustment.findMany({
+                where: {
+                  companyId: existingRun.companyId,
+                  employeeId: { in: recalcIds },
+                  status: 'PENDING',
+                  OR: [
+                    { targetYear: { lt: existingRun.year } },
+                    { targetYear: existingRun.year, targetMonth: { lte: existingRun.month } },
+                  ],
+                },
+              }),
+            ])
+          : [
+              { attendancesByEmployee: new Map(), leavesByEmployee: new Map() },
+              new Map<string, Prisma.Decimal>(),
+              [],
+              [],
+              [],
+            ]
+
+      const procSummaryByEmp = new Map<string, string>()
+      for (const s of procExistingSummaries) {
+        procSummaryByEmp.set(s.employeeId, s.id)
+      }
+      const procAppliedByEmp = new Map<string, typeof procAppliedAdjs>()
+      for (const a of procAppliedAdjs) {
+        const list = procAppliedByEmp.get(a.employeeId) ?? []
+        list.push(a)
+        procAppliedByEmp.set(a.employeeId, list)
+      }
+      const procPendingByEmp = new Map<string, typeof procPendingAdjs>()
+      for (const a of procPendingAdjs) {
+        const list = procPendingByEmp.get(a.employeeId) ?? []
+        list.push(a)
+        procPendingByEmp.set(a.employeeId, list)
+      }
+
+      const procSummariesToCreate: Prisma.AttendanceSummaryCreateManyInput[] = []
+      const procClaimedAdjIds: string[] = []
+      const procClaimedLpIds: string[] = []
+
+      for (const emp of recalcEmployees) {
+        const existingLine = freshLines.find((l) => l.employeeId === emp.id)
+
+        let attendanceCounts: ReturnType<typeof summarizeAttendance>
         try {
-          attendanceCounts = await loadAttendanceSummary(tx, {
-            employeeId: emp.id,
-            companyId: existingRun.companyId,
-            monthStart,
-            monthEnd,
-            timeZone: resolvedRecalcRule?.timezone || comp.payRule?.timezone || comp.timezone || 'Asia/Kolkata',
-            joinedAt: emp.joinedAt,
-            exitDate: emp.exitDate,
-          })
+          attendanceCounts = summarizeAttendance(
+            procBatchAtt.attendancesByEmployee.get(emp.id) ?? [],
+            procBatchAtt.leavesByEmployee.get(emp.id) ?? [],
+            {
+              periodStart: monthStart,
+              periodEnd: monthEnd,
+              companyId: existingRun.companyId,
+              timeZone: resolvedRecalcRule?.timezone || comp.payRule?.timezone || comp.timezone || 'Asia/Kolkata',
+              joinedAt: emp.joinedAt,
+              exitDate: emp.exitDate,
+              applyLateMarkDeduction: true,
+            }
+          )
         } catch (err) {
           if (err instanceof PayrollCalculationError) {
             calcErrors.push({
@@ -879,16 +1107,18 @@ export async function transitionPayrollRun(params: {
           throw err
         }
 
-        const summary = await tx.attendanceSummary.upsert({
-          where: {
-            employeeId_companyId_month_year: {
-              employeeId: emp.id,
-              companyId: existingRun.companyId,
-              month: existingRun.month,
-              year: existingRun.year,
+        const existingSummaryId = procSummaryByEmp.get(emp.id)
+        if (existingSummaryId) {
+          await tx.attendanceSummary.update({
+            where: { id: existingSummaryId },
+            data: {
+              presentDays: attendanceCounts.presentDays,
+              lopDays: attendanceCounts.lopDays,
+              otHours: attendanceCounts.otHours,
             },
-          },
-          create: {
+          })
+        } else {
+          procSummariesToCreate.push({
             employeeId: emp.id,
             companyId: existingRun.companyId,
             month: existingRun.month,
@@ -896,22 +1126,11 @@ export async function transitionPayrollRun(params: {
             presentDays: attendanceCounts.presentDays,
             lopDays: attendanceCounts.lopDays,
             otHours: attendanceCounts.otHours,
-          },
-          update: {
-            presentDays: attendanceCounts.presentDays,
-            lopDays: attendanceCounts.lopDays,
-            otHours: attendanceCounts.otHours,
-          },
-        })
+          })
+        }
 
-        const { previousTdsDeducted, declaredDeductions } = await loadTdsContext(tx, {
-          employeeId: emp.id,
-          companyId: existingRun.companyId,
-          month: existingRun.month,
-          year: existingRun.year,
-          declarations: emp.statutoryProfile?.declarations,
-          excludeRunId: existingRun.id,
-        })
+        const previousTdsDeducted = procBatchTds.get(emp.id) ?? new Prisma.Decimal('0.00')
+        const declaredDeductions = parseDeclaredDeductions(emp.statutoryProfile?.declarations)
 
         let draft: PayrollLineDraft
         try {
@@ -922,7 +1141,7 @@ export async function transitionPayrollRun(params: {
             year: existingRun.year,
             employee: emp,
             payRule,
-            summary,
+            summary: attendanceCounts,
             previousTdsDeducted,
             declaredDeductions,
             totalWorkingDays: totalWorkingDaysInMonth,
@@ -939,26 +1158,8 @@ export async function transitionPayrollRun(params: {
           throw err
         }
 
-        const appliedAdjustments = await tx.payrollAdjustment.findMany({
-          where: {
-            companyId: existingRun.companyId,
-            employeeId: emp.id,
-            status: 'APPLIED',
-            appliedRunId: existingRun.id,
-          },
-        })
-
-        const pendingAdjustments = await tx.payrollAdjustment.findMany({
-          where: {
-            companyId: existingRun.companyId,
-            employeeId: emp.id,
-            status: 'PENDING',
-            OR: [
-              { targetYear: { lt: existingRun.year } },
-              { targetYear: existingRun.year, targetMonth: { lte: existingRun.month } },
-            ],
-          },
-        })
+        const appliedAdjustments = procAppliedByEmp.get(emp.id) ?? []
+        const pendingAdjustments = procPendingByEmp.get(emp.id) ?? []
 
         const adjSummary = summarizeAdjustments([...appliedAdjustments, ...pendingAdjustments])
         const finalGross = draft.gross.add(adjSummary.additions)
@@ -1035,32 +1236,10 @@ export async function transitionPayrollRun(params: {
           },
         })
 
-        if (pendingAdjustments.length > 0) {
-          const claimedAdjustments = await tx.payrollAdjustment.updateMany({
-            where: {
-              id: { in: pendingAdjustments.map((a) => a.id) },
-              status: 'PENDING',
-            },
-            data: {
-              status: 'APPLIED',
-              appliedAt: new Date(),
-              appliedRunId: existingRun.id,
-            },
-          })
-          if (claimedAdjustments.count !== pendingAdjustments.length) {
-            throw new ApiError(
-              409,
-              'One or more pending payroll adjustments were concurrently modified or dropped; please retry'
-            )
-          }
-          const lpIds = pendingAdjustments
-            .map((a) => a.sourceLatePunchId)
-            .filter((id): id is string => Boolean(id))
-          if (lpIds.length > 0) {
-            await tx.latePunchQueue.updateMany({
-              where: { id: { in: lpIds } },
-              data: { status: 'APPLIED' },
-            })
+        for (const adj of pendingAdjustments) {
+          procClaimedAdjIds.push(adj.id)
+          if (adj.sourceLatePunchId) {
+            procClaimedLpIds.push(adj.sourceLatePunchId)
           }
         }
       }
@@ -1078,6 +1257,36 @@ export async function transitionPayrollRun(params: {
           ok: false,
           errors: calcErrors,
         })
+      }
+
+      if (procSummariesToCreate.length > 0) {
+        await tx.attendanceSummary.createMany({ data: procSummariesToCreate })
+      }
+
+      if (procClaimedAdjIds.length > 0) {
+        const claimedAdjustments = await tx.payrollAdjustment.updateMany({
+          where: {
+            id: { in: procClaimedAdjIds },
+            status: 'PENDING',
+          },
+          data: {
+            status: 'APPLIED',
+            appliedAt: new Date(),
+            appliedRunId: existingRun.id,
+          },
+        })
+        if (claimedAdjustments.count !== procClaimedAdjIds.length) {
+          throw new ApiError(
+            409,
+            'One or more pending payroll adjustments were concurrently modified or dropped; please retry'
+          )
+        }
+        if (procClaimedLpIds.length > 0) {
+          await tx.latePunchQueue.updateMany({
+            where: { id: { in: procClaimedLpIds } },
+            data: { status: 'APPLIED' },
+          })
+        }
       }
 
       const lineAggregates = await tx.payrollLine.aggregate({
@@ -1156,19 +1365,19 @@ export async function transitionPayrollRun(params: {
         where: { id: { in: employeeIds } },
         select: { id: true, userId: true, user: { select: { email: true, name: true, role: true } } },
       })
+      const empById = new Map(employees.map((e) => [e.id, e]))
+      const notificationsToCreate: Prisma.NotificationCreateManyInput[] = []
       for (const line of freshLines) {
-        const emp = employees.find((e) => e.id === line.employeeId)
+        const emp = empById.get(line.employeeId)
         if (emp?.user?.role === ROLES.SUPER_ADMIN) {
           continue
         }
         if (emp?.userId) {
-          await tx.notification.create({
-            data: {
-              userId: emp.userId,
-              title: 'Payslip available',
-              message: `Salary paid and payslip for ${freshRun.month}/${freshRun.year} is available.`,
-              link: `/payroll/${line.id}/slip`,
-            },
+          notificationsToCreate.push({
+            userId: emp.userId,
+            title: 'Payslip available',
+            message: `Salary paid and payslip for ${freshRun.month}/${freshRun.year} is available.`,
+            link: `/payroll/${line.id}/slip`,
           })
         }
         if (emp?.user?.email) {
@@ -1179,6 +1388,9 @@ export async function transitionPayrollRun(params: {
             id: line.id,
           })
         }
+      }
+      if (notificationsToCreate.length > 0) {
+        await tx.notification.createMany({ data: notificationsToCreate })
       }
 
       await logAudit(tx, auth.userId, AUDIT_ACTIONS.PAYROLL_PAY, 'PayrollRun', freshRun.id, {

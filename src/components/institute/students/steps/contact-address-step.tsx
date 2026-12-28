@@ -4,7 +4,7 @@ import {
   optionalPhoneSchema,
   optionalPostalCodeSchema,
   optionalStudentEmailSchema,
-} from '@/lib/institute/student-validation'
+} from '@/lib/institute/student-schemas'
 import type { FieldErrorMap, StudentRegistrationFormState } from '../registration-types'
 import { FieldWrapper, OutlinedInput, SectionHeading } from '../form-primitives'
 

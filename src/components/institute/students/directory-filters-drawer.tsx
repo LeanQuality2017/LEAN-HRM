@@ -34,7 +34,7 @@ import {
 import type {
   StudentDirectoryFilterOptions,
   StudentDirectoryFilters,
-} from '@/lib/institute/student-directory'
+} from '@/lib/institute/student-directory-policy'
 
 const ALL_VALUE = '__all__'
 
