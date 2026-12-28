@@ -5,8 +5,10 @@ import {
   countActiveDirectoryFilters,
   DEFAULT_EMPLOYEE_DIRECTORY_QUERY,
   employeeDirectoryQuerySchema,
+  getEmployeeDirectoryQueryKey,
   parseEmployeeDirectorySearchParams,
   sanitizeEmployeeReturnTo,
+  shouldApplyEmployeeDirectoryRefresh,
 } from '@/lib/employees/directory-policy'
 import { generateEmployeesXlsx } from '@/lib/employees/directory-export'
 import { neutralizeXlsxText } from '@/lib/shared/xlsx'
@@ -140,5 +142,57 @@ describe('E08 Employee Directory pure policy & XLSX export', () => {
     expect(sheetXml).toContain('+91 9876543210')
     expect(sheetXml).toContain('&apos;=EvilName')
     expect(sheetXml).toContain('t="inlineStr"')
+  })
+
+  it('builds canonical query keys and guards server refreshes against stale overwrites', () => {
+    const baseKey = getEmployeeDirectoryQueryKey(DEFAULT_EMPLOYEE_DIRECTORY_QUERY)
+    const trimmedSearchKey = getEmployeeDirectoryQueryKey({
+      ...DEFAULT_EMPLOYEE_DIRECTORY_QUERY,
+      search: '  TST-100  ',
+    })
+    const sameSearchKey = getEmployeeDirectoryQueryKey({
+      status: 'ACTIVE',
+      sortDir: 'asc',
+      sortBy: 'employeeCode',
+      pageSize: 25,
+      page: 1,
+      search: 'TST-100',
+    })
+    const page2Key = getEmployeeDirectoryQueryKey({
+      ...DEFAULT_EMPLOYEE_DIRECTORY_QUERY,
+      page: 2,
+    })
+
+    expect(baseKey).toBe('')
+    expect(trimmedSearchKey).toBe('search=TST-100')
+    expect(trimmedSearchKey).toBe(sameSearchKey)
+    expect(page2Key).not.toBe(baseKey)
+
+    // Matching query with no in-flight request -> allow legitimate Add/Edit refresh
+    expect(
+      shouldApplyEmployeeDirectoryRefresh({
+        initialQueryKey: sameSearchKey,
+        activeQueryKey: trimmedSearchKey,
+        hasInFlightRequest: false,
+      })
+    ).toBe(true)
+
+    // Delayed unfiltered server refresh arriving after user searched -> block overwrite
+    expect(
+      shouldApplyEmployeeDirectoryRefresh({
+        initialQueryKey: baseKey,
+        activeQueryKey: trimmedSearchKey,
+        hasInFlightRequest: false,
+      })
+    ).toBe(false)
+
+    // Refresh arriving while a newer client directory fetch is in flight -> block overwrite
+    expect(
+      shouldApplyEmployeeDirectoryRefresh({
+        initialQueryKey: trimmedSearchKey,
+        activeQueryKey: trimmedSearchKey,
+        hasInFlightRequest: true,
+      })
+    ).toBe(false)
   })
 })

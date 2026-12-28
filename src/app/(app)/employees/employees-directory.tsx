@@ -41,6 +41,9 @@ import {
   EMPLOYEE_DIRECTORY_COLUMN_KEYS,
   EMPLOYEE_DIRECTORY_COLUMN_STORAGE_KEY,
   EMPLOYEE_DIRECTORY_PAGE_SIZES,
+  getEmployeeDirectoryQueryKey,
+  parseEmployeeDirectorySearchParams,
+  shouldApplyEmployeeDirectoryRefresh,
   type EmployeeDirectoryColumnKey,
   type EmployeeDirectoryCompletionFilter,
   type EmployeeDirectoryLoginFilter,
@@ -195,7 +198,15 @@ export function EmployeeDirectoryClient({
 
   const columnsRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const activeRequestIdRef = useRef(0)
+  const inFlightRequestIdRef = useRef<number | null>(null)
+  const hasMountedInitialSyncRef = useRef(false)
   const isFirstRender = useRef(true)
+  const queryRef = useRef(query)
+
+  useEffect(() => {
+    queryRef.current = query
+  }, [query])
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)')
@@ -235,58 +246,93 @@ export function EmployeeDirectoryClient({
   }, [columnsOpen])
 
   // Sync with server refresh (e.g. after AddEmployee / EditEmployee router.refresh())
+  // only when the server payload matches the active client query and no newer request is in flight.
   useEffect(() => {
-    setData(initialData)
-  }, [initialData])
-
-  const fetchDirectory = useCallback(async (nextQuery: EmployeeDirectoryQueryInput) => {
-    abortRef.current?.abort()
-    const controller = new AbortController()
-    abortRef.current = controller
-
-    const sp = buildEmployeeDirectorySearchParams(nextQuery)
-    const qs = sp.toString()
-    const nextUrl = qs ? `/employees?${qs}` : '/employees'
-    if (typeof window !== 'undefined') {
-      window.history.replaceState(null, '', nextUrl)
+    if (!hasMountedInitialSyncRef.current) {
+      hasMountedInitialSyncRef.current = true
+      return
     }
-
-    setLoading(true)
-    setFetchError(null)
-    try {
-      const res = await fetch(`/api/employees/directory${qs ? `?${qs}` : ''}`, {
-        signal: controller.signal,
-        cache: 'no-store',
+    const initialQueryKey = getEmployeeDirectoryQueryKey(initialQuery)
+    const activeQueryKey = getEmployeeDirectoryQueryKey(queryRef.current)
+    if (
+      !shouldApplyEmployeeDirectoryRefresh({
+        initialQueryKey,
+        activeQueryKey,
+        hasInFlightRequest: inFlightRequestIdRef.current !== null,
       })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        throw new Error(json.error || 'Failed to load employee directory')
-      }
-      const nextData = json.data as EmployeeDirectoryResponse
-      setData((prev) => ({
-        ...nextData,
-        filterOptions:
-          nextData.filterOptions.companies.length > 0
-            ? nextData.filterOptions
-            : prev.filterOptions,
-      }))
-      if (nextData.page !== nextQuery.page) {
-        setQuery((prev) => ({ ...prev, page: nextData.page }))
-      }
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return
-      setFetchError(err instanceof Error ? err.message : 'Failed to load employee directory')
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false)
-      }
+    ) {
+      return
     }
-  }, [])
+    setData(initialData)
+    setSelectedManagerOpt(initialData.filterOptions.selectedManager)
+  }, [initialData, initialQuery])
 
-  const queryRef = useRef(query)
-  useEffect(() => {
-    queryRef.current = query
-  }, [query])
+  const fetchDirectory = useCallback(
+    async (
+      nextQuery: EmployeeDirectoryQueryInput,
+      options?: { updateHistory?: boolean }
+    ) => {
+      abortRef.current?.abort()
+      const controller = new AbortController()
+      abortRef.current = controller
+      const requestId = activeRequestIdRef.current + 1
+      activeRequestIdRef.current = requestId
+      inFlightRequestIdRef.current = requestId
+
+      const sp = buildEmployeeDirectorySearchParams(nextQuery)
+      const qs = sp.toString()
+      const nextUrl = qs ? `/employees?${qs}` : '/employees'
+      if (options?.updateHistory !== false && typeof window !== 'undefined') {
+        window.history.replaceState(null, '', nextUrl)
+      }
+
+      setLoading(true)
+      setFetchError(null)
+      try {
+        const res = await fetch(`/api/employees/directory${qs ? `?${qs}` : ''}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        })
+        const json = await res.json().catch(() => ({}))
+        if (controller.signal.aborted || activeRequestIdRef.current !== requestId) return
+        if (!res.ok) {
+          throw new Error(json.error || 'Failed to load employee directory')
+        }
+        const nextData = json.data as EmployeeDirectoryResponse
+        setData((prev) => ({
+          ...nextData,
+          filterOptions:
+            nextData.filterOptions.companies.length > 0
+              ? nextData.filterOptions
+              : prev.filterOptions,
+        }))
+        if (nextData.page !== nextQuery.page) {
+          setQuery((prev) => {
+            const synced = { ...prev, page: nextData.page }
+            queryRef.current = synced
+            return synced
+          })
+        }
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          activeRequestIdRef.current !== requestId ||
+          (err as { name?: string })?.name === 'AbortError'
+        ) {
+          return
+        }
+        setFetchError(err instanceof Error ? err.message : 'Failed to load employee directory')
+      } finally {
+        if (activeRequestIdRef.current === requestId) {
+          inFlightRequestIdRef.current = null
+          if (!controller.signal.aborted) {
+            setLoading(false)
+          }
+        }
+      }
+    },
+    []
+  )
 
   const applyQuery = useCallback(
     (updater: (prev: EmployeeDirectoryQueryInput) => EmployeeDirectoryQueryInput) => {
@@ -297,6 +343,23 @@ export function EmployeeDirectoryClient({
     },
     [fetchDirectory]
   )
+
+  // Reconcile URL search params on mount (e.g. browser Back returning to a
+  // replaceState URL while Next.js restores cached initial SSR props).
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const urlParams = Object.fromEntries(new URLSearchParams(window.location.search).entries())
+    const urlQuery = parseEmployeeDirectorySearchParams(urlParams)
+    if (getEmployeeDirectoryQueryKey(urlQuery) !== getEmployeeDirectoryQueryKey(queryRef.current)) {
+      queryRef.current = urlQuery
+      setQuery(urlQuery)
+      setSearchInput(urlQuery.search ?? '')
+      if (countActiveDirectoryFilters(urlQuery) > 0) {
+        setFiltersOpen(true)
+      }
+      void fetchDirectory(urlQuery, { updateHistory: false })
+    }
+  }, [fetchDirectory])
 
   // Debounced search (300ms)
   useEffect(() => {
