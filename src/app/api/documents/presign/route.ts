@@ -63,10 +63,11 @@ export async function POST(req: Request) {
         throw new ApiError(404, 'Employee not found')
       }
 
-      if (auth.role === ROLES.EMPLOYEE) {
-        if (auth.employeeId !== validated.ownerId) {
-          throw new ApiError(403, 'Forbidden: employees may only upload documents for their own profile')
-        }
+      const isSelfUpload = Boolean(auth.employeeId && auth.employeeId === validated.ownerId)
+      if (isSelfUpload) {
+        // Self-service upload: authenticated staff may upload documents for their own employee profile
+      } else if (auth.role === ROLES.EMPLOYEE) {
+        throw new ApiError(403, 'Forbidden: employees may only upload documents for their own profile')
       } else if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
         const administeredIds = await getAdministeredCompanyIds(auth)
         if (!administeredIds) {
@@ -156,37 +157,93 @@ export async function POST(req: Request) {
     // Generate S3 SigV4 direct PUT presigned URL
     const presigned = generatePresignedPutUrl(fileKey, validated.mime)
 
-    // Persist Document metadata record in database
-    const document = await db.document.create({
-      data: {
-        ownerType: validated.ownerType,
-        ownerId: validated.ownerId,
-        type: validated.type,
-        expiryDate: validated.expiryDate,
-        fileKey,
-        fileName: validated.fileName,
-        mime: validated.mime,
-        size: validated.size,
-        uploadedBy: auth.userId,
-      },
-    })
-
-    // Audit log (never records the internal storage key or any signed URL)
-    await logAudit(
-      db,
-      auth.userId,
-      AUDIT_ACTIONS.DOCUMENT_UPLOAD,
-      'Document',
-      document.id,
-      {
-        ownerType: validated.ownerType,
-        ownerId: validated.ownerId,
-        type: validated.type,
-        fileName: validated.fileName,
-        size: validated.size,
-        mime: validated.mime,
+    // Persist Document metadata record and audit log atomically.
+    // Re-check mutable lifecycle state under FOR SHARE inside the transaction
+    // so concurrent draft discard/submit or student/candidate archive cannot leave orphans.
+    const document = await db.$transaction(async (tx) => {
+      if (validated.ownerType === 'STUDENT') {
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Student"
+          WHERE "id" = ${validated.ownerId} AND "archivedAt" IS NULL
+          FOR SHARE
+        `
+        if (locked.length === 0) {
+          const current = await tx.student.findUnique({
+            where: { id: validated.ownerId },
+            select: { id: true, archivedAt: true },
+          })
+          if (!current) {
+            throw new ApiError(404, 'Student not found')
+          }
+          assertStudentActive(current)
+        }
+      } else if (validated.ownerType === 'STUDENT_DRAFT') {
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "StudentDraft"
+          WHERE "id" = ${validated.ownerId} AND "status" = 'DRAFT'
+          FOR SHARE
+        `
+        if (locked.length === 0) {
+          const current = await tx.studentDraft.findUnique({
+            where: { id: validated.ownerId },
+            select: { id: true, status: true },
+          })
+          if (!current) {
+            throw new ApiError(404, 'Student draft not found')
+          }
+          throw new ApiError(409, 'Submitted registration drafts cannot accept new documents')
+        }
+      } else if (validated.ownerType === 'EXTERNAL_CANDIDATE') {
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "ExternalCandidate"
+          WHERE "id" = ${validated.ownerId} AND "archivedAt" IS NULL
+          FOR SHARE
+        `
+        if (locked.length === 0) {
+          const current = await tx.externalCandidate.findUnique({
+            where: { id: validated.ownerId },
+            select: { id: true, archivedAt: true },
+          })
+          if (!current) {
+            throw new ApiError(404, 'External candidate not found')
+          }
+          throw new ApiError(409, 'Archived candidates cannot accept new documents')
+        }
       }
-    )
+
+      const created = await tx.document.create({
+        data: {
+          ownerType: validated.ownerType,
+          ownerId: validated.ownerId,
+          type: validated.type,
+          expiryDate: validated.expiryDate,
+          fileKey,
+          fileName: validated.fileName,
+          mime: validated.mime,
+          size: validated.size,
+          uploadedBy: auth.userId,
+        },
+      })
+
+      // Audit log (never records the internal storage key or any signed URL)
+      await logAudit(
+        tx,
+        auth.userId,
+        AUDIT_ACTIONS.DOCUMENT_UPLOAD,
+        'Document',
+        created.id,
+        {
+          ownerType: validated.ownerType,
+          ownerId: validated.ownerId,
+          type: validated.type,
+          fileName: validated.fileName,
+          size: validated.size,
+          mime: validated.mime,
+        }
+      )
+
+      return created
+    })
 
     return Response.json({
       ok: true,

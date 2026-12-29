@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
+import { createIsolatedRoleContext } from './role-auth'
 
 async function assertNoHorizontalOverflow(page: import('@playwright/test').Page) {
   await page.setViewportSize({ width: 390, height: 780 })
@@ -43,7 +44,7 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       const resetPass = `ResetPass!${suffix}`
 
       // 1. HR creates employee profile without password
-      const hrContext = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+      const hrContext = await createIsolatedRoleContext(browser, 'hr-primary')
       const hrPage = await hrContext.newPage()
       await hrPage.setViewportSize({ width: 1280, height: 800 })
       await hrPage.goto('/employees', { waitUntil: 'networkidle' })
@@ -77,7 +78,7 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       await hrContext.close()
 
       // 2. SUPER_ADMIN visits /accounts, checks 390px layout, and provisions login
-      const saContext = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      const saContext = await createIsolatedRoleContext(browser, 'superadmin')
       const saPage = await saContext.newPage()
       await saPage.setViewportSize({ width: 1280, height: 800 })
       await saPage.goto('/accounts', { waitUntil: 'networkidle' })
@@ -114,7 +115,7 @@ test.describe('Super-Admin-Only Account & Password Control', () => {
       expect(JSON.stringify(sessionJson)).not.toContain('tokenVersion')
 
       // Keep an unrelated user (employee) session open to confirm it stays valid
-      const otherCtx = await browser.newContext({ storageState: '.playwright/auth/employee.json' })
+      const otherCtx = await createIsolatedRoleContext(browser, 'employee')
       const otherPage = await otherCtx.newPage()
       expect((await otherPage.request.get('/api/leaves/balance')).status()).toBe(200)
 

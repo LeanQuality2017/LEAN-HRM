@@ -6,9 +6,11 @@ import { ThemeProvider } from 'next-themes'
 export function Providers({
   children,
   nonce,
+  disableSessionProvider = false,
 }: {
   children: React.ReactNode
   nonce?: string
+  disableSessionProvider?: boolean
 }) {
   return (
     <ThemeProvider
@@ -18,7 +20,13 @@ export function Providers({
       disableTransitionOnChange
       nonce={nonce}
     >
-      <SessionProvider>{children}</SessionProvider>
+      {disableSessionProvider ? (
+        children
+      ) : (
+        <SessionProvider refetchOnWindowFocus={false} refetchInterval={0}>
+          {children}
+        </SessionProvider>
+      )}
     </ThemeProvider>
   )
 }

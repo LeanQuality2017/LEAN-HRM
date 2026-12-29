@@ -2,7 +2,7 @@
 // Reuses authenticated storageState from auth.setup.ts (no login loops).
 // Read-only: opens Edit and Add dialogs and cancels without creating or modifying any employee.
 
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Phase 5 /employees ledger', () => {
   test.describe('SUPER_ADMIN view', () => {

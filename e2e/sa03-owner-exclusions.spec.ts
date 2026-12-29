@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('SA-03 Super Admin Owner UI Exclusions', () => {
   test.use({ storageState: '.playwright/auth/superadmin.json' })

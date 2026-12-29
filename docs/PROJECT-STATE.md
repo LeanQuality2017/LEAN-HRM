@@ -31,21 +31,19 @@ Operational rules documented in `AGENTS.md`, `docs/DEVELOPER-HANDOVER.md`, and `
 
 ## 4. Current technical state
 
-Verified on branch `feat/institute-production-readiness` (branched from `origin/main@dfa75d4`, with local uncommitted skill churn in `my-ai-skills/**`, `skills-lock.json`, and `.agents/skills/improve-ui/`, plus preserved unrelated dirty files `e2e/full-and-final-settlement.spec.ts` and `fnf-hr-redacted.png`):
+Verified live filesystem counts on branch `feat/opt03-security-privacy` (base `origin/main @ df18f48`, PR #61 merged; 2026-12-29):
 
-- **Migrations**: `20` migration directories (`(Get-ChildItem prisma/migrations -Directory).Count`), plus `migration_lock.toml`.
-- **App pages**: `26` `page.tsx` files under `src/app/(app)`.
-- **API routes**: `69` `route.ts` files under `src/app/api`.
-- **Unit tests**: `92` files / `583` tests (`npx vitest run --exclude tests/integration/** --maxWorkers=4`), under `tests/app/` and `tests/lib/` — all passed.
-- **Integration tests**: `15` files / `99` tests under `tests/integration/` (`npx vitest run tests/integration`), fail-closed against `unihr_test` / `unihr_tester` — all passed.
-- **Playwright E2E**: `18` `.spec.ts` files + `auth.setup.ts` (`60` tests): `60/60` passed (`ENABLE_DEMO_MODULES=true`, zero failures, zero skipped).
-- **Preflight gates** (`npm run preflight` with `TEST_DATABASE_URL` set, cold cache wipe):
-  - `route types` (`npx next typegen`): PASS
-  - `typecheck` (`npx tsc --noEmit`): PASS
-  - `lint` (`npx eslint .`): PASS
-  - `unit tests` (`npx vitest run --exclude tests/integration/** --maxWorkers=4`): PASS — 92 files / 583 tests passed
-  - `integration tests` (`npx vitest run tests/integration`): PASS — 15 files / 99 tests passed
-  - `ALL GATES PASSED`
+- **Runtime requirement**: Node.js `>=24.0.0` (`.nvmrc`, `package.json` `engines`, `Dockerfile`, CI).
+- **Migrations**: `59` migration directories (`prisma/migrations`), plus `migration_lock.toml`.
+- **App pages**: `44` `page.tsx` files under `src/app/(app)`.
+- **API routes**: `227` `route.ts` files under `src/app/api` (`339` methods in `authz-matrix-manifest`).
+- **Unit test files**: `187` files under `tests/` (excluding `tests/integration/`).
+- **Integration test files**: `91` files under `tests/integration/`.
+- **Playwright E2E files**: `62` `.spec.ts` files + `6` support/setup files (`auth.setup.ts`, `fixtures.ts`, `global.setup.ts`, `role-auth.ts`, `test-env.ts`, `warmup.setup.ts`) = `68` files total.
+- **Latest verified full-suite baseline (`OPT-03C`, `feat/opt03-security-privacy` on `df18f48`)**: Vitest `278/278` files (`1,717/1,717` tests PASS); uninterrupted Playwright `185/185` passed (`0` failed, `0` skipped, `0` flaky, `28.0m`, fresh `playwright-report/report.json`); `next build` `113/113` dynamic routes; Docker `builder`/`runner`/healthcheck PASS.
+
+*Historical checkpoint (preserved from `feat/institute-production-readiness`, base `origin/main@dfa75d4`):*
+- Migrations: `20` · App pages: `26` · API routes: `69` · Unit tests: `92` files / `583` tests · Integration tests: `15` files / `99` tests · Playwright: `18` `.spec.ts` + `auth.setup.ts` (`60/60` passed).
 
 ## 5. What has been built in this phase, and why
 
@@ -126,11 +124,11 @@ Role accounts for login verification at `http://localhost:3001/login` (shared pa
 
 ## 8. Where things live
 
-- `src/app/(app)/` — 23 role-protected App Router pages (dashboard, employees, companies, attendance, leaves, payroll, work-reports, recruitment, performance, settings, institute, audit).
-- `src/app/api/` — 55 Route Handlers wrapped in `requireAuth()` and `handle()`.
-- `src/lib/` — Domain logic and helpers (`api-auth.ts`, `page-guard.ts`, `constants.ts`, `payroll/`, `attendance/`, `calendar/`, `leave/`, `shifts/`, `institute/`).
-- `prisma/` — `schema.prisma`, `seed.ts` (triple-guarded demo seed), and 17 migration directories under `prisma/migrations/`.
-- `tests/` — Unit tests under `tests/app/` and `tests/lib/` (76 files, 501 tests; `tests/unit/` does not exist) and fail-closed PostgreSQL integration tests under `tests/integration/` (10 files, 64 tests).
-- `e2e/` — Playwright browser suite (`12` `.spec.ts` files + `auth.setup.ts` = `13` files, `33` tests), driven by `playwright.config.ts` and `.github/workflows/playwright.yml`.
+- `src/app/(app)/` — `44` role-protected App Router pages (dashboard, employees, companies, attendance, leaves, payroll, work-reports, recruitment, performance, settings, institute, audit, company-mail, accounts, profile).
+- `src/app/api/` — `222` Route Handlers wrapped in `requireAuth()` and `handle()`.
+- `src/lib/` — Domain logic and helpers (`api-auth.ts`, `page-guard.ts`, `constants.ts`, `payroll/`, `attendance/`, `calendar/`, `leave/`, `shifts/`, `institute/`, `company-mail/`, `security/`, `documents/`).
+- `prisma/` — `schema.prisma`, `seed.ts` (triple-guarded demo seed), and `56` migration directories under `prisma/migrations/`.
+- `tests/` — Unit tests under `tests/app/` and `tests/lib/` (`185` files) and fail-closed PostgreSQL integration tests under `tests/integration/` (`87` files).
+- `e2e/` — Playwright browser suite (`59` `.spec.ts` files + `3` setup files = `62` files), driven by `playwright.config.ts` and `.github/workflows/playwright.yml`.
 - `scripts/` — Operational tooling (`preflight.mjs`, `seed-role-accounts.ts`, `check-role-logins.ts`, `tests/fixtures.mjs`, `tests/gate-test-db.mjs`).
-- `docs/` — Project documentation (`ROADMAP.md`, `DEVELOPER-HANDOVER.md`, `PROJECT-STATE.md`, `ui/UI-GUIDELINES.md`, `archive/`).
+- `docs/` — Project documentation (`ROADMAP.md`, `DEVELOPER-HANDOVER.md`, `PROJECT-STATE.md`, `OPT-03-FINDINGS-TRACKER.md`, `ui/UI-GUIDELINES.md`, `archive/`).

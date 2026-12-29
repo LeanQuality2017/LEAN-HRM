@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { ApiError } from '@/lib/api-auth'
 import { COMPANY_MAIL_STATUS } from '@/lib/constants'
+import { isCompanyMailEnabled } from '@/lib/feature-gates'
 import { sanitizeProviderError } from '@/lib/company-mail/zoho'
 import { syncCompanyMailAccount } from '@/lib/company-mail/sync'
 import {
@@ -34,6 +35,16 @@ export async function runDueCompanyMailSyncs(options?: {
   limit?: number
   accountIds?: string[]
 }): Promise<BackgroundSyncResult> {
+  if (!isCompanyMailEnabled()) {
+    return {
+      due: 0,
+      attempted: 0,
+      succeeded: 0,
+      failed: 0,
+      skippedLocked: 0,
+    }
+  }
+
   const now = options?.now ?? new Date()
   const intervalMs = options?.intervalMs ?? getCompanyMailSyncIntervalMs()
   const limit = options?.limit ?? getCompanyMailBackgroundBatchSize()
@@ -108,8 +119,9 @@ export function startCompanyMailBackgroundSync(): void {
     globalForCompanyMailSync.__companyMailBackgroundRunning = true
     runDueCompanyMailSyncs()
       .catch((err) => {
-        const message = err instanceof ApiError ? err.message : 'unexpected error'
-        console.error(`[Company Mail] Background refresh pass failed: ${message}`)
+        console.error(
+          `[Company Mail] Background refresh pass failed: ${sanitizeProviderError(err)}`
+        )
       })
       .finally(() => {
         globalForCompanyMailSync.__companyMailBackgroundRunning = false

@@ -231,7 +231,11 @@ export function parseCidrEntry(entry: string): ParsedCidr {
   }
 }
 
-function isIsolatedLocalDemo(env: EnvLike): boolean {
+export function isValidTrustedProxyMode(value: string): value is TrustedProxyMode {
+  return VALID_PROXY_MODES.has(value as TrustedProxyMode)
+}
+
+export function isIsolatedLocalDemo(env: EnvLike): boolean {
   if (env.APP_ENV?.trim() !== 'local-demo') return false
   const rawUrl = env.NEXTAUTH_URL?.trim()
   if (!rawUrl) return false
@@ -499,7 +503,9 @@ export function isNetworkPolicyExemptApiPath(pathname: string, method?: string):
     pathname.startsWith('/api/auth/') &&
     pathname !== '/api/auth/mfa' &&
     !pathname.startsWith('/api/auth/mfa/') &&
-    pathname !== '/api/auth/change-password'
+    pathname !== '/api/auth/change-password' &&
+    pathname !== '/api/auth/sessions' &&
+    !pathname.startsWith('/api/auth/sessions/')
   ) {
     return true
   }

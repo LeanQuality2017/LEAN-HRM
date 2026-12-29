@@ -107,13 +107,23 @@ export function serializeEmployeeQuickProfile(
         }
       : null
 
+  const empCompanyIds = employee.assignments.map((a) => a.companyId)
+  const isPartialScopeAdmin =
+    administeredCompanyIds !== null &&
+    !empCompanyIds.every((cid) => administeredCompanyIds.includes(cid))
+  const focusAssignment =
+    visibleAssignments.find((a) => a.isPrimary) ?? visibleAssignments[0]
+  const visibleDesignation = isPartialScopeAdmin
+    ? (focusAssignment?.designation ?? '-')
+    : employee.designation
+
   return {
     id: employee.id,
     employeeCode: employee.employeeCode,
     name: employee.user.name,
     email: employee.user.email,
     phone: employee.user.phone,
-    designation: employee.designation,
+    designation: visibleDesignation,
     status: employee.status,
     joinedAt: employee.joinedAt.toISOString(),
     exitDate: employee.exitDate ? employee.exitDate.toISOString() : null,

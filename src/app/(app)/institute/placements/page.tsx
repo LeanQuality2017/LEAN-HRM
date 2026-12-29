@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
 import { getAuth } from '@/lib/api-auth'
@@ -22,7 +23,19 @@ function placementStatusText(status: string) {
   return <span className={`text-xs ${map[status] ?? 'text-muted-foreground'}`}>{status}</span>
 }
 
-export default async function PlacementsPage({ searchParams }: { searchParams?: Promise<{ tab?: string; referral?: string }> } = {}) {
+// Next's generated PageProps check rejects optional props (`| undefined`).
+// Keep a no-arg overload for direct page tests and the props overload for Next.
+export default async function PlacementsPage(): Promise<ReactNode>
+export default async function PlacementsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string; referral?: string }>
+}): Promise<ReactNode>
+export default async function PlacementsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string; referral?: string }>
+} = {}) {
   const query = await searchParams
   const auth = await getAuth()
   if (!auth) redirect('/login')

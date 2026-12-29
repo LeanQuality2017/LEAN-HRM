@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { PrismaClient } from '@prisma/client'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 import { resolveAndEnforceTestDbEnv, verifyLiveIsolatedTestDb } from './test-env'
 
 const SCREENSHOT_DIR = path.resolve(

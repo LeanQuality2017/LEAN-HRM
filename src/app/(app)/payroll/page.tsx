@@ -13,6 +13,7 @@ import { PayrollAdjustmentsSection, type AdjustmentRow } from './adjustments-sec
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { normalizeLineBreakdownStrings, type PayslipTableRow } from '@/lib/payroll/employee-payslips'
 import { serializeMoney } from '@/lib/payroll'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { fmtMoney, PAYROLL_STATUS } from '@/lib/constants'
 import { Download, AlertTriangle } from 'lucide-react'
 import { PaginationControls } from '@/components/pagination-controls'
@@ -122,9 +123,13 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     isPayrollAdmin
       ? db.employee.findMany({
           where: isSuperAdmin
-            ? { status: 'ACTIVE' }
+            ? { status: 'ACTIVE', ...EXCLUDE_OWNER_EMPLOYEE_WHERE }
             : administeredCompanyIds && administeredCompanyIds.length > 0
-              ? { status: 'ACTIVE', assignments: { some: { companyId: { in: administeredCompanyIds } } } }
+              ? {
+                  status: 'ACTIVE',
+                  ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
+                  assignments: { some: { companyId: { in: administeredCompanyIds } } },
+                }
               : { id: '__none__' },
           select: {
             id: true,
@@ -287,9 +292,9 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       month: r.month,
       year: r.year,
       status: r.status,
-      totalNet: Number(r.totalNet),
-      totalGross: Number(r.totalGross),
-      totalDeductions: Number(r.totalDeductions),
+      totalNet: serializeMoney(r.totalNet),
+      totalGross: serializeMoney(r.totalGross),
+      totalDeductions: serializeMoney(r.totalDeductions),
       paymentMode: r.paymentMode,
       paymentReference: r.paymentReference,
       paidByName: r.paidBy?.name ?? null,
@@ -340,9 +345,9 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       showLegacyActions,
       ...(showLegacyActions
         ? {
-            legacyBasic: Number(p.basic),
-            legacyAllowances: Number(p.allowances),
-            legacyDeductions: Number(p.deductions),
+            legacyBasic: serializeMoney(p.basic),
+            legacyAllowances: serializeMoney(p.allowances),
+            legacyDeductions: serializeMoney(p.deductions),
           }
         : {}),
     }

@@ -38,9 +38,9 @@ export async function PUT(req: Request) {
 
     const document = await db.document.findUnique({
       where: { fileKey },
-      select: { id: true, size: true },
+      select: { id: true, size: true, deletedAt: true },
     })
-    if (!document) {
+    if (!document || document.deletedAt) {
       throw new ApiError(404, 'Document not found')
     }
 

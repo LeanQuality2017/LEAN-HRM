@@ -18,7 +18,7 @@ interface MockAuthUser {
   employeeId: string | null
 }
 
-let currentSession: { user: MockAuthUser } | null = null
+let currentSession: { user: MockAuthUser; sessionId?: string; sessionRecordId?: string } | null = null
 
 vi.mock('next-auth', () => ({
   default: vi.fn(() => vi.fn()),
@@ -26,6 +26,7 @@ vi.mock('next-auth', () => ({
 }))
 
 import { db } from '@/lib/db'
+import { createUserSession } from '@/lib/security/session-service'
 
 type RouteHandler = (
   req: Request,
@@ -100,6 +101,7 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
   }
 
   const usersByRole: Record<string, MockAuthUser> = {}
+  const sessionsByRole: Record<string, { rawToken: string; id: string }> = {}
 
   beforeAll(async () => {
     const rows = (await db.$queryRawUnsafe(
@@ -204,10 +206,20 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
     usersByRole[ROLES.HR] = { id: userIds.HR, role: ROLES.HR, employeeId: empIds.HR }
     usersByRole[ROLES.EMPLOYEE] = { id: userIds.EMPLOYEE, role: ROLES.EMPLOYEE, employeeId: empIds.EMPLOYEE }
     usersByRole.DEACTIVATED = { id: userIds.DEACTIVATED, role: ROLES.EMPLOYEE, employeeId: null }
+
+    for (const role of ALL_ROLES) {
+      const created = await createUserSession({
+        userId: userIds[role],
+        userAgent: 'Mozilla/5.0 AuthzMatrix',
+        ipAddress: '127.0.0.1',
+      })
+      sessionsByRole[role] = { rawToken: created.rawToken, id: created.id }
+    }
   }, 30_000)
 
   afterAll(async () => {
     currentSession = null
+    await db.userSession.deleteMany({ where: { userId: { in: Object.values(userIds) } } })
     await db.auditLog.deleteMany({ where: { userId: { in: Object.values(userIds) } } })
     await db.employeeRegistrationDraft.deleteMany({
       where: {
@@ -266,7 +278,11 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
 
         // c) Allowed roles -> not 401/403; d) Disallowed roles -> 403
         for (const role of ALL_ROLES) {
-          currentSession = { user: usersByRole[role] }
+          currentSession = {
+            user: usersByRole[role],
+            sessionId: sessionsByRole[role]?.rawToken,
+            sessionRecordId: sessionsByRole[role]?.id,
+          }
           const res = await handler!(makeRequest(routePath, methodKey), makeContext())
           const allowed = expectation === 'SESSION_ONLY' || expectation.includes(role)
 
@@ -277,6 +293,15 @@ describe('Exhaustive API Route Authz Matrix (unihr_test)', () => {
             ).toBe(true)
           } else {
             expect(res.status, `Disallowed role ${role} on ${methodKey} ${routePath}`).toBe(403)
+          }
+
+          if (routePath === '/api/auth/sessions/revoke-all' && allowed) {
+            const fresh = await createUserSession({
+              userId: userIds[role],
+              userAgent: 'Mozilla/5.0 AuthzMatrix',
+              ipAddress: '127.0.0.1',
+            })
+            sessionsByRole[role] = { rawToken: fresh.rawToken, id: fresh.id }
           }
         }
       }

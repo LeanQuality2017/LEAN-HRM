@@ -161,10 +161,11 @@ export async function assertExternalCandidateResumeReady(
   }
   const doc = await client.document.findUnique({
     where: { id: candidate.resumeDocumentId },
-    select: { id: true, ownerType: true, ownerId: true, type: true },
+    select: { id: true, ownerType: true, ownerId: true, type: true, deletedAt: true },
   })
   if (
     !doc ||
+    doc.deletedAt ||
     doc.ownerType !== 'EXTERNAL_CANDIDATE' ||
     doc.ownerId !== candidate.id ||
     doc.type !== 'RESUME'
@@ -183,10 +184,11 @@ export async function assertDocumentBelongsToOwner(
 ): Promise<void> {
   const doc = await client.document.findUnique({
     where: { id: documentId },
-    select: { id: true, ownerType: true, ownerId: true, type: true },
+    select: { id: true, ownerType: true, ownerId: true, type: true, deletedAt: true },
   })
   if (
     !doc ||
+    doc.deletedAt ||
     doc.ownerType !== options.ownerType ||
     doc.ownerId !== options.ownerId ||
     doc.type !== options.type

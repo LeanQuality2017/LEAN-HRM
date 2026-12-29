@@ -278,7 +278,8 @@ describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
       where: { action: 'ADJUSTMENT_CREATE', entityId: createdAdjId },
     })
     expect(createAudit).not.toBeNull()
-    expect(createAudit?.meta).toContain('1500.50')
+    expect(createAudit?.meta).not.toContain('1500.50')
+    expect(createAudit?.meta).not.toContain('"amount"')
     expect(createAudit?.meta).toContain('Spot bonus for Q3')
 
     // Scoped GET returns only companyA adjustments; ?companyId=compBId fails closed 403
@@ -318,6 +319,8 @@ describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
       where: { action: 'ADJUSTMENT_DROP', entityId: createdAdjId },
     })
     expect(dropAudit).not.toBeNull()
+    expect(dropAudit?.meta).not.toContain('1500.50')
+    expect(dropAudit?.meta).not.toContain('"amount"')
     expect(dropAudit?.meta).toContain('Entered for wrong month')
   })
 

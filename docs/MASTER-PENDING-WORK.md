@@ -1,7 +1,7 @@
 # LEAN CUBE HRMS — Master Pending Work & Permanent Development Backlog
 
-**Reconciled:** 2026-12-27 (`OPT-02` Phase 9)
-**Canonical Baseline:** `origin/main @ aa42481` (PR #60) + carried `DEP-02` docs + `feat/opt02-performance`
+**Reconciled:** 2026-12-29 (`OPT-03C` PR Readiness Verification — **GO** for Owner PR approval)
+**Canonical Baseline:** `origin/main @ df18f48` (PR #61) + `feat/opt03-security-privacy` (`0` behind / `0` ahead; zero commits/pushes)
 **Authority Precedence:** Owner-approved decisions > `AGENTS.md` > `.agents/rules/ENGINEERING_PLAYBOOK.md` > verified repository source & test results.
 
 ## Classification Key
@@ -39,21 +39,30 @@
 | **Payroll CA Rules K1–K10** | `K1`–`K9` CA sign-off (working days, OT, PF ceiling, ESI continuation, PT Feb, missing attendance, encashment, gratuity, bonus); `K10` TDS statutory confirmed (revalidate FY); `ENABLE_PAYROLL=false` until signed off | **OWNER HOLD** | P1 | `docs/PAYROLL-DECISIONS.md` |
 | **Institute Decisions T2.1–T2.5** | Official GST rates/GSTIN (`T2.1`), archived-seat release (`T2.2`), `earlyInterviewReason` (`T2.3`), post-`JOINED` re-referral/offer edit locks (`T2.4`–`T2.5`), `T5.13` assessment fields; `ENABLE_INSTITUTE=false` until signed off | **OWNER HOLD** | P1 | `docs/OWNER-INPUT-REQUIRED.md`, `docs/RELEASE-READINESS-CHECKLIST.md` |
 | **HR / Leave / Settlement Policy** | `T3.2` 2-hr cancel anchor, probation leave, 240m half-day gross/net, web vs biometric cutoff alignment, F&F asset/leave blocks, `LEAVE_ACCRUAL_LEDGER_START` cutover, `LEGACY_PERSON_NAMES` (`auth.ts`), reset-password inactive policy | **OWNER HOLD** | P2 | `docs/OWNER-INPUT-REQUIRED.md`, `docs/LEAVE-ACCRUAL-CUTOVER-RUNBOOK.md` |
-| **OPT-03** | Authorization, privacy & defensive security (`SA-01` E24 active session-list/revocation, notification preferences, `AuditLog` archival/companyId/outcome, password policy confirm, distributed rate-limit review) | **PENDING** | P1 | `docs/HRMS-OPTIMIZATION-ROADMAP.md` |
+| **OPT-03** | Authorization, privacy & defensive security (`OPT03-A01`–`A05`, `F01`–`F08`, `OPT-03B.4A`–`4G`, `OPT-03C`: session isolation, `e2e/fixtures.ts` `context` override, `session-lifecycle-guard.tsx` single-session logout, `student-history-view.ts` `DOCUMENT_SOFT_DELETE`, dead `cleanupWarnings` removal, startup `500`/`503` docs, `59` migrations, `227` routes/`339` methods, `278/278` Vitest / `1,717/1,717`, build `113/113`, Docker `builder`/`runner`/healthcheck, uninterrupted Playwright **`185/185`**, `0` failed/`0` skipped/`0` flaky in `28.0m`) | **VERIFIED (`OPT-03C` GO for PR; future doc restore holds preserved)** | P1 | `docs/OPT-03-FINDINGS-TRACKER.md`, `docs/HRMS-OPTIMIZATION-ROADMAP.md` |
 | **OPT-04** | Payroll, leave & financial integrity deep verification (`Decimal` precision, F&F overlap, carry-forward edges, CA-gated `K1–K9` if signed off) | **PENDING** | P1 | `docs/HRMS-OPTIMIZATION-ROADMAP.md` |
 | **OPT-05** | UI consistency & design system sweep across all `(app)` pages (`DESIGN-SYSTEM.md`, `UI-GUIDELINES.md`, `antislop.md`) | **PENDING** | P2 | `docs/HRMS-OPTIMIZATION-ROADMAP.md` |
-| **OPT-06** | Responsive design (`1440px`/`390px`) & WCAG 2.2 AA accessibility sweep (keyboard traps, focus, ARIA, contrast) | **PENDING** | P2 | `docs/HRMS-OPTIMIZATION-ROADMAP.md` |
+| **OPT-06** | Responsive design (`1440px`/`390px`) & WCAG 2.2 AA accessibility sweep (keyboard traps, focus, ARIA, contrast); includes `OPT-03B.2B` mobile (`390px`) first-login welcome guide overlapping `[data-tour="tutorial-start"]` on first visit and `CI-62B` note `e2e/salary-zone.spec.ts:143-151` async onboarding-dialog click intercept race (tutorials untouched) | **PENDING** | P2 | `docs/HRMS-OPTIMIZATION-ROADMAP.md` |
 | **OPT-07** | Motion, loading skeletons, press feedback & `prefers-reduced-motion` refinement | **PENDING** | P3 | `docs/HRMS-OPTIMIZATION-ROADMAP.md` |
 | **OPT-08** | Full workflow regression expansion (end-to-end cross-role Playwright & concurrency/boundary expansion) | **PENDING** | P2 | `docs/HRMS-OPTIMIZATION-ROADMAP.md` |
 | **OPT-09** | Final production readiness, Docker/Compose/env/backup/migration dry-run & release sign-off | **PENDING** | P0 | `docs/HRMS-OPTIMIZATION-ROADMAP.md` |
 | **Tutorial Coverage (`TUT-02`–`TUT-05`)** | Upgrade remaining 6 navigation-only missions (`mission-mark-attendance`, `mission-review-salary-zone`, `mission-update-profile`, `mission-employee-lifecycle`, `mission-ybw-institute-flow`, `super-admin-fresh-start`) where desired, plus gated `TUT-05` clean `unihr_demo:5434` handover | **PENDING** / **OWNER HOLD** (`TUT-05`) | P3 | `docs/TUTORIAL-COVERAGE.md`, `docs/TUT-05-CLEANUP-PLAN.md` |
-| **Prisma CLI Advisories** | `3 high` CLI/build-only advisories (`GHSA-7589-6fvf-x4pw` via `effect@3.21.0 -> @prisma/config@6.19.3 -> prisma@6.19.3`, absent from `.next/standalone`); move `"prisma"` to `devDependencies` / evaluate Prisma 7+ | **POST-DEPLOYMENT** | P3 | `docs/DEP-02-MIGRATION-REHEARSAL.md` |
+| **Prisma CLI Advisories (`DEP-REVIEW-01`)** | Resolved via narrowly scoped nested override `"@prisma/config@6.19.3": { "effect": "3.22.1" }` (`effect@3.21.0` → **`3.22.1`**; `GHSA-7589-6fvf-x4pw` patched; `npm audit --json`, `--omit=dev --audit-level=high`, and `--audit-level=high` all report **`0` vulnerabilities**; `prisma` remains in `devDependencies` and excluded from Docker `runner` / `.next/standalone`; verified via `npm ci`, Prisma generate/validate/migrate status, Vitest `278/278`, build `113/113`, Docker `builder`/`runner`) | **RESOLVED (PR #62)** | — | `docs/OPT-03-FINDINGS-TRACKER.md`, `docs/DEP-02-MIGRATION-REHEARSAL.md` |
 | **Post-Launch Exports (`P8`) & Cron** | Bank payout CSV, PF ECR, Form 24Q exports; scheduled `applyDueEmploymentChanges`, `applyDueExitChanges`, `salary-effective-notifications` cron; legacy `DEMO-GRP-001` cutover | **POST-DEPLOYMENT** | P3 | `docs/ROADMAP.md`, `docs/SA-02-OWNER-TRANSITION-AND-MAIL.md` |
 | **Tooling & Docs Hygiene** | Fix `package.json` `start` script (`bun` -> `node`), add missing `.env.example` vars (`SALARY_JOB_SECRET`, `SALARY_NOTIFICATIONS_FROM`, `SUPER_ADMIN_*`), `.github/workflows/*.yml` secret hygiene, confirm CI after PR push | **PENDING** | P3 | `docs/OWNER-INPUT-REQUIRED.md` |
 
 ---
 
-## 2. Safe to Defer Post-Deployment (With Feature Gates OFF)
+## 2. Owner-Approved Security & Storage Decisions (2026-12-28)
+
+- **`OPT03-F05` (Student Lookup):** Authorized staff may search students by name, ID (`code`), mobile (`phone`), and email within permitted institute scope (picker returns minimal fields without `phone`/`email`).
+- **`OPT03-F06` (Session Lifecycle):** 30-minute inactivity logout, 12-hour absolute session lifetime, active device list, and Logout All Devices for all roles including `SUPER_ADMIN`.
+- **`OPT03-F07` (Audit Log):** Company-specific audit history, Success/Failure tracking, archival support, and **no automatic permanent deletion** *(implemented in `OPT-03B.4C` & hardened in closure)*.
+- **`S3` (Object Storage):** Soft deletion, **no permanent object deletion** *(implemented in `OPT-03B.4D`; live S3 `DELETE` remains `SKIPPED_LIVE_S3`; restore permissions/UI remain future approved work)*.
+- **Salary Exports:** On-demand generation without permanent binary archival.
+- **Dependency Advisories:** Verify compatible fixes; **no automatic merges**.
+
+## 3. Safe to Defer Post-Deployment (With Feature Gates OFF)
 
 1. `ENABLE_PAYROLL=true` & CA rules `K1–K9` + `P8` bank/ECR/24Q exports
 2. `ENABLE_INSTITUTE=true` & Institute rules `T2.1–T2.5`, `T5.13`

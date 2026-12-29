@@ -1,10 +1,11 @@
 import { test, expect } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 
 const ACTOR_PASSWORD = process.env.E2E_ROLE_PASSWORD || 'UniHR@2026'
 
 test.describe('SA-02 Independent Super Admin Owner Workflow', () => {
   test('unauthorized HR is denied /accounts and POST /api/users/super-admins', async ({ browser }) => {
-    const ctx = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+    const ctx = await createIsolatedRoleContext(browser, 'hr-primary')
     const page = await ctx.newPage()
 
     await page.goto('/accounts', { waitUntil: 'networkidle' })
@@ -29,7 +30,7 @@ test.describe('SA-02 Independent Super Admin Owner Workflow', () => {
     const ownerEmail = `sa02.e2e.${suffix}@unihr.test`
     const initialPassword = `OwnerInit!${suffix}9`
 
-    const ctx = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+    const ctx = await createIsolatedRoleContext(browser, 'superadmin')
     const page = await ctx.newPage()
 
     // Desktop 1440px

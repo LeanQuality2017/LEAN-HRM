@@ -44,6 +44,10 @@ const { mockDb } = vi.hoisted(() => {
       update: vi.fn(),
       updateMany: vi.fn(),
     },
+    userSession: {
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+    },
     employee: {
       findUnique: vi.fn(),
       create: vi.fn(),
@@ -419,11 +423,19 @@ describe('Super-Admin-Only Account & Password Control', () => {
         employeeCode: 'EMP-1',
       }
 
-      // Matching tokenVersion succeeds without exposing tokenVersion
+      // Matching tokenVersion + active UserSession succeeds without exposing tokenVersion
       mockDb.user.findUnique.mockResolvedValueOnce({ isActive: true, tokenVersion: 2 })
+      mockDb.userSession.findUnique.mockResolvedValueOnce({
+        id: 'sess_emp_1',
+        userId: 'u_emp',
+        createdAt: new Date(Date.now() - 60_000),
+        lastActivityAt: new Date(Date.now() - 30_000),
+        absoluteExpiresAt: new Date(Date.now() + 11 * 60 * 60 * 1000),
+        revokedAt: null,
+      })
       const validSession = await sessionCb({
         session: { ...baseSession, user: { ...baseSession.user } },
-        token: { sub: 'u_emp', role: ROLES.EMPLOYEE, tokenVersion: 2 },
+        token: { sub: 'u_emp', role: ROLES.EMPLOYEE, tokenVersion: 2, sid: 'sid_emp_1' },
         user: baseUser,
         newSession: undefined,
         trigger: 'update',
@@ -435,7 +447,7 @@ describe('Super-Admin-Only Account & Password Control', () => {
       mockDb.user.findUnique.mockResolvedValueOnce({ isActive: true, tokenVersion: 3 })
       const revokedSession = await sessionCb({
         session: { ...baseSession, user: { ...baseSession.user } },
-        token: { sub: 'u_emp', role: ROLES.EMPLOYEE, tokenVersion: 2 },
+        token: { sub: 'u_emp', role: ROLES.EMPLOYEE, tokenVersion: 2, sid: 'sid_emp_1' },
         user: baseUser,
         newSession: undefined,
         trigger: 'update',

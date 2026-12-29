@@ -1,10 +1,9 @@
 import crypto from 'node:crypto'
-import path from 'node:path'
 import { PrismaClient } from '@prisma/client'
 import { test, expect, type Page } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 import { resolveAndEnforceTestDbEnv, verifyLiveIsolatedTestDb } from './test-env'
 
-const AUTH_DIR = path.resolve(process.cwd(), '.playwright/auth')
 const PREFIX = 'B3_E2E_'
 
 function attachConsoleGuard(page: Page) {
@@ -128,8 +127,7 @@ test.describe('Batch 3: Student Finance Management (unihr_test)', () => {
     test.setTimeout(180_000)
 
     // --- 1. SUPER_ADMIN at 1440px: Configure fee, discount, GST, installments, payments, cheque, void, settle ---
-    const saCtx = await browser.newContext({
-      storageState: path.join(AUTH_DIR, 'superadmin.json'),
+    const saCtx = await createIsolatedRoleContext(browser, 'superadmin', {
       viewport: { width: 1440, height: 900 },
     })
     const saPage = await saCtx.newPage()
@@ -293,8 +291,7 @@ test.describe('Batch 3: Student Finance Management (unihr_test)', () => {
     }
 
     // --- 2. YBW HR: read-only, NO export/receipt/write ---
-    const hrCtx = await browser.newContext({
-      storageState: path.join(AUTH_DIR, 'hr-ybw.json'),
+    const hrCtx = await createIsolatedRoleContext(browser, 'hr-ybw', {
       viewport: { width: 1440, height: 900 },
     })
     const hrPage = await hrCtx.newPage()
@@ -321,8 +318,7 @@ test.describe('Batch 3: Student Finance Management (unihr_test)', () => {
     }
 
     // --- 3. Non-institute HR (hr-primary): cross-company isolation ---
-    const nonInstCtx = await browser.newContext({
-      storageState: path.join(AUTH_DIR, 'hr-primary.json'),
+    const nonInstCtx = await createIsolatedRoleContext(browser, 'hr-primary', {
       viewport: { width: 1440, height: 900 },
     })
     const nonInstPage = await nonInstCtx.newPage()

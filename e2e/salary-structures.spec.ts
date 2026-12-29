@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 import { PrismaClient, Prisma } from '@prisma/client'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -176,7 +177,7 @@ test.describe('Phase 08B.4D.2 Salary Directory & Configuration Drawer', () => {
 
   test('full directory, masking, drawer calculation, draft persistence, review, submit, scheduled, dark mode & responsive screenshots', async ({ browser }) => {
     test.setTimeout(180_000)
-    const context = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+    const context = await createIsolatedRoleContext(browser, 'superadmin')
     const page = await context.newPage()
 
     const consoleErrors: string[] = []
@@ -359,7 +360,7 @@ test.describe('Phase 08B.4D.2 Salary Directory & Configuration Drawer', () => {
 
   test('denies HR and EMPLOYEE direct navigation to /settings/payroll/salary-structures', async ({ browser }) => {
     for (const authFile of ['.playwright/auth/hr-primary.json', '.playwright/auth/employee.json']) {
-      const ctx = await browser.newContext({ storageState: authFile })
+      const ctx = await createIsolatedRoleContext(browser, authFile)
       const p = await ctx.newPage()
       try {
         await p.goto('/settings/payroll/salary-structures')

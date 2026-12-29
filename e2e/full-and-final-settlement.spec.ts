@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 import { PrismaClient } from '@prisma/client'
 import { resolveAndEnforceTestDbEnv } from './test-env'
 
@@ -27,7 +28,7 @@ test.describe('Full and Final Settlement (E2E)', () => {
       ['EMPLOYEE', '.playwright/auth/employee.json'],
     ] as const) {
       test(`${label} cannot access /payroll/settlement UI or API`, async ({ browser }) => {
-        const context = await browser.newContext({ storageState })
+        const context = await createIsolatedRoleContext(browser, storageState)
         const page = await context.newPage()
         try {
           await page.goto('/payroll/settlement', { waitUntil: 'networkidle' })
@@ -77,7 +78,7 @@ test.describe('Full and Final Settlement (E2E)', () => {
     })
 
     test('1. SUPER_ADMIN creates a fresh LQS employee for settlement', async ({ browser }) => {
-      const context = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      const context = await createIsolatedRoleContext(browser, 'superadmin')
       const page = await context.newPage()
       try {
         const compRes = await page.request.get('/api/companies')
@@ -118,7 +119,7 @@ test.describe('Full and Final Settlement (E2E)', () => {
     })
 
     test('2. HR creates case in scope, sees no amounts in UI or API, and passes 390px layout', async ({ browser }) => {
-      const context = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+      const context = await createIsolatedRoleContext(browser, 'hr-primary')
       const page = await context.newPage()
       try {
         await page.setViewportSize({ width: 1280, height: 800 })
@@ -165,7 +166,7 @@ test.describe('Full and Final Settlement (E2E)', () => {
     })
 
     test('3. SUPER_ADMIN computes salary and adds manual component', async ({ browser }) => {
-      const context = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      const context = await createIsolatedRoleContext(browser, 'superadmin')
       const page = await context.newPage()
       try {
         await page.setViewportSize({ width: 1280, height: 800 })
@@ -193,7 +194,7 @@ test.describe('Full and Final Settlement (E2E)', () => {
     })
 
     test('4. HR still sees zero amounts after computation/manual entry and marks case prepared', async ({ browser }) => {
-      const context = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+      const context = await createIsolatedRoleContext(browser, 'hr-primary')
       const page = await context.newPage()
       try {
         await page.setViewportSize({ width: 1280, height: 800 })
@@ -219,7 +220,7 @@ test.describe('Full and Final Settlement (E2E)', () => {
 
     test('5. SUPER_ADMIN approves, records payment with step-up, opens statement, and passes 390px', async ({ browser }) => {
       test.setTimeout(60_000)
-      const context = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      const context = await createIsolatedRoleContext(browser, 'superadmin')
       const page = await context.newPage()
       try {
         await page.setViewportSize({ width: 1280, height: 800 })
@@ -258,7 +259,7 @@ test.describe('Full and Final Settlement (E2E)', () => {
         expect(downloadRes.headers()['content-disposition']).toContain('attachment')
 
         // Statements are manually delivered; employee role has no self-service statement access
-        const empContext = await browser.newContext({ storageState: '.playwright/auth/employee.json' })
+        const empContext = await createIsolatedRoleContext(browser, 'employee')
         try {
           const empPage = await empContext.newPage()
           const empStmtRes = await empPage.request.get(`/api/payroll/settlement/${caseId}/statement`)

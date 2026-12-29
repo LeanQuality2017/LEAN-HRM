@@ -11,9 +11,11 @@ import {
 } from '@/lib/documents/constants'
 import {
   buildMockUploadUrl,
+  deleteMockObject,
   isMockStorageEnabled,
   readMockObject,
 } from '@/lib/documents/mock-storage'
+import { redactSensitiveText } from '@/lib/log-safe'
 
 /**
  * Enterprise S3-Compatible Object Storage & Presigned Upload Utility.
@@ -127,6 +129,58 @@ export function validateDocumentUpload(
   }
 }
 
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/
+
+/**
+ * Validates an S3-compatible object key against empty values, leading/trailing
+ * slashes, empty segments, path traversal (`..`), backslashes, and control characters.
+ * Throws a safe error message that never echoes credentials or the raw key.
+ */
+export function validateObjectKeyPath(fileKey: string): string {
+  if (typeof fileKey !== 'string' || fileKey.length === 0 || fileKey.trim().length === 0) {
+    throw new Error('Invalid object key: key must be a non-empty string')
+  }
+  if (
+    fileKey.startsWith('/') ||
+    fileKey.includes('\\') ||
+    fileKey.includes('..') ||
+    CONTROL_CHAR_RE.test(fileKey)
+  ) {
+    throw new Error('Invalid object key: path traversal or unsafe characters are not allowed')
+  }
+  const segments = fileKey.split('/')
+  if (segments.some((segment) => segment.length === 0)) {
+    throw new Error('Invalid object key: empty path segments are not allowed')
+  }
+  return fileKey
+}
+
+/**
+ * Validates that an object key is structurally safe and resides strictly inside
+ * one of the allowed owner namespace prefixes (each prefix must end with `/`).
+ */
+export function isOwnedDocumentFileKey(fileKey: string, allowedPrefixes: string[]): boolean {
+  if (!Array.isArray(allowedPrefixes) || allowedPrefixes.length === 0) {
+    return false
+  }
+  try {
+    validateObjectKeyPath(fileKey)
+  } catch {
+    return false
+  }
+  return allowedPrefixes.some((prefix) => {
+    if (typeof prefix !== 'string' || !prefix.endsWith('/')) {
+      return false
+    }
+    try {
+      validateObjectKeyPath(prefix.slice(0, -1))
+    } catch {
+      return false
+    }
+    return fileKey.startsWith(prefix)
+  })
+}
+
 /**
  * Generates an isolated, collision-resistant S3 object key.
  */
@@ -136,11 +190,21 @@ export function generateDocumentFileKey(
   type: string,
   fileName: string
 ): string {
+  const normalizedOwnerId = typeof ownerId === 'string' ? ownerId.trim() : ''
+  if (
+    !normalizedOwnerId ||
+    normalizedOwnerId.includes('/') ||
+    normalizedOwnerId.includes('\\') ||
+    normalizedOwnerId.includes('..') ||
+    CONTROL_CHAR_RE.test(normalizedOwnerId)
+  ) {
+    throw new Error('Invalid ownerId for document storage key')
+  }
   const timestamp = Date.now()
   const randomSuffix = crypto.randomBytes(6).toString('hex')
   const ext = fileName.includes('.') ? fileName.split('.').pop() : 'bin'
   const sanitizedExt = (ext || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
-  return `${ownerType.toLowerCase()}s/${ownerId}/${type.toLowerCase()}/${timestamp}-${randomSuffix}.${sanitizedExt}`
+  return `${ownerType.toLowerCase()}s/${normalizedOwnerId}/${type.toLowerCase()}/${timestamp}-${randomSuffix}.${sanitizedExt}`
 }
 
 function hmacSha256(key: Buffer | string, data: string): Buffer {
@@ -170,10 +234,11 @@ function resolvePathStyle(): boolean {
  * Encodes each path segment once consistently for both PUT and GET SigV4 signing.
  */
 export function resolveS3Target(fileKey: string): S3Target {
+  const validatedKey = validateObjectKeyPath(fileKey)
   const bucket = process.env.S3_BUCKET || 'unihr-documents'
   const region = process.env.S3_REGION || 'ap-south-1'
   const endpoint = process.env.S3_ENDPOINT?.trim()
-  const encodedKey = fileKey.split('/').map(encodeURIComponent).join('/')
+  const encodedKey = validatedKey.split('/').map(encodeURIComponent).join('/')
 
   if (!endpoint) {
     const host = `${bucket}.s3.${region}.amazonaws.com`
@@ -407,4 +472,65 @@ export async function readDocumentObject(fileKey: string): Promise<Uint8Array | 
     return readMockObject(fileKey)
   }
   return fetchS3Object(fileKey)
+}
+
+export type DeleteDocumentObjectStatus =
+  | 'DELETED'
+  | 'FAILED'
+  | 'SKIPPED_INVALID_KEY'
+  | 'SKIPPED_LIVE_S3'
+
+export interface DeleteDocumentObjectResult {
+  status: DeleteDocumentObjectStatus
+  backend: 'mock' | 's3' | 'none'
+  error?: string
+}
+
+/**
+ * Safely cleans up a document object after verifying it belongs to one of the
+ * caller's allowed owner namespaces. Permanent live S3 DELETE is intentionally
+ * disabled pending Owner retention policy approval.
+ */
+export async function deleteDocumentObject(
+  fileKey: string,
+  allowedPrefixes: string[]
+): Promise<DeleteDocumentObjectResult> {
+  if (!isOwnedDocumentFileKey(fileKey, allowedPrefixes)) {
+    return {
+      status: 'SKIPPED_INVALID_KEY',
+      backend: 'none',
+      error: 'Storage key outside allowed owner namespace',
+    }
+  }
+
+  if (isMockStorageEnabled()) {
+    try {
+      const deleted = deleteMockObject(fileKey)
+      if (deleted) {
+        return { status: 'DELETED', backend: 'mock' }
+      }
+      return {
+        status: 'FAILED',
+        backend: 'mock',
+        error: 'Local mock storage object could not be deleted',
+      }
+    } catch (err) {
+      const rawMessage = err instanceof Error ? err.message : String(err)
+      const scrubbed = rawMessage.includes(fileKey)
+        ? rawMessage.replaceAll(fileKey, '<redacted-key>')
+        : rawMessage
+      return {
+        status: 'FAILED',
+        backend: 'mock',
+        error: redactSensitiveText(scrubbed),
+      }
+    }
+  }
+
+  // Destructive live S3 DELETE is pending Owner retention policy approval.
+  return {
+    status: 'SKIPPED_LIVE_S3',
+    backend: 's3',
+    error: 'Live S3 deletion pending Owner retention policy approval',
+  }
 }

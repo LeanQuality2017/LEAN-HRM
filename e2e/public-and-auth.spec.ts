@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { waitForLoginFormReady } from './ui-login'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -21,7 +22,7 @@ test.describe('Public routes & authentication', () => {
   })
 
   test('submitting an invalid password shows error feedback without crashing', async ({ page }) => {
-    await page.goto('/login', { waitUntil: 'networkidle' })
+    await waitForLoginFormReady(page, true)
     await page.locator('#email').fill('superadmin@unihr.test')
     await page.locator('#password').fill('WrongPassword!999')
     const [authRes] = await Promise.all([

@@ -11,7 +11,9 @@ import {
   isOfficeNetworkEnforced,
   isRoleExemptFromOfficeNetwork,
 } from '@/lib/security/network-access'
+import { validateUserSessionByToken } from '@/lib/security/session-service'
 import { AppShell } from '@/components/app-shell'
+import { SessionLifecycleGuard } from '@/components/security/session-lifecycle-guard'
 import { TutorialProvider } from '@/components/tutorial/tutorial-provider'
 import { resolveDisplayName } from '@/lib/display-name'
 import { getTimeZoneGreeting } from '@/lib/greeting'
@@ -29,6 +31,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     headers(),
   ])
   if (!live || !live.isActive) redirect('/api/auth/clear-session')
+  const sessionToken = (session as { sessionId?: string }).sessionId
+  if (sessionToken) {
+    const check = await validateUserSessionByToken(sessionToken, live.id)
+    if (!check.valid) {
+      redirect('/api/auth/clear-session?reason=expired')
+    }
+  }
   if (isOfficeNetworkEnforced()) {
     if (!evaluateOfficeNetworkAccess(headersList).allowed) {
       const hasRemoteMfa = Boolean(
@@ -116,6 +125,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         unreadCount={unread}
         enabledModules={enabledModules}
       >
+        <SessionLifecycleGuard initialMeta={session.sessionMeta ?? null} />
         {children}
       </AppShell>
     </TutorialProvider>

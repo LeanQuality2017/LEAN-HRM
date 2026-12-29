@@ -19,6 +19,7 @@ import {
   isOfficeNetworkEnforced,
   isRoleExemptFromOfficeNetwork,
 } from '@/lib/security/network-access'
+import { validateUserSessionByToken } from '@/lib/security/session-service'
 import { Prisma, type User } from '@prisma/client'
 
 export interface AuthContext {
@@ -70,6 +71,17 @@ export async function getAuth(): Promise<AuthContext | null> {
   const liveUser = await getLiveUser(session.user.id)
   if (!liveUser || !liveUser.isActive) {
     return null
+  }
+
+  // Server-side session revocation & timeout check when sessionId is present
+  // (populated on every real NextAuth session via callbacks.session()).
+  // Read-only: NEVER updates lastActivityAt.
+  const sessionToken = (session as { sessionId?: string }).sessionId
+  if (sessionToken) {
+    const check = await validateUserSessionByToken(sessionToken, liveUser.id)
+    if (!check.valid) {
+      return null
+    }
   }
 
   return {

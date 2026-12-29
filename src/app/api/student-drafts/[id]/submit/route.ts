@@ -120,7 +120,7 @@ export async function POST(
         })
 
         await tx.document.updateMany({
-          where: { ownerType: 'STUDENT_DRAFT', ownerId: existing.id },
+          where: { ownerType: 'STUDENT_DRAFT', ownerId: existing.id, deletedAt: null },
           data: { ownerType: 'STUDENT', ownerId: createdStudent.id },
         })
 

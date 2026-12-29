@@ -37,10 +37,8 @@ export async function GET(req: Request) {
       }
     }
 
-    const [totalCount, data] = await Promise.all([
-      typeof db.performanceReview?.count === 'function'
-        ? db.performanceReview.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, data] = await Promise.all([
+      db.performanceReview.count({ where }),
       db.performanceReview.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
@@ -52,7 +50,6 @@ export async function GET(req: Request) {
         },
       }),
     ])
-    const total = typeof totalCount === 'number' ? totalCount : data.length
     return Response.json({ ok: true, data, page, pageSize, total })
   })
 }

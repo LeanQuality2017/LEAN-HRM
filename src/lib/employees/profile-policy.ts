@@ -443,6 +443,17 @@ export function serializeEmployeeProfile(
     lastName: employee.lastName,
   })
 
+  const empCompanyIds = employee.assignments.map((a) => a.companyId)
+  const isPartialScopeAdmin =
+    !isSelf &&
+    administeredCompanyIds !== null &&
+    !empCompanyIds.every((cid) => administeredCompanyIds.includes(cid))
+  const focusAssignment =
+    visibleAssignments.find((a) => a.isPrimary) ?? visibleAssignments[0]
+  const visibleDesignation = isPartialScopeAdmin
+    ? (focusAssignment?.designation ?? '-')
+    : employee.designation
+
   return {
     id: employee.id,
     userId: employee.userId,
@@ -452,7 +463,7 @@ export function serializeEmployeeProfile(
     primaryMobile: employee.user.phone,
     role: employee.user.role,
     isActive: employee.user.isActive,
-    designation: employee.designation,
+    designation: visibleDesignation,
     status: employee.status,
     joinedAt: employee.joinedAt.toISOString(),
     exitDate: employee.exitDate ? employee.exitDate.toISOString() : null,

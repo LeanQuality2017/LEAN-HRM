@@ -11,6 +11,7 @@ import {
   ROLES,
 } from '@/lib/constants'
 import { decryptMailToken, encryptMailToken } from '@/lib/company-mail/crypto'
+import { requireCompanyMailEnabled } from '@/lib/company-mail/authz'
 import { assertMailboxEmailDomainAllowed } from '@/lib/company-mail/domain-policy'
 import {
   fetchZohoFolderMessages,
@@ -48,6 +49,8 @@ export async function ensureValidZohoAccessToken(mailAccountId: string): Promise
   zohoRegion: ZohoRegion
   mailboxEmail: string
 }> {
+  requireCompanyMailEnabled()
+
   const account = await db.companyMailAccount.findUnique({
     where: { id: mailAccountId },
     include: {
@@ -143,6 +146,8 @@ export async function syncCompanyMailAccount(
   actorUserId: string,
   options?: { trigger?: 'manual' | 'background' }
 ): Promise<{ syncedCount: number; skippedHistoricCount: number }> {
+  requireCompanyMailEnabled()
+
   const account = await db.companyMailAccount.findUnique({
     where: { id: mailAccountId },
     select: {

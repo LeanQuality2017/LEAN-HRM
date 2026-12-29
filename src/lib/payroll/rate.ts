@@ -72,7 +72,7 @@ export function perDayRate(params: PerDayRateParams): Prisma.Decimal {
       baseAmount = structure.basic
     } else {
       console.warn(
-        `[rate] lopDeductionMode is BASIC but employee ${employee?.employeeCode || employee?.id || 'unknown'} has no BASIC salary component. Falling back to gross.`
+        `[rate] lopDeductionMode is BASIC but employee ${employee?.id || 'unknown'} has no BASIC salary component. Falling back to gross.`
       )
       baseAmount = structure
         ? structure.gross

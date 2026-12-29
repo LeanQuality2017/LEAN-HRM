@@ -60,6 +60,7 @@ model Company {
   studentEnrollments StudentEnrollment[]
   feePayments       FeePayment[]
   studentFeeAccounts     StudentFeeAccount[]
+  auditLogs         AuditLog[]
   studentFeeCharges      StudentFeeCharge[]
   studentFeeInstallments StudentFeeInstallment[]
   studentFeeReminders    StudentFeeReminder[]
@@ -223,6 +224,7 @@ model User {
   companyScopes      UserCompanyScope[]
   auditLogs          AuditLog[]
   passwordResetTokens PasswordResetToken[]
+  sessions            UserSession[]
   mfaFactor           UserMfaFactor?
   mfaRecoveryCodes    UserMfaRecoveryCode[]
   salaryRevisionsGiven EmployeeSalaryRevision[] @relation("SalaryReviser")
@@ -2197,17 +2199,27 @@ model Notification {
 // ============ AUDIT ============
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String?
-  action    String
-  entity    String
-  entityId  String?
-  meta      String?
-  createdAt DateTime @default(now())
+  id            String    @id @default(cuid())
+  userId        String?
+  companyId     String?
+  action        String
+  entity        String
+  entityId      String?
+  outcome       String?   // SUCCESS | FAILURE | null (legacy/unknown)
+  meta          String?
+  archivedAt    DateTime?
+  archivedById  String?
+  archiveReason String?
+  createdAt     DateTime  @default(now())
 
-  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user    User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
 
   @@index([userId])
+  @@index([companyId, createdAt])
+  @@index([outcome, createdAt])
+  @@index([archivedAt, createdAt])
+  @@index([action, createdAt])
   @@index([createdAt])
   @@index([entity, entityId])
 }
@@ -2228,6 +2240,26 @@ model PasswordResetToken {
   @@index([tokenHash])
 }
 
+model UserSession {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionTokenHash  String    @unique
+  deviceLabel       String
+  browserName       String?
+  osName            String?
+  deviceType        String?
+  ipAddress         String?
+  createdAt         DateTime  @default(now())
+  lastActivityAt    DateTime  @default(now())
+  absoluteExpiresAt DateTime
+  revokedAt         DateTime?
+  revokedReason     String?
+
+  @@index([userId, revokedAt])
+  @@index([absoluteExpiresAt])
+}
+
 model EmailLog {
   id        String   @id @default(cuid())
   to        String
@@ -2244,22 +2276,28 @@ model EmailLog {
 // ============ DOCUMENT STORAGE ============
 
 model Document {
-  id          String    @id @default(cuid())
-  ownerType   String    // COMPANY | EMPLOYEE | AUDIT | STUDENT
-  ownerId     String    // Foreign key identifier to owner record
-  type        String    // CONTRACT | POLICY | ID_PROOF | RESUME | PAYSLIP | AUDIT_REPORT | OTHER
-  expiryDate  DateTime?
-  fileKey     String    @unique // S3 / Object Storage object key
-  fileName    String?   // Original uploaded file name
-  mime        String    // Validated MIME type
-  size        Int       // File size in bytes
-  uploadedBy  String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id           String    @id @default(cuid())
+  ownerType    String    // COMPANY | EMPLOYEE | AUDIT | STUDENT
+  ownerId      String    // Foreign key identifier to owner record
+  type         String    // CONTRACT | POLICY | ID_PROOF | RESUME | PAYSLIP | AUDIT_REPORT | OTHER
+  expiryDate   DateTime?
+  fileKey      String    @unique // S3 / Object Storage object key
+  fileName     String?   // Original uploaded file name
+  mime         String    // Validated MIME type
+  size         Int       // File size in bytes
+  uploadedBy   String?
+  deletedAt    DateTime?
+  deletedById  String?
+  deleteReason String?
+  replacedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   uploader User? @relation("DocumentUploader", fields: [uploadedBy], references: [id], onDelete: SetNull)
 
   @@index([ownerType, ownerId])
+  @@index([ownerType, ownerId, deletedAt])
+  @@index([deletedAt])
   @@index([expiryDate])
   @@index([fileKey])
   @@index([uploadedBy])

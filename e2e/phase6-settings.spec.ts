@@ -2,7 +2,7 @@
 // Reuses authenticated storageState from auth.setup.ts (no login loops).
 // Read-only: opens dialogs and cancels without creating or modifying any record.
 
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Phase 6 settings trio ledger', () => {
   test.use({ storageState: '.playwright/auth/superadmin.json' })

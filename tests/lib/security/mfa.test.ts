@@ -47,6 +47,11 @@ describe('mfa TOTP core (DEP-01C)', () => {
     const tampered = enc.slice(0, -2) + (enc.endsWith('AA') ? 'BB' : 'AA')
     expect(() => decryptMfaSecret(tampered, TEST_ENV)).toThrow()
     expect(() => encryptMfaSecret(secret, {})).toThrow(/MFA_ENCRYPTION_KEY/)
+
+    // Canonical 32-byte base64 key works; malformed base64 with non-base64 junk is rejected
+    const b64Env = { MFA_ENCRYPTION_KEY: crypto.randomBytes(32).toString('base64') }
+    expect(decryptMfaSecret(encryptMfaSecret(secret, b64Env), b64Env)).toBe(secret)
+    expect(() => encryptMfaSecret(secret, { MFA_ENCRYPTION_KEY: 'A'.repeat(43) + '!' })).toThrow(/MFA_ENCRYPTION_KEY/)
   })
 
   it('verifies valid TOTP within bounded ±1 step tolerance and rejects expired or invalid codes', () => {

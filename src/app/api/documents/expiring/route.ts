@@ -31,6 +31,7 @@ export async function GET(req: Request) {
 
     const where: Prisma.DocumentWhereInput = {
       expiryDate: expiryFilter,
+      deletedAt: null,
     }
 
     if (auth.role === ROLES.SUPER_ADMIN) {
@@ -38,21 +39,28 @@ export async function GET(req: Request) {
     } else if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
       const administeredIds = await getAdministeredCompanyIds(auth)
       if (!administeredIds || administeredIds.length === 0) {
-        return Response.json({ ok: true, data: [], count: 0, total: 0, page, pageSize, windowDays: days })
+        if (!auth.employeeId) {
+          return Response.json({ ok: true, data: [], count: 0, total: 0, page, pageSize, windowDays: days })
+        }
+        where.ownerType = 'EMPLOYEE'
+        where.ownerId = auth.employeeId
+      } else {
+        // Collect all employees actively assigned to administered companies plus self
+        const scopedEmployeeIds = (
+          await db.employeeCompanyAssignment.findMany({
+            where: { companyId: { in: administeredIds }, isActive: true },
+            select: { employeeId: true },
+          })
+        ).map((a) => a.employeeId)
+        const employeeIds = auth.employeeId
+          ? Array.from(new Set([...scopedEmployeeIds, auth.employeeId]))
+          : scopedEmployeeIds
+
+        where.OR = [
+          { ownerType: 'COMPANY', ownerId: { in: administeredIds } },
+          { ownerType: 'EMPLOYEE', ownerId: { in: employeeIds } },
+        ]
       }
-
-      // Collect all employees actively assigned to administered companies
-      const employeeIds = (
-        await db.employeeCompanyAssignment.findMany({
-          where: { companyId: { in: administeredIds }, isActive: true },
-          select: { employeeId: true },
-        })
-      ).map((a) => a.employeeId)
-
-      where.OR = [
-        { ownerType: 'COMPANY', ownerId: { in: administeredIds } },
-        { ownerType: 'EMPLOYEE', ownerId: { in: employeeIds } },
-      ]
     } else if (auth.role === ROLES.EMPLOYEE) {
       if (!auth.employeeId) {
         return Response.json({ ok: true, data: [], count: 0, total: 0, page, pageSize, windowDays: days })
@@ -63,10 +71,8 @@ export async function GET(req: Request) {
       return Response.json({ ok: true, data: [], count: 0, total: 0, page, pageSize, windowDays: days })
     }
 
-    const [totalCount, documents] = await Promise.all([
-      typeof db.document?.count === 'function'
-        ? db.document.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, documents] = await Promise.all([
+      db.document.count({ where }),
       db.document.findMany({
         where,
         orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }],
@@ -85,7 +91,6 @@ export async function GET(req: Request) {
       }),
     ])
 
-    const total = typeof totalCount === 'number' ? totalCount : documents.length
     return Response.json({
       ok: true,
       data: documents,

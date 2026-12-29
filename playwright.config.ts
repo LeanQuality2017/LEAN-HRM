@@ -20,10 +20,15 @@ export default defineConfig({
   // Raised timeout floor: dev-server route compilation on 2-vCPU CI runners exceeded the old defaults.
   timeout: 60_000,
   expect: { timeout: 20_000 },
-  reporter: [['html'], ['list'], ['json', { outputFile: 'playwright-report/report.json' }]],
+  reporter: process.env.CI
+    ? [['list'], ['github'], ['html', { open: 'never' }], ['json', { outputFile: 'playwright-report/report.json' }]]
+    : [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'playwright-report/report.json' }]],
   use: {
     baseURL: baseUrl,
-    trace: 'on-first-retry',
+    // Retain attempt-0 traces on failure for CI diagnostics. Tradeoff: Playwright traces can
+    // include synthetic E2E request headers/cookies/form inputs inside the auth-gated artifact;
+    // never use real credentials or production data in Playwright runs.
+    trace: 'retain-on-failure',
     navigationTimeout: 90_000,
     actionTimeout: 30_000,
   },
@@ -58,7 +63,8 @@ export default defineConfig({
       ENABLE_PAYROLL: 'true',
       ENABLE_INSTITUTE: 'true',
       ENABLE_COMPANY_MAIL: 'true',
-      COMPANY_MAIL_BACKGROUND_SYNC: 'true',
+      // sa05-company-mail.spec.ts mocks /api/company-mail/** in browser routes; disable background DB polling during E2E.
+      COMPANY_MAIL_BACKGROUND_SYNC: 'false',
       COMPANY_MAIL_SYNC_INTERVAL_MS: '300000',
       EMAIL_ENABLED: 'false',
       PLAYWRIGHT_E2E: '1',

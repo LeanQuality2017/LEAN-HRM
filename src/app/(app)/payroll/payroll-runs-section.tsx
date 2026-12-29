@@ -36,9 +36,9 @@ export interface PayrollRunData {
   month: number
   year: number
   status: string
-  totalNet: number
-  totalGross: number
-  totalDeductions: number
+  totalNet: string
+  totalGross: string
+  totalDeductions: string
   paymentMode?: string | null
   paymentReference?: string | null
   paidByName?: string | null

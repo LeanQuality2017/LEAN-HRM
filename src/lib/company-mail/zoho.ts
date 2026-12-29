@@ -1,5 +1,6 @@
 import { ApiError } from '@/lib/api-auth'
 import { MAX_DOCUMENT_SIZE } from '@/lib/documents/constants'
+import { redactSensitiveText } from '@/lib/log-safe'
 
 const MAX_ZOHO_ATTACHMENT_DOWNLOAD_BYTES = MAX_DOCUMENT_SIZE * 2
 
@@ -773,11 +774,8 @@ export async function sendZohoEmail(
 }
 
 export function sanitizeProviderError(err: unknown): string {
-  if (err instanceof ApiError) {
-    return err.message.slice(0, 200)
-  }
-  if (err instanceof Error) {
-    return err.message.replace(/Zoho-oauthtoken\s+\S+/gi, '[REDACTED]').slice(0, 200)
+  if (err instanceof ApiError || err instanceof Error) {
+    return redactSensitiveText(err.message).slice(0, 200)
   }
   return 'Zoho Mail provider error'
 }

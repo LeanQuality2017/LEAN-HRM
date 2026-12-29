@@ -453,7 +453,7 @@ describe('Full and final settlement integration (secured workflow)', () => {
     })
     expect(additionAudit).not.toBeNull()
     const additionMeta = parseMeta(additionAudit?.meta)
-    expect(new Prisma.Decimal(String(additionMeta.amount)).equals('1500.50')).toBe(true)
+    expect(additionMeta).not.toHaveProperty('amount')
     expect(additionMeta.reason).toBe('Approved one-time settlement bonus')
 
     const deduction = await body(
@@ -481,7 +481,7 @@ describe('Full and final settlement integration (secured workflow)', () => {
     })
     expect(deleteAudit).not.toBeNull()
     const deleteMeta = parseMeta(deleteAudit?.meta)
-    expect(new Prisma.Decimal(String(deleteMeta.amount)).equals('1500.50')).toBe(true)
+    expect(deleteMeta).not.toHaveProperty('amount')
 
     const remaining = await body(
       await caseGET(plainRequest(`/api/payroll/settlement/${caseAId}`), caseParams(caseAId))

@@ -38,10 +38,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -76,8 +76,69 @@ jobs:
       - name: Run Playwright tests
         run: set -o pipefail && npx playwright test 2>&1 | tee e2e-repro.log
 
+      - name: Summarize Playwright results (sanitized)
+        if: ${{ !cancelled() }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const reportPath = "playwright-report/report.json";
+            const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+            if (!fs.existsSync(reportPath)) {
+              const msg = "Playwright report.json not found.";
+              console.log(msg);
+              if (summaryPath) fs.appendFileSync(summaryPath, `### Playwright Summary\n\n${msg}\n`);
+              process.exit(0);
+            }
+            const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+            const stats = report.stats || {};
+            const issues = [];
+            function walk(suite) {
+              for (const spec of suite.specs || []) {
+                for (const test of spec.tests || []) {
+                  const status = test.status || "unknown";
+                  if (status === "unexpected" || status === "flaky") {
+                    const results = Array.isArray(test.results) ? test.results : [];
+                    const totalMs = results.reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
+                    const file = String(spec.file || "").replace(/[|\r\n]/g, " ");
+                    const line = Number(spec.line) || 0;
+                    const title = String(spec.title || "").replace(/[|\r\n]/g, " ");
+                    const project = String(test.projectName || "").replace(/[|\r\n]/g, " ");
+                    issues.push({
+                      file: line ? `${file}:${line}` : file,
+                      project,
+                      title,
+                      status,
+                      attempts: results.length,
+                      durationSec: (totalMs / 1000).toFixed(1),
+                    });
+                  }
+                }
+              }
+              for (const child of suite.suites || []) walk(child);
+            }
+            for (const s of report.suites || []) walk(s);
+            const lines = [
+              "### Playwright Summary",
+              "",
+              `- Expected (passed): ${Number(stats.expected) || 0}`,
+              `- Unexpected (failed): ${Number(stats.unexpected) || 0}`,
+              `- Flaky: ${Number(stats.flaky) || 0}`,
+              `- Skipped: ${Number(stats.skipped) || 0}`,
+              `- Duration: ${((Number(stats.duration) || 0) / 1000).toFixed(1)}s`,
+            ];
+            if (issues.length > 0) {
+              lines.push("", "| Status | Project | Test | Location | Attempts | Duration |", "| --- | --- | --- | --- | --- | --- |");
+              for (const i of issues) {
+                lines.push(`| ${i.status} | ${i.project} | ${i.title} | \`${i.file}\` | ${i.attempts} | ${i.durationSec}s |`);
+              }
+            }
+            const md = `${lines.join("\n")}\n`;
+            console.log(md);
+            if (summaryPath) fs.appendFileSync(summaryPath, md);
+          '
+
       - name: Upload Playwright report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
           name: playwright-report

@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/page-header'
 import { EmployeeProfileWorkspace } from '@/components/employees/profile/employee-profile-workspace'
 import { ProfileForms, ChangePasswordForm } from './profile-forms'
 import { MfaSettingsCard } from '@/components/security/mfa-settings-card'
+import { ActiveDevicesCard } from '@/components/security/active-devices-card'
 import {
   EMPLOYEE_PROFILE_SELECT,
   serializeEmployeeProfile,
@@ -83,9 +84,12 @@ export default async function ProfilePage() {
             canDirectCorrect={false}
             documentsReadOnly={false}
             passwordSlot={
-              <div className="max-w-md space-y-3">
-                <h3 className="text-sm font-semibold text-foreground">Password</h3>
-                <ChangePasswordForm isSuperAdmin={user.role === ROLES.SUPER_ADMIN} />
+              <div className="space-y-6">
+                <div className="max-w-md space-y-3">
+                  <h3 className="text-sm font-semibold text-foreground">Password</h3>
+                  <ChangePasswordForm isSuperAdmin={user.role === ROLES.SUPER_ADMIN} />
+                </div>
+                <ActiveDevicesCard />
               </div>
             }
           />
@@ -119,6 +123,7 @@ export default async function ProfilePage() {
       </Card>
 
       <ProfileForms name={user.name} phone={user.phone ?? ''} email={user.email} isSuperAdmin={user.role === ROLES.SUPER_ADMIN} />
+      <ActiveDevicesCard />
       {user.role === ROLES.SUPER_ADMIN && <MfaSettingsCard />}
     </div>
   )

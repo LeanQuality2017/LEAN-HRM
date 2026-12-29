@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 import path from 'node:path'
 
 const SCREENSHOT_DIR = path.resolve(process.cwd(), '.playwright/screenshots/phase08b4c')

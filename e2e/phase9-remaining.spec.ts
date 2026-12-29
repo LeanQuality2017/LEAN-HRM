@@ -2,7 +2,7 @@
 // Reuses authenticated storageState from auth.setup.ts (no login loops).
 // Read-only: opens dialogs and clicks Cancel without submitting mutations.
 
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 async function assertNoHorizontalOverflow(page: import('@playwright/test').Page) {
   await page.setViewportSize({ width: 390, height: 780 })

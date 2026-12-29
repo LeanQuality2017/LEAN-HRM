@@ -195,7 +195,7 @@ export function buildStudentHistoryResponse(params: {
       }
 
       if (log.action === AUDIT_ACTIONS.STUDENT_UPDATE) {
-        if (meta.action === 'DOCUMENT_REMOVE') {
+        if (meta.action === 'DOCUMENT_SOFT_DELETE' || meta.action === 'DOCUMENT_REMOVE') {
           const typeLabel = formatDocumentType(meta.documentType)
           const fileName = asCleanText(meta.fileName, 100)
           items.push({

@@ -60,10 +60,8 @@ export async function GET(req: Request) {
 
     const { page, pageSize, skip } = parseDiscretePaginationParams(url)
 
-    const [totalCount, data] = await Promise.all([
-      typeof db.attendanceRegularisation?.count === 'function'
-        ? db.attendanceRegularisation.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, data] = await Promise.all([
+      db.attendanceRegularisation.count({ where }),
       db.attendanceRegularisation.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
@@ -84,7 +82,6 @@ export async function GET(req: Request) {
       }),
     ])
 
-    const total = typeof totalCount === 'number' ? totalCount : data.length
     return Response.json({ ok: true, data, page, pageSize, total })
   })
 }
@@ -113,7 +110,7 @@ export async function POST(req: Request) {
     let targetCompanyId: string
     if (body.companyId) {
       const assignment = await db.employeeCompanyAssignment.findFirst({
-        where: { employeeId: auth.employeeId, companyId: body.companyId },
+        where: { employeeId: auth.employeeId, companyId: body.companyId, isActive: true },
       })
       if (!assignment) {
         throw new ApiError(403, 'Employee is not assigned to this company')

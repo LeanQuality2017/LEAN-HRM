@@ -68,7 +68,7 @@ export async function GET(
 
     const [ownedDocs, payments] = await Promise.all([
       db.document.findMany({
-        where: { ownerType: 'STUDENT', ownerId: student.id },
+        where: { ownerType: 'STUDENT', ownerId: student.id, deletedAt: null },
         select: { id: true },
       }),
       includeFees

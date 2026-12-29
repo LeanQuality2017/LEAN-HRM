@@ -3,10 +3,6 @@ import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
 import { AUDIT_ACTIONS } from '@/lib/constants'
-import {
-  deleteMockObject,
-  isMockStorageEnabled,
-} from '@/lib/documents/mock-storage'
 import { assertRecordInInstituteScope } from '@/lib/institute/scope'
 import { requireStudentManagementScope } from '@/lib/institute/student-policy'
 import {
@@ -189,7 +185,8 @@ export async function DELETE(
       throw new ApiError(409, 'Submitted registration drafts cannot be deleted')
     }
 
-    const fileKeys = await db.$transaction(async (tx) => {
+    const now = new Date()
+    const softDeletedCount = await db.$transaction(async (tx) => {
       const claim = await tx.studentDraft.deleteMany({
         where: { id: existing.id, status: 'DRAFT' },
       })
@@ -197,13 +194,14 @@ export async function DELETE(
         throw new ApiError(409, 'Draft was already submitted or removed')
       }
 
-      const documents = await tx.document.findMany({
-        where: { ownerType: 'STUDENT_DRAFT', ownerId: existing.id },
-        select: { fileKey: true },
-      })
-
-      await tx.document.deleteMany({
-        where: { ownerType: 'STUDENT_DRAFT', ownerId: existing.id },
+      // Preserve document metadata and underlying storage objects via soft delete.
+      const softDeleted = await tx.document.updateMany({
+        where: { ownerType: 'STUDENT_DRAFT', ownerId: existing.id, deletedAt: null },
+        data: {
+          deletedAt: now,
+          deletedById: auth.userId,
+          deleteReason: 'DRAFT_DISCARDED',
+        },
       })
 
       await logAudit(
@@ -215,32 +213,20 @@ export async function DELETE(
         {
           companyId: existing.companyId,
           reservedCode: existing.reservedCode,
+          softDeletedDocumentCount: softDeleted.count,
+        },
+        {
+          companyId: existing.companyId,
+          outcome: 'SUCCESS',
         }
       )
 
-      return documents
-        .map((d) => d.fileKey)
-        .filter((key): key is string => Boolean(key))
+      return softDeleted.count
     })
-
-    const cleanupWarnings: string[] = []
-    if (isMockStorageEnabled() && fileKeys.length > 0) {
-      const uniqueKeys = Array.from(new Set(fileKeys))
-      const stillReferenced = await db.document.findMany({
-        where: { fileKey: { in: uniqueKeys } },
-        select: { fileKey: true },
-      })
-      const sharedKeys = new Set(stillReferenced.map((r) => r.fileKey))
-      for (const key of uniqueKeys) {
-        if (!sharedKeys.has(key) && !deleteMockObject(key)) {
-          cleanupWarnings.push(`Temporary local mock object could not be removed for a discarded document.`)
-        }
-      }
-    }
 
     return Response.json({
       ok: true,
-      ...(cleanupWarnings.length > 0 ? { cleanupWarnings } : {}),
+      softDeletedDocumentCount: softDeletedCount,
     })
   })
 }

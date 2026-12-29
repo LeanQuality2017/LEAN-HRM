@@ -78,6 +78,7 @@ export async function GET(req: Request) {
             id: { in: resumeIds },
             ownerType: 'EXTERNAL_CANDIDATE',
             type: 'RESUME',
+            deletedAt: null,
           },
           select: { id: true, ownerId: true },
         })

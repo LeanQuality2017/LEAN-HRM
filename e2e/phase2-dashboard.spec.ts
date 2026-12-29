@@ -1,7 +1,7 @@
 // Phase 2 R-35 evidence: Operations Ledger /dashboard presentation across roles.
 // Reuses authenticated storageState from auth.setup.ts (no login loops).
 
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Phase 2 Operations Ledger /dashboard', () => {
   test.describe('HR view', () => {

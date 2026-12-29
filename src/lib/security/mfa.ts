@@ -33,9 +33,11 @@ export function getMfaEncryptionKey(env: Record<string, string | undefined> = pr
   if (/^[0-9a-fA-F]{64}$/.test(raw)) {
     return Buffer.from(raw, 'hex')
   }
-  const b64 = Buffer.from(raw, 'base64')
-  if (b64.length === ENC_KEY_BYTES) {
-    return b64
+  if (/^[A-Za-z0-9+/]{43}=$/.test(raw)) {
+    const b64 = Buffer.from(raw, 'base64')
+    if (b64.length === ENC_KEY_BYTES && b64.toString('base64') === raw) {
+      return b64
+    }
   }
   throw new Error('MFA_ENCRYPTION_KEY must be 32 bytes (64 hex chars or base64)')
 }

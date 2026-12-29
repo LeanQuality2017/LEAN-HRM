@@ -100,6 +100,9 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   '/api/audit': {
     GET: HR_ROLES,
   },
+  '/api/audit/archive': {
+    POST: [ROLES.SUPER_ADMIN],
+  },
   '/api/auth/[...nextauth]': {
     // NextAuth credential/session handler; handles sign-in before a session exists
     GET: 'PUBLIC',
@@ -135,6 +138,18 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   '/api/auth/reset-password': {
     // Unauthenticated password-reset completion endpoint using one-time token
     POST: 'PUBLIC',
+  },
+  '/api/auth/sessions': {
+    GET: STAFF_ROLES,
+  },
+  '/api/auth/sessions/[id]/revoke': {
+    POST: STAFF_ROLES,
+  },
+  '/api/auth/sessions/activity': {
+    POST: STAFF_ROLES,
+  },
+  '/api/auth/sessions/revoke-all': {
+    POST: STAFF_ROLES,
   },
   '/api/batches': {
     GET: HR_ROLES,
