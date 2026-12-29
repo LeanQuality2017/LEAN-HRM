@@ -60,7 +60,10 @@
     "zod": "^4.0.2"
   },
   "overrides": {
-    "deepmerge-ts": "^8.0.2"
+    "deepmerge-ts": "^8.0.2",
+    "@prisma/config@6.19.3": {
+      "effect": "3.22.1"
+    }
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
