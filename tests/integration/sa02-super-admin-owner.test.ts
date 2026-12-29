@@ -255,8 +255,10 @@ describe('SA-02 Independent Super Admin Owner Identity & Account Management (uni
     expect(metaJson).not.toContain(newOwnerPass)
     expect(metaJson).not.toContain(actorPass)
     expect(metaJson).not.toContain(owner1Db.passwordHash)
-    expect(JSON.parse(metaJson)).toMatchObject({
-      email: owner1Email,
+    expect(metaJson).not.toContain(owner1Email)
+    const parsedMeta = JSON.parse(metaJson) as Record<string, unknown>
+    expect(parsedMeta).not.toHaveProperty('email')
+    expect(parsedMeta).toMatchObject({
       role: ROLES.SUPER_ADMIN,
       independentOwner: true,
       mustChangePassword: true,

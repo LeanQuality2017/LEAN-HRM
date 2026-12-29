@@ -1,4 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+const mockEmailLogCreate = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/db', () => ({
+  db: {
+    emailLog: {
+      create: mockEmailLogCreate,
+    },
+  },
+}))
+
 import {
   renderPasswordResetEmail,
   renderEmployeeInviteEmail,
@@ -91,6 +101,10 @@ describe('Mailer Dispatcher (src/lib/mail.ts)', () => {
 
   afterEach(() => {
     process.env = originalEnv
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    mockEmailLogCreate.mockReset()
   })
 
   it('should detect when EMAIL_ENABLED is active', () => {
@@ -117,11 +131,90 @@ describe('Mailer Dispatcher (src/lib/mail.ts)', () => {
 
     expect(result.ok).toBe(true)
     expect(result.id).toBe('dev-noop')
-    expect(consoleSpy).toHaveBeenCalledWith(
-      expect.stringContaining('[EMAIL:DEV_NOOP] To: recipient@example.com')
-    )
+    expect(consoleSpy).toHaveBeenCalledTimes(1)
+    const logged = String(consoleSpy.mock.calls[0]?.[0] ?? '')
+    expect(logged).toContain('[EMAIL:DEV_NOOP] Recipients: 1 | Template: test')
+    expect(logged).not.toContain('recipient@example.com')
+    expect(logged).not.toContain('Dev Test Email')
 
     consoleSpy.mockRestore()
+  })
+
+  it('should redact sensitive values in EMAIL:LOG_ERROR', async () => {
+    process.env.EMAIL_ENABLED = 'false'
+    vi.stubEnv('NODE_ENV', 'development')
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockEmailLogCreate.mockRejectedValueOnce(
+      new Error('DB write failed postgres://user:superpass@localhost:5432/unihr token=secret123 alice@example.com')
+    )
+
+    const result = await sendMail({
+      to: 'alice@example.com',
+      subject: 'Private Subject',
+      html: '<p>Hi</p>',
+      template: 'passwordReset',
+    })
+
+    expect(result.ok).toBe(true)
+    expect(result.id).toBe('dev-noop')
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[EMAIL:LOG_ERROR]',
+      expect.objectContaining({
+        name: 'Error',
+        message: expect.stringContaining('DB write failed'),
+      })
+    )
+    const payload = errorSpy.mock.calls[0]?.[1] as { name?: string; message?: string }
+    expect(payload.message).not.toContain('superpass')
+    expect(payload.message).not.toContain('secret123')
+    expect(payload.message).not.toContain('alice@example.com')
+
+    logSpy.mockRestore()
+    errorSpy.mockRestore()
+  })
+
+  it('should redact sensitive values in EMAIL:EXCEPTION and persisted EmailLog error', async () => {
+    process.env.EMAIL_ENABLED = 'true'
+    process.env.RESEND_API_KEY = 'synthetic-resend-key'
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockEmailLogCreate.mockResolvedValueOnce({})
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValueOnce(
+        new Error('Network timeout postgres://user:dbsecret@host/db token=tok999 bob@example.com')
+      )
+    )
+
+    const result = await sendMail({
+      to: 'bob@example.com',
+      subject: 'Payslip',
+      html: '<p>Hi</p>',
+      template: 'payslipReady',
+    })
+
+    expect(result.ok).toBe(false)
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[EMAIL:EXCEPTION]',
+      expect.objectContaining({
+        name: 'Error',
+        message: expect.stringContaining('Network timeout'),
+      })
+    )
+    const payload = errorSpy.mock.calls[0]?.[1] as { name?: string; message?: string }
+    expect(payload.message).not.toContain('dbsecret')
+    expect(payload.message).not.toContain('tok999')
+    expect(payload.message).not.toContain('bob@example.com')
+
+    const persistedError = (
+      mockEmailLogCreate.mock.calls[0]?.[0] as { data?: { error?: string } }
+    )?.data?.error
+    expect(persistedError).toContain('Network timeout')
+    expect(persistedError).not.toContain('dbsecret')
+    expect(persistedError).not.toContain('tok999')
+    expect(persistedError).not.toContain('bob@example.com')
+
+    errorSpy.mockRestore()
   })
 })
 

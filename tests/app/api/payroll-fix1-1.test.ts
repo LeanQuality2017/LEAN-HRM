@@ -120,7 +120,7 @@ describe('FIX 1.1: PAID payroll immutability and separation of duties', () => {
     expect(json.error).toContain('approver cannot finalize a payroll run that includes their own employee record')
   })
 
-  it('allows SUPER_ADMIN to edit a PROCESSED payroll record and writes an audit log entry containing old and new amount values', async () => {
+  it('allows SUPER_ADMIN to edit a PROCESSED payroll record and writes a redacted audit log entry without salary values', async () => {
     const { PATCH } = await import('@/app/api/payroll/route')
     setAuthContext({ userId: 'usr_super', role: ROLES.SUPER_ADMIN, employeeId: null, name: 'Super Admin' })
 
@@ -165,14 +165,16 @@ describe('FIX 1.1: PAID payroll immutability and separation of duties', () => {
           action: 'PAYROLL_MANUAL_EDIT',
           entity: 'Payroll',
           entityId: 'pay_proc_1',
-          meta: expect.stringContaining('"basic":"50000.00"'),
         }),
       })
     )
     const callArgs = mockDb.auditLog.create.mock.calls[0][0]
     const parsedMeta = JSON.parse(callArgs.data.meta)
-    expect(parsedMeta.before.basic).toBe('50000.00')
-    expect(parsedMeta.after.basic).toBe('55000.00')
+    expect(parsedMeta.actorId).toBe('usr_super')
+    expect(parsedMeta.before).not.toHaveProperty('basic')
+    expect(parsedMeta.after).not.toHaveProperty('basic')
+    expect(callArgs.data.meta).not.toContain('50000.00')
+    expect(callArgs.data.meta).not.toContain('55000.00')
   })
 })
 

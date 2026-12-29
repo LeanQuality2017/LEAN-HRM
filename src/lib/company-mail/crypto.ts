@@ -12,14 +12,16 @@ function getEncryptionKey(): Buffer {
     throw new ApiError(500, 'Company Mail encryption key is not configured')
   }
 
-  // Support 64-char hex or base64-encoded 32-byte key
+  // Support 64-char hex or canonical 44-char base64-encoded 32-byte key
   if (/^[0-9a-fA-F]{64}$/.test(raw)) {
     return Buffer.from(raw, 'hex')
   }
 
-  const b64 = Buffer.from(raw, 'base64')
-  if (b64.length === KEY_BYTES) {
-    return b64
+  if (/^[A-Za-z0-9+/]{43}=$/.test(raw)) {
+    const b64 = Buffer.from(raw, 'base64')
+    if (b64.length === KEY_BYTES && b64.toString('base64') === raw) {
+      return b64
+    }
   }
 
   throw new ApiError(500, 'Company Mail encryption key must be 32 bytes (64 hex chars or base64)')

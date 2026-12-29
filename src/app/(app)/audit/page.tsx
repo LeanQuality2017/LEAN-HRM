@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic'
 
+import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
 import { AUDIT_ACTIONS } from '@/lib/constants'
@@ -15,44 +16,83 @@ export default async function AuditPage() {
   const { role, userId, administeredCompanyIds } = auth
   const isSuperAdmin = role === 'SUPER_ADMIN'
 
-  const where: Record<string, unknown> = {}
+  const andConditions: Prisma.AuditLogWhereInput[] = [{ archivedAt: null }]
 
   if (!isSuperAdmin) {
     if (administeredCompanyIds && administeredCompanyIds.length > 0) {
-      where.OR = [
-        { userId },
-        { user: { employee: { assignments: { some: { companyId: { in: administeredCompanyIds } } } } } },
-        { user: { companyScopes: { some: { companyId: { in: administeredCompanyIds } } } } },
-      ]
+      andConditions.push({
+        OR: [
+          { companyId: { in: administeredCompanyIds } },
+          {
+            AND: [
+              { companyId: null },
+              {
+                OR: [
+                  { userId },
+                  {
+                    user: {
+                      employee: {
+                        assignments: { some: { companyId: { in: administeredCompanyIds } } },
+                      },
+                    },
+                  },
+                  {
+                    user: {
+                      companyScopes: { some: { companyId: { in: administeredCompanyIds } } },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      })
     } else {
-      where.userId = userId
+      andConditions.push({
+        AND: [{ companyId: null }, { userId }],
+      })
     }
   }
 
   const canSeeSalaryAudit = canReadEmployeeSalary(role, administeredCompanyIds)
   if (!canSeeSalaryAudit) {
-    where.action = { not: { startsWith: 'PAYROLL_' } }
-    where.AND = [
+    andConditions.push(
+      { action: { not: { startsWith: 'PAYROLL_' } } },
       { action: { not: { startsWith: 'SALARY_' } } },
       { action: { not: { startsWith: 'EMPLOYEE_SALARY_' } } },
       { action: { not: { startsWith: 'FULL_AND_FINAL_' } } },
-    ]
-    where.entity = { notIn: [...HIDDEN_SALARY_AUDIT_ENTITIES] }
+      { entity: { notIn: [...HIDDEN_SALARY_AUDIT_ENTITIES] } }
+    )
   }
 
-  const usersWhere: Record<string, unknown> = isSuperAdmin
+  const where: Prisma.AuditLogWhereInput =
+    andConditions.length > 0 ? { AND: andConditions } : {}
+
+  const usersWhere: Prisma.UserWhereInput = isSuperAdmin
     ? {}
     : administeredCompanyIds && administeredCompanyIds.length > 0
       ? {
           OR: [
             { id: userId },
-            { employee: { assignments: { some: { companyId: { in: administeredCompanyIds } } } } },
-            { companyScopes: { some: { companyId: { in: administeredCompanyIds } } } },
+            {
+              employee: {
+                assignments: { some: { companyId: { in: administeredCompanyIds } } },
+              },
+            },
+            {
+              companyScopes: { some: { companyId: { in: administeredCompanyIds } } },
+            },
           ],
         }
       : { id: userId }
 
-  const [total, initialLogs, users] = await Promise.all([
+  const companiesWhere: Prisma.CompanyWhereInput = isSuperAdmin
+    ? {}
+    : administeredCompanyIds && administeredCompanyIds.length > 0
+      ? { id: { in: administeredCompanyIds } }
+      : { id: '__NONE__' }
+
+  const [total, initialLogs, users, companies] = await Promise.all([
     db.auditLog.count({ where }),
     db.auditLog.findMany({
       where,
@@ -67,11 +107,23 @@ export default async function AuditPage() {
             role: true,
           },
         },
+        company: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+          },
+        },
       },
     }),
     db.user.findMany({
       where: usersWhere,
       select: { id: true, name: true, email: true },
+      orderBy: { name: 'asc' },
+    }),
+    db.company.findMany({
+      where: companiesWhere,
+      select: { id: true, name: true, code: true },
       orderBy: { name: 'asc' },
     }),
   ])
@@ -84,6 +136,7 @@ export default async function AuditPage() {
       canSeeSalary: canSeeSalaryAudit,
     }) as string | null,
     createdAt: log.createdAt.toISOString(),
+    archivedAt: log.archivedAt ? log.archivedAt.toISOString() : null,
   }))
 
   const actions = Object.values(AUDIT_ACTIONS)
@@ -93,11 +146,18 @@ export default async function AuditPage() {
       <div>
         <h1 className="text-xl font-bold">Audit Log</h1>
         <p className="text-sm text-muted-foreground">
-          System activity, compliance tracking, and administrative mutation records
+          Company-scoped activity history, outcomes, and non-destructive archival records
         </p>
       </div>
 
-      <AuditView initialLogs={serializedLogs} initialTotal={total} users={users} actions={actions} />
+      <AuditView
+        initialLogs={serializedLogs}
+        initialTotal={total}
+        users={users}
+        companies={companies}
+        actions={actions}
+        canArchive={isSuperAdmin}
+      />
     </div>
   )
 }

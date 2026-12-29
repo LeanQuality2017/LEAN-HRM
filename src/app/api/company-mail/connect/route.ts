@@ -33,6 +33,8 @@ export async function POST(req: Request) {
     const region = getZohoRegion()
     const rawState = generateOAuthStateToken()
     const stateHash = hashOAuthState(rawState)
+    // Validate OAuth client configuration BEFORE persisting an OAuth state row
+    const authUrl = buildZohoAuthUrl(rawState, region)
     const now = new Date()
     const expiresAt = new Date(now.getTime() + OAUTH_STATE_TTL_MS)
 
@@ -47,8 +49,6 @@ export async function POST(req: Request) {
         expiresAt,
       },
     })
-
-    const authUrl = buildZohoAuthUrl(rawState, region)
 
     await logAudit(
       db,

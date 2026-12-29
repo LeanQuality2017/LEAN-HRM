@@ -132,7 +132,7 @@ describe('Payroll payment audit trail', () => {
     expect(json.error).toContain('Payment reference (UTR / cheque / voucher) is required when marking payroll as PAID')
   })
 
-  it('persists paymentMode, paymentReference, paidByUserId on PayrollRun + synced Payroll + PAYROLL_PAY audit metadata', async () => {
+  it('persists paymentMode, paymentReference, paidByUserId on PayrollRun + synced Payroll while redacting them from PAYROLL_PAY audit metadata', async () => {
     const { PATCH } = await import('@/app/api/payroll/route')
     setAuthContext({ userId: 'sa_1', role: ROLES.SUPER_ADMIN, employeeId: null, name: 'Super Admin' })
 
@@ -208,12 +208,16 @@ describe('Payroll payment audit trail', () => {
     )
     expect(payAuditCall).toBeDefined()
     const meta = JSON.parse((payAuditCall![0] as { data: { meta: string } }).data.meta)
-    expect(meta.paymentMode).toBe('UPI')
-    expect(meta.paymentReference).toBe('432198765432')
-    expect(meta.paidByUserId).toBe('sa_1')
+    expect(meta).not.toHaveProperty('paymentMode')
+    expect(meta).not.toHaveProperty('paymentReference')
+    expect(meta).not.toHaveProperty('paidByUserId')
+    expect(meta).not.toHaveProperty('totalNet')
+    expect(meta.actorId).toBe('sa_1')
+    expect(meta.month).toBe(10)
+    expect(meta.year).toBe(2026)
   })
 
-  it('persists paymentMode, paymentReference, paidByUserId on legacy Payroll + PAYROLL_PAY audit metadata', async () => {
+  it('persists paymentMode, paymentReference, paidByUserId on legacy Payroll while redacting payment and netPay values from PAYROLL_PAY audit metadata', async () => {
     const { PATCH } = await import('@/app/api/payroll/route')
     setAuthContext({ userId: 'sa_1', role: ROLES.SUPER_ADMIN, employeeId: null, name: 'Super Admin' })
 
@@ -282,9 +286,13 @@ describe('Payroll payment audit trail', () => {
     )
     expect(payAuditCall).toBeDefined()
     const meta = JSON.parse((payAuditCall![0] as { data: { meta: string } }).data.meta)
-    expect(meta.paymentMode).toBe('CASH')
-    expect(meta.paymentReference).toBe('CV-2026-0099')
-    expect(meta.paidByUserId).toBe('sa_1')
+    expect(meta).not.toHaveProperty('paymentMode')
+    expect(meta).not.toHaveProperty('paymentReference')
+    expect(meta).not.toHaveProperty('paidByUserId')
+    expect(meta).not.toHaveProperty('netPay')
+    expect(meta.actorId).toBe('sa_1')
+    expect(meta.month).toBe(10)
+    expect(meta.year).toBe(2026)
   })
 
   it('does NOT require paymentMode or paymentReference for LOCKED or PROCESSED transitions', async () => {

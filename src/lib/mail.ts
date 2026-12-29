@@ -2,6 +2,7 @@
 // Includes no-op dev mode when process.env.EMAIL_ENABLED !== 'true'
 
 import { db } from '@/lib/db'
+import { redactErrorForLog, redactSensitiveText } from '@/lib/log-safe'
 import {
   renderPasswordResetEmail,
   renderEmployeeInviteEmail,
@@ -37,7 +38,8 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
 
   // DEV / CI NO-OP MODE: If EMAIL_ENABLED is not 'true', log and succeed without external network calls
   if (!isEmailEnabled()) {
-    console.log(`[EMAIL:DEV_NOOP] To: ${toStr} | Subject: "${options.subject}" | Template: ${options.template || 'generic'}`)
+    const toCount = recipients.length
+    console.log(`[EMAIL:DEV_NOOP] Recipients: ${toCount} | Template: ${options.template || 'GENERIC'}`)
     if (process.env.NODE_ENV !== 'test') {
       try {
         await db.emailLog.create({
@@ -50,7 +52,7 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
           },
         })
       } catch (err) {
-        console.error('[EMAIL:LOG_ERROR]', err)
+        console.error('[EMAIL:LOG_ERROR]', redactErrorForLog(err))
       }
     }
     return { ok: true, id: 'dev-noop' }
@@ -102,7 +104,7 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
           subject: options.subject,
           template: options.template ?? null,
           status: 'FAILED',
-          error: errMessage,
+          error: redactSensitiveText(errMessage),
         },
       }).catch(() => {})
 
@@ -126,14 +128,14 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
     return { ok: true, id: emailId }
   } catch (error) {
     const errStr = error instanceof Error ? error.message : String(error)
-    console.error('[EMAIL:EXCEPTION]', errStr)
+    console.error('[EMAIL:EXCEPTION]', redactErrorForLog(error))
     await db.emailLog.create({
       data: {
         to: toStr,
         subject: options.subject,
         template: options.template ?? null,
         status: 'FAILED',
-        error: errStr,
+        error: redactSensitiveText(errStr),
       },
     }).catch(() => {})
 
