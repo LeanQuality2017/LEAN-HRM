@@ -16,6 +16,9 @@ type MockDbUser = {
 } | null
 
 let mockDbUser: MockDbUser = null
+let mockUserFindUniqueError: Error | null = null
+let mockUserFindUniqueHandler: (() => Promise<MockDbUser>) | null = null
+let mockUserSessionFindUniqueError: Error | null = null
 let mockIncomingCookies = new Map<string, string>()
 let mockIncomingHeaders = new Headers()
 
@@ -47,11 +50,22 @@ vi.mock('next/headers', () => ({
 vi.mock('@/lib/db', () => ({
   db: {
     user: {
-      findUnique: vi.fn(async () => mockDbUser),
+      findUnique: vi.fn(async () => {
+        if (mockUserFindUniqueHandler) {
+          return mockUserFindUniqueHandler()
+        }
+        if (mockUserFindUniqueError) {
+          throw mockUserFindUniqueError
+        }
+        return mockDbUser
+      }),
     },
     userSession: {
-      findUnique: vi.fn(async () =>
-        mockDbUser
+      findUnique: vi.fn(async () => {
+        if (mockUserSessionFindUniqueError) {
+          throw mockUserSessionFindUniqueError
+        }
+        return mockDbUser
           ? {
               id: 'sess-mock-1',
               userId: mockDbUser.id,
@@ -61,7 +75,7 @@ vi.mock('@/lib/db', () => ({
               revokedAt: null,
             }
           : null
-      ),
+      }),
       updateMany: vi.fn(async () => ({ count: 0 })),
     },
   },
@@ -150,6 +164,9 @@ afterEach(() => {
     entry.exports = originalNextHeadersMod
   }
   mockDbUser = null
+  mockUserFindUniqueError = null
+  mockUserFindUniqueHandler = null
+  mockUserSessionFindUniqueError = null
   mockIncomingCookies = new Map()
   mockIncomingHeaders = new Headers()
   vi.unstubAllEnvs()
@@ -500,5 +517,170 @@ describe('OPT-03B.2C secure session cookie policy and revocation (OPT03-A01b)', 
     })
     expect(rrlGet.status).toBe(404)
     expect(rrlPost.status).toBe(404)
+  })
+
+  it('fails closed with HTTP 503 and no cookie clearing on transient DB errors during GET/POST /api/auth/session, then recovers', async () => {
+    const secret = crypto.randomBytes(32).toString('hex')
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('NEXTAUTH_URL', 'https://hrms.example.com')
+    vi.stubEnv('NEXTAUTH_SECRET', secret)
+
+    const { GET, POST } = await import('@/app/api/auth/[...nextauth]/route')
+    const validJwt = await encodeNextAuthJwt({
+      secret,
+      token: {
+        sub: 'user-transient-1',
+        role: 'EMPLOYEE',
+        tokenVersion: 1,
+        name: 'Synth User',
+        email: 'synth@unihr.test',
+        mfaVerified: false,
+        sid: 'mock-active-session-token-transient',
+      },
+      maxAge: 12 * 60 * 60,
+    })
+
+    const activeUser: NonNullable<MockDbUser> = {
+      id: 'user-transient-1',
+      email: 'synth@unihr.test',
+      name: 'Synth User',
+      role: 'EMPLOYEE',
+      isActive: true,
+      tokenVersion: 1,
+      mustChangePassword: false,
+      employee: { id: 'emp-1', employeeCode: 'EMP-1' },
+    }
+    mockDbUser = activeUser
+
+    // 1. Transient user lookup DB error (must NOT leak secrets or emit Max-Age=0)
+    const dbErr = Object.assign(
+      new Error('Can\'t reach database server postgres://secret:pw@db:5432/prod'),
+      { code: 'P1001' }
+    )
+    mockUserFindUniqueError = dbErr
+    const res1 = await GET(
+      makeReq('https://hrms.example.com/api/auth/session', new Map([['__Secure-next-auth.session-token', validJwt]])),
+      { params: Promise.resolve({ nextauth: ['session'] }) }
+    )
+    expect(res1.status).toBe(503)
+    expect(res1.headers.get('cache-control')).toContain('no-store')
+    expect(res1.headers.getSetCookie()).toEqual([])
+    const text1 = await res1.text()
+    expect(text1).not.toContain('secret')
+    expect(text1).not.toContain('mock-active-session-token-transient')
+    const body1 = JSON.parse(text1) as { user?: unknown; code?: string }
+    expect(body1.user).toBeUndefined()
+    expect(body1.code).toBe('SESSION_UNAVAILABLE')
+
+    // 2. Transient userSession lookup DB error (must NOT emit Max-Age=0)
+    mockUserFindUniqueError = null
+    mockUserSessionFindUniqueError = new Error('Query timeout')
+    const res2 = await GET(
+      makeReq('https://hrms.example.com/api/auth/session', new Map([['__Secure-next-auth.session-token', validJwt]])),
+      { params: Promise.resolve({ nextauth: ['session'] }) }
+    )
+    expect(res2.status).toBe(503)
+    expect(res2.headers.get('cache-control')).toContain('no-store')
+    expect(res2.headers.getSetCookie()).toEqual([])
+    const body2 = (await res2.json()) as { user?: unknown; code?: string }
+    expect(body2.user).toBeUndefined()
+    expect(body2.code).toBe('SESSION_UNAVAILABLE')
+
+    // 3. Recovery: next request succeeds with valid session once DB recovers
+    mockUserSessionFindUniqueError = null
+    const recoveredRes = await GET(
+      makeReq('https://hrms.example.com/api/auth/session', new Map([['__Secure-next-auth.session-token', validJwt]])),
+      { params: Promise.resolve({ nextauth: ['session'] }) }
+    )
+    expect(recoveredRes.status).toBe(200)
+    expect(recoveredRes.headers.get('cache-control')).toContain('no-store')
+    const recoveredBody = (await recoveredRes.json()) as { user?: { id?: string } }
+    expect(recoveredBody.user?.id).toBe('user-transient-1')
+
+    // 4. POST /api/auth/session (trigger=update) transient DB error -> 503 with zero cookie clears
+    const csrfRes = await GET(makeReq('https://hrms.example.com/api/auth/csrf', new Map()), {
+      params: Promise.resolve({ nextauth: ['csrf'] }),
+    })
+    const csrfBody = (await csrfRes.json()) as { csrfToken: string }
+    const csrfCookieRaw = csrfRes.headers.getSetCookie().find((c) => c.startsWith('__Host-next-auth.csrf-token='))!
+    const csrfCookieValue = decodeURIComponent(csrfCookieRaw.split(';', 1)[0].split('=').slice(1).join('='))
+    mockUserFindUniqueError = new Error('Connection reset')
+    const updateRes = await POST(
+      makeReq(
+        'https://hrms.example.com/api/auth/session',
+        new Map([
+          ['__Host-next-auth.csrf-token', csrfCookieValue],
+          ['__Secure-next-auth.session-token', validJwt],
+        ]),
+        {
+          method: 'POST',
+          contentType: 'application/json',
+          body: JSON.stringify({ csrfToken: csrfBody.csrfToken, data: {} }),
+        }
+      ),
+      { params: Promise.resolve({ nextauth: ['session'] }) }
+    )
+    expect(updateRes.status).toBe(503)
+    expect(updateRes.headers.get('cache-control')).toContain('no-store')
+    expect(updateRes.headers.getSetCookie()).toEqual([])
+    const updateBody = (await updateRes.json()) as { user?: unknown; code?: string }
+    expect(updateBody.user).toBeUndefined()
+    expect(updateBody.code).toBe('SESSION_UNAVAILABLE')
+  })
+
+  it('isolates transient DB error state per concurrent request via AsyncLocalStorage', async () => {
+    const secret = crypto.randomBytes(32).toString('hex')
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('NEXTAUTH_URL', 'https://hrms.example.com')
+    vi.stubEnv('NEXTAUTH_SECRET', secret)
+
+    const { GET } = await import('@/app/api/auth/[...nextauth]/route')
+    const validJwt = await encodeNextAuthJwt({
+      secret,
+      token: {
+        sub: 'user-conc-1',
+        role: 'EMPLOYEE',
+        tokenVersion: 1,
+        name: 'Synth User',
+        email: 'synth@unihr.test',
+        mfaVerified: false,
+        sid: 'mock-active-session-token-conc',
+      },
+      maxAge: 12 * 60 * 60,
+    })
+    const activeUser: NonNullable<MockDbUser> = {
+      id: 'user-conc-1',
+      email: 'synth@unihr.test',
+      name: 'Synth User',
+      role: 'EMPLOYEE',
+      isActive: true,
+      tokenVersion: 1,
+      mustChangePassword: false,
+      employee: { id: 'emp-1', employeeCode: 'EMP-1' },
+    }
+    mockDbUser = activeUser
+
+    let calls = 0
+    mockUserFindUniqueHandler = async () => {
+      const idx = ++calls
+      await new Promise((resolve) => setTimeout(resolve, idx === 1 ? 25 : 5))
+      if (idx === 1) {
+        throw new Error('Transient pool timeout')
+      }
+      return activeUser
+    }
+
+    const req = () =>
+      makeReq('https://hrms.example.com/api/auth/session', new Map([['__Secure-next-auth.session-token', validJwt]]))
+    const [failedRes, okRes] = await Promise.all([
+      GET(req(), { params: Promise.resolve({ nextauth: ['session'] }) }),
+      GET(req(), { params: Promise.resolve({ nextauth: ['session'] }) }),
+    ])
+
+    expect(failedRes.status).toBe(503)
+    expect(failedRes.headers.getSetCookie()).toEqual([])
+    expect(okRes.status).toBe(200)
+    const okBody = (await okRes.json()) as { user?: { id?: string } }
+    expect(okBody.user?.id).toBe('user-conc-1')
   })
 })

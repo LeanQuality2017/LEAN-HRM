@@ -122,8 +122,9 @@ Observed during PR #61 (`OPT-02.3`) full uninterrupted Playwright run (`--worker
 
 | Test | Failure Mode | Classification | Recommended Future Task |
 | --- | --- | :---: | --- |
-| `e2e/e07-lifecycle-management.spec.ts:124` | `1440px` `60s` login redirect timeout (intermittent under full sequential suite load). | **Flaky E2E** (pre-existing) | Diagnose login redirect / session cleanup timing without blanket timeout increases. |
-| `e2e/play01-payroll-visual.spec.ts:424` | `20s` `Confirm & Submit` `toBeHidden()` timeout (intermittent under full sequential suite load). | **Flaky E2E** (pre-existing) | Trace payroll submission completion & modal unmount condition deterministically. |
+| `e2e/e07-lifecycle-management.spec.ts:124` | `1440px` `60s` login redirect timeout (intermittent under full sequential suite load). | **Resolved (`CI-62B`)** | Hardened via Phase 1 login/auth fixes + `e2e/ui-login.ts`; verified **3/3 consecutive (`36/36`)** and full uninterrupted Playwright (`184/185`, `e07` PASS at `1440px`/`390px`, `0` retries). |
+| `e2e/play01-payroll-visual.spec.ts:424` | `20s` `Confirm & Submit` `toBeHidden()` timeout (intermittent under full sequential suite load). | **Flaky E2E** (pre-existing) | Passed in `CI-62B` full run (`2.9m`); trace payroll submission completion & modal unmount condition if it recurs. |
+| `e2e/salary-zone.spec.ts:151` | `First-login welcome guide` (`[data-onboarding-dialog]`) rendered after one-shot `isVisible()` check at `:143-147` and intercepted click on `View SalaryZone` (`CI-62B` full run `184/185`, unrelated to auth/login). | **Flaky E2E** (pre-existing, `OPT-06`) | Wait/dismiss `[data-onboarding-dialog]` deterministically in `salary-zone.spec.ts` or scope welcome guide timing separately. |
 
 ---
 

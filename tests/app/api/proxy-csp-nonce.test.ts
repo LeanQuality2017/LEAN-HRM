@@ -155,7 +155,7 @@ describe('OPT-03B.2B CSP nonce generation and policy enforcement (OPT03-A01a)', 
     const rootLayout = fs.readFileSync(path.resolve(process.cwd(), 'src/app/layout.tsx'), 'utf8')
     expect(rootLayout).toMatch(/export\s+const\s+dynamic\s*=\s*['"]force-dynamic['"]/)
     expect(rootLayout).toContain('get("x-nonce")')
-    expect(rootLayout).toContain('<Providers nonce={nonce}>')
+    expect(rootLayout).toMatch(/<Providers\b[^>]*\bnonce=\{nonce\}/)
 
     const providers = fs.readFileSync(path.resolve(process.cwd(), 'src/components/providers.tsx'), 'utf8')
     expect(providers).toContain('nonce={nonce}')

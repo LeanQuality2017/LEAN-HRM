@@ -6,7 +6,8 @@ import {
   type BrowserContext,
   type BrowserContextOptions,
 } from '@playwright/test'
-import { resolvePlaywrightBaseUrl } from './test-env'
+import { PrismaClient } from '@prisma/client'
+import { resolveAndEnforceTestDbEnv, resolvePlaywrightBaseUrl } from './test-env'
 
 export const E2E_ROLE_PASSWORD = process.env.E2E_ROLE_PASSWORD || 'UniHR@2026'
 export const AUTH_DIR = path.resolve(process.cwd(), '.playwright/auth')
@@ -63,24 +64,76 @@ function getEffectiveBaseUrl(explicitBaseUrl?: string): string {
   return resolvePlaywrightBaseUrl().baseUrl
 }
 
+export interface FreshRoleSession {
+  storageState: StorageStateValue
+  sessionId: string | null
+}
+
+/**
+ * Deletes ONLY the explicitly tracked test-owned UserSession IDs from unihr_test.
+ * Idempotent: already-revoked or cascade-deleted IDs are safely ignored.
+ */
+export async function deleteOwnedTestSessions(
+  sessionIds: ReadonlyArray<string | null | undefined>
+): Promise<number> {
+  const uniqueIds = Array.from(
+    new Set(
+      sessionIds
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter((id) => id.length > 0)
+    )
+  )
+  if (uniqueIds.length === 0) return 0
+
+  const dbUrl = resolveAndEnforceTestDbEnv().url
+  const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } })
+  try {
+    const result = await prisma.userSession.deleteMany({
+      where: { id: { in: uniqueIds } },
+    })
+    return result.count
+  } finally {
+    await prisma.$disconnect()
+  }
+}
+
+function hasErrorOrCsrfUrlParam(rawUrl: string | undefined, baseUrl: string): {
+  hasErrorParam: boolean
+  hasCsrfParam: boolean
+} {
+  if (!rawUrl) return { hasErrorParam: false, hasCsrfParam: false }
+  try {
+    const parsed = new URL(rawUrl, baseUrl)
+    return {
+      hasErrorParam: parsed.searchParams.has('error'),
+      hasCsrfParam: parsed.searchParams.get('csrf') === 'true',
+    }
+  } catch {
+    return {
+      hasErrorParam: /(?:^|[?&])error=/.test(rawUrl),
+      hasCsrfParam: /(?:^|[?&])csrf=true(?:&|$)/.test(rawUrl),
+    }
+  }
+}
+
 /**
  * Performs a real fresh NextAuth credentials sign-in and returns an isolated storageState
- * backed by its own PostgreSQL UserSession row (never reads/mutates shared `.playwright/auth/*.json`
- * and never sends artificial keep-alive requests).
+ * plus the exact PostgreSQL UserSession ID so callers can clean up only owned sessions.
  */
-export async function createFreshRoleStorageState(
+export async function createFreshRoleSession(
   baseUrl: string | undefined,
   roleOrStorageState: RoleKey | string
-): Promise<StorageStateValue> {
+): Promise<FreshRoleSession> {
   const account = resolveRoleAccount(roleOrStorageState)
   const targetBaseUrl = getEffectiveBaseUrl(baseUrl)
   const api = await request.newContext({ baseURL: targetBaseUrl })
+  let createdSessionId: string | null = null
 
   try {
     const csrfRes = await api.get('/api/auth/csrf')
     if (!csrfRes.ok()) {
       throw new Error(
-        `Failed to fetch CSRF token for ${account.email} (${csrfRes.status()} at ${targetBaseUrl})`
+        `Failed to fetch CSRF token for ${account.email} (status=${csrfRes.status()} at ${targetBaseUrl})`
       )
     }
     const csrfJson = (await csrfRes.json()) as { csrfToken?: string }
@@ -97,16 +150,26 @@ export async function createFreshRoleStorageState(
         redirect: 'false',
       },
     })
-    if (!callbackRes.ok()) {
+    const callbackJson = (await callbackRes.json().catch(() => ({}))) as {
+      url?: string
+      error?: string
+    }
+    const urlFlags = hasErrorOrCsrfUrlParam(callbackJson.url, targetBaseUrl)
+    if (
+      callbackRes.status() !== 200 ||
+      Boolean(callbackJson.error) ||
+      urlFlags.hasErrorParam ||
+      urlFlags.hasCsrfParam
+    ) {
       throw new Error(
-        `Fresh E2E sign-in failed for ${account.email} (${callbackRes.status()} at ${targetBaseUrl})`
+        `Fresh E2E sign-in failed for ${account.email} (status=${callbackRes.status()}, hasErrorParam=${urlFlags.hasErrorParam}, hasCsrfParam=${urlFlags.hasCsrfParam})`
       )
     }
 
     const sessionRes = await api.get('/api/auth/session')
     if (!sessionRes.ok()) {
       throw new Error(
-        `Failed to verify fresh E2E session for ${account.email} (${sessionRes.status()})`
+        `Failed to verify fresh E2E session for ${account.email} (status=${sessionRes.status()})`
       )
     }
     const sessionJson = (await sessionRes.json().catch(() => ({}))) as {
@@ -118,10 +181,41 @@ export async function createFreshRoleStorageState(
       )
     }
 
-    return await api.storageState()
+    // Read-only lookup: never updates lastActivityAt.
+    const sessionsRes = await api.get('/api/auth/sessions')
+    if (sessionsRes.ok()) {
+      const sessionsJson = (await sessionsRes.json().catch(() => ({}))) as {
+        ok?: boolean
+        data?: { currentSession?: { sessionId?: string } | null }
+      }
+      createdSessionId = sessionsJson.data?.currentSession?.sessionId ?? null
+    }
+
+    return {
+      storageState: await api.storageState(),
+      sessionId: createdSessionId,
+    }
+  } catch (err) {
+    if (createdSessionId) {
+      await deleteOwnedTestSessions([createdSessionId]).catch(() => {})
+    }
+    throw err
   } finally {
     await api.dispose()
   }
+}
+
+/**
+ * Performs a real fresh NextAuth credentials sign-in and returns an isolated storageState
+ * backed by its own PostgreSQL UserSession row (never reads/mutates shared `.playwright/auth/*.json`
+ * and never sends artificial keep-alive requests).
+ */
+export async function createFreshRoleStorageState(
+  baseUrl: string | undefined,
+  roleOrStorageState: RoleKey | string
+): Promise<StorageStateValue> {
+  const { storageState } = await createFreshRoleSession(baseUrl, roleOrStorageState)
+  return storageState
 }
 
 /**

@@ -1,5 +1,9 @@
 import { test as base, expect } from '@playwright/test'
-import { createFreshRoleStorageState, resolveRoleKeyFromStorageState } from './role-auth'
+import {
+  createFreshRoleSession,
+  deleteOwnedTestSessions,
+  resolveRoleKeyFromStorageState,
+} from './role-auth'
 
 /**
  * Shared Playwright test fixture that isolates `.playwright/auth/<role>.json` usages.
@@ -9,16 +13,18 @@ import { createFreshRoleStorageState, resolveRoleKeyFromStorageState } from './r
  * option fixtures with the static option value). Overriding `context` guarantees EVERY
  * `test.use({ storageState: '.playwright/auth/<role>.json' })` test receives a brand-new
  * isolated UserSession via NextAuth credentials rather than sharing a long-lived session
- * file across tests. Real 30-minute inactivity expiry, 12-hour absolute cap, MFA, network
- * restrictions, and server-side revocation remain completely untouched with zero keep-alive
- * requests.
+ * file across tests, and deletes ONLY that exact test-owned UserSession ID in `finally`.
+ * Real 30-minute inactivity expiry, 12-hour absolute cap, MFA, network restrictions, and
+ * server-side revocation remain completely untouched with zero keep-alive requests.
  */
 export const test = base.extend({
   context: async ({ browser, storageState, contextOptions, baseURL }, provide) => {
-    const resolvedState =
-      typeof storageState === 'string' && resolveRoleKeyFromStorageState(storageState)
-        ? await createFreshRoleStorageState(baseURL, storageState)
-        : storageState
+    const usesRoleState =
+      typeof storageState === 'string' && resolveRoleKeyFromStorageState(storageState) !== null
+    const freshSession = usesRoleState
+      ? await createFreshRoleSession(baseURL, storageState)
+      : null
+    const resolvedState = freshSession ? freshSession.storageState : storageState
     const context = await browser.newContext({
       ...contextOptions,
       ...(resolvedState !== undefined ? { storageState: resolvedState } : {}),
@@ -26,7 +32,13 @@ export const test = base.extend({
     try {
       await provide(context)
     } finally {
-      await context.close()
+      try {
+        await context.close()
+      } finally {
+        if (freshSession?.sessionId) {
+          await deleteOwnedTestSessions([freshSession.sessionId])
+        }
+      }
     }
   },
 })

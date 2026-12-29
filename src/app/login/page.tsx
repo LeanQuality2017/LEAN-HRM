@@ -1,10 +1,9 @@
 'use client'
 
-import { Suspense, useState } from 'react'
-import { signIn, getSession } from 'next-auth/react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useRef, useState, useSyncExternalStore } from 'react'
+import { signIn, type SignInResponse } from 'next-auth/react'
+import { useSearchParams } from 'next/navigation'
 import Image from 'next/image'
-import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,10 +11,62 @@ import { toast } from '@/hooks/use-toast'
 import { Loader2, AlertCircle } from 'lucide-react'
 import { clearOnboardingSnoozeKeys } from '@/lib/tutorial/onboarding'
 
+const DEFAULT_CALLBACK_PATH = '/dashboard'
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
+const emptySubscribe = () => () => {}
+const getHydratedSnapshot = () => true
+const getServerHydratedSnapshot = () => false
+
+function resolveSafeCallbackPath(raw: string | null | undefined): string {
+  if (!raw || typeof raw !== 'string') return DEFAULT_CALLBACK_PATH
+  const candidate = raw.trim()
+  if (!candidate.startsWith('/') || candidate.startsWith('//')) return DEFAULT_CALLBACK_PATH
+  if (candidate.includes('\\') || CONTROL_CHAR_RE.test(candidate)) return DEFAULT_CALLBACK_PATH
+  try {
+    const decoded = decodeURIComponent(candidate)
+    if (decoded.startsWith('//') || decoded.includes('\\') || CONTROL_CHAR_RE.test(decoded)) {
+      return DEFAULT_CALLBACK_PATH
+    }
+    const parsed = new URL(candidate, 'http://localhost')
+    if (parsed.origin !== 'http://localhost' || !parsed.pathname.startsWith('/')) {
+      return DEFAULT_CALLBACK_PATH
+    }
+    if (
+      parsed.pathname === '/' ||
+      parsed.pathname === '/login' ||
+      parsed.pathname.startsWith('/login/') ||
+      parsed.pathname === '/api' ||
+      parsed.pathname.startsWith('/api/')
+    ) {
+      return DEFAULT_CALLBACK_PATH
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`
+  } catch {
+    return DEFAULT_CALLBACK_PATH
+  }
+}
+
+function isCsrfFailureUrl(url: string | null | undefined): boolean {
+  if (!url) return false
+  try {
+    const base = typeof window !== 'undefined' ? window.location.origin : 'http://localhost'
+    const parsed = new URL(url, base)
+    return parsed.searchParams.get('csrf') === 'true'
+  } catch {
+    return url.includes('csrf=true')
+  }
+}
+
 function LoginForm() {
-  const router = useRouter()
   const searchParams = useSearchParams()
   const initialError = searchParams?.get('error')
+  const callbackTarget = resolveSafeCallbackPath(searchParams?.get('callbackUrl'))
+  const hydrated = useSyncExternalStore(
+    emptySubscribe,
+    getHydratedSnapshot,
+    getServerHydratedSnapshot
+  )
+  const submittingRef = useRef(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [mfaRequired, setMfaRequired] = useState(false)
@@ -35,45 +86,89 @@ function LoginForm() {
             : null
   )
 
+  function failSubmit(message: string, toastTitle = 'Login failed', toastDescription = message) {
+    submittingRef.current = false
+    setLoading(false)
+    setErrorMessage(message)
+    toast({ title: toastTitle, description: toastDescription, variant: 'destructive' })
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (!hydrated || submittingRef.current) return
+    submittingRef.current = true
     setLoading(true)
     setErrorMessage(null)
-    const res = await signIn('credentials', {
-      email,
-      password,
-      ...(mfaRequired
-        ? useRecoveryCode
-          ? { recoveryCode }
-          : { totpCode }
-        : {}),
-      redirect: false,
-    })
-    setLoading(false)
-    if (res?.error) {
+
+    let res: SignInResponse | undefined
+    try {
+      res = await signIn('credentials', {
+        email,
+        password,
+        ...(mfaRequired
+          ? useRecoveryCode
+            ? { recoveryCode }
+            : { totpCode }
+          : {}),
+        callbackUrl: callbackTarget,
+        redirect: false,
+      })
+    } catch {
+      failSubmit('Unable to sign in right now. Please try again.')
+      return
+    }
+
+    if (!res) {
+      failSubmit('Unable to sign in right now. Please try again.')
+      return
+    }
+
+    if (isCsrfFailureUrl(res.url)) {
+      failSubmit('Your sign-in request expired or could not be verified. Please try again.')
+      return
+    }
+
+    if (res.error) {
       if (res.error === 'MFA_REQUIRED' || res.error.includes('MFA_REQUIRED')) {
+        submittingRef.current = false
+        setLoading(false)
         setMfaRequired(true)
         setErrorMessage('Enter the 6-digit code from your authenticator app to continue.')
         return
       }
       if (res.error === 'MFA_INVALID' || res.error.includes('MFA_INVALID')) {
+        submittingRef.current = false
+        setLoading(false)
         setMfaRequired(true)
         setErrorMessage('Invalid or expired verification code. Try again.')
         return
       }
       if (res.error === 'Too many attempts, try again later' || res.error.includes('Too many attempts')) {
-        setErrorMessage('Too many attempts, try again later')
-        toast({ title: 'Too many attempts, try again later', description: 'Account locked due to multiple failed attempts.', variant: 'destructive' })
-      } else {
-        setErrorMessage('Invalid email or password, or sign-in is not permitted from this network.')
-        toast({ title: 'Login failed', description: 'Invalid email or password, or sign-in is not permitted from this network.', variant: 'destructive' })
+        failSubmit(
+          'Too many attempts, try again later',
+          'Too many attempts, try again later',
+          'Account locked due to multiple failed attempts.'
+        )
+        return
       }
-    } else {
+      failSubmit('Invalid email or password, or sign-in is not permitted from this network.')
+      return
+    }
+
+    if (!res.ok || (typeof res.status === 'number' && res.status >= 400)) {
+      if (res.status === 503) {
+        failSubmit('Unable to sign in right now. Please try again.')
+        return
+      }
+      failSubmit('Invalid email or password, or sign-in is not permitted from this network.')
+      return
+    }
+
+    try {
       clearOnboardingSnoozeKeys(typeof window !== 'undefined' ? window.sessionStorage : null)
-      const session = await getSession()
-      void session
-      router.push('/dashboard')
-      router.refresh()
+      window.location.assign(callbackTarget)
+    } catch {
+      failSubmit('Unable to complete sign-in navigation. Please try again.')
     }
   }
 
@@ -267,7 +362,7 @@ function LoginForm() {
             <div className="login-field-submit pt-1">
               <Button
                 type="submit"
-                disabled={loading}
+                disabled={!hydrated || loading}
                 className="w-full rounded-lg min-h-11 text-[0.9375rem] font-medium
                            bg-primary text-primary-foreground hover:bg-primary/90
                            focus-visible:ring-2 focus-visible:ring-ring

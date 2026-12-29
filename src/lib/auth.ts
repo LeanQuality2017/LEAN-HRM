@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { NextAuthOptions } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import { db } from '@/lib/db'
@@ -40,6 +41,37 @@ const LEGACY_PERSON_NAMES = [
   'Deepak Menon',
   'Farhana Khan',
 ]
+
+export interface SessionValidationState {
+  transientError: boolean
+}
+
+const sessionErrorStorage = new AsyncLocalStorage<SessionValidationState>()
+
+export class SessionValidationUnavailableError extends Error {
+  constructor() {
+    super('Session validation temporarily unavailable')
+    this.name = 'SessionValidationUnavailableError'
+  }
+}
+
+export function isSessionValidationUnavailableError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'SessionValidationUnavailableError'
+}
+
+export function runWithSessionErrorTracking<T>(
+  fn: (state: SessionValidationState) => Promise<T>
+): Promise<T> {
+  const state: SessionValidationState = { transientError: false }
+  return sessionErrorStorage.run(state, () => fn(state))
+}
+
+function markTransientSessionError(): void {
+  const store = sessionErrorStorage.getStore()
+  if (store) {
+    store.transientError = true
+  }
+}
 
 export const authOptions: NextAuthOptions = {
   session: { strategy: 'jwt', maxAge: SESSION_ABSOLUTE_TIMEOUT_SECONDS },
@@ -196,17 +228,23 @@ export const authOptions: NextAuthOptions = {
         token.name = ROLE_LABELS[token.role as string] ?? 'User'
       }
       if (trigger === 'update') {
-        const dbUser = await db.user.findUnique({
-          where: { id: token.sub ?? '' },
-          select: {
-            name: true,
-            role: true,
-            isActive: true,
-            tokenVersion: true,
-            mustChangePassword: true,
-            employee: { select: { id: true, employeeCode: true } },
-          },
-        })
+        let dbUser
+        try {
+          dbUser = await db.user.findUnique({
+            where: { id: token.sub ?? '' },
+            select: {
+              name: true,
+              role: true,
+              isActive: true,
+              tokenVersion: true,
+              mustChangePassword: true,
+              employee: { select: { id: true, employeeCode: true } },
+            },
+          })
+        } catch {
+          markTransientSessionError()
+          throw new SessionValidationUnavailableError()
+        }
         if (dbUser && dbUser.isActive && dbUser.tokenVersion === token.tokenVersion) {
           token.name = dbUser.name
           token.role = dbUser.role
@@ -227,14 +265,21 @@ export const authOptions: NextAuthOptions = {
       ) {
         return { expires: session.expires } as typeof session
       }
-      const liveUser = await db.user.findUnique({
-        where: { id: token.sub },
-        select: { isActive: true, tokenVersion: true, role: true, mustChangePassword: true },
-      })
-      if (!liveUser || !liveUser.isActive || liveUser.tokenVersion !== token.tokenVersion) {
-        return { expires: session.expires } as typeof session
+      let liveUser
+      let sessionCheck
+      try {
+        liveUser = await db.user.findUnique({
+          where: { id: token.sub },
+          select: { isActive: true, tokenVersion: true, role: true, mustChangePassword: true },
+        })
+        if (!liveUser || !liveUser.isActive || liveUser.tokenVersion !== token.tokenVersion) {
+          return { expires: session.expires } as typeof session
+        }
+        sessionCheck = await validateUserSessionByToken(token.sid, token.sub)
+      } catch {
+        markTransientSessionError()
+        throw new SessionValidationUnavailableError()
       }
-      const sessionCheck = await validateUserSessionByToken(token.sid, token.sub)
       if (!sessionCheck.valid || !sessionCheck.meta || !sessionCheck.sessionRecordId) {
         return { expires: session.expires } as typeof session
       }

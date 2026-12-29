@@ -1,6 +1,10 @@
 import NextAuth from 'next-auth'
 import { getToken } from 'next-auth/jwt'
-import { authOptions } from '@/lib/auth'
+import {
+  authOptions,
+  isSessionValidationUnavailableError,
+  runWithSessionErrorTracking,
+} from '@/lib/auth'
 import { revokeUserSessionByToken } from '@/lib/security/session-service'
 
 const handler = NextAuth(authOptions)
@@ -99,11 +103,53 @@ async function preventRevokedSessionCookieRefresh(
   return new Response(bodyText, { status: response.status, statusText: response.statusText, headers })
 }
 
+function createSessionUnavailableResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      error: 'Session validation temporarily unavailable. Please try again.',
+      code: 'SESSION_UNAVAILABLE',
+    }),
+    {
+      status: 503,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'private, no-cache, no-store',
+        Pragma: 'no-cache',
+        Expires: '0',
+      },
+    }
+  )
+}
+
+async function handleSessionAction(
+  req: Request,
+  ctx: { params: Promise<{ nextauth: string[] }> }
+): Promise<Response> {
+  return runWithSessionErrorTracking(async (state) => {
+    try {
+      const res = await handler(req, ctx)
+      // Fail closed on transient DB errors without clearing valid session cookies.
+      if (state.transientError) {
+        return createSessionUnavailableResponse()
+      }
+      return preventRevokedSessionCookieRefresh(req, res, 'session')
+    } catch (err) {
+      if (state.transientError || isSessionValidationUnavailableError(err)) {
+        return createSessionUnavailableResponse()
+      }
+      throw err
+    }
+  })
+}
+
 export async function GET(req: Request, ctx: { params: Promise<{ nextauth: string[] }> }) {
   const params = await ctx?.params
   const action = params?.nextauth?.[0]
   if (action === 'reset-rate-limit') {
     return new Response(null, { status: 404 })
+  }
+  if (action === 'session') {
+    return handleSessionAction(req, ctx)
   }
   const res = await handler(req, ctx)
   return preventRevokedSessionCookieRefresh(req, res, action)
@@ -114,6 +160,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ nextauth: stri
   const action = params?.nextauth?.[0]
   if (action === 'reset-rate-limit') {
     return new Response(null, { status: 404 })
+  }
+  if (action === 'session') {
+    return handleSessionAction(req, ctx)
   }
   if (action === 'signout') {
     try {

@@ -31,7 +31,12 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const requestHeaders = await headers();
+  const nonce = requestHeaders.get("x-nonce") ?? undefined;
+  const pathname = requestHeaders.get("x-pathname") ?? "";
+  // Skip mounting NextAuth SessionProvider on /login so React StrictMode dev double-effects
+  // cannot fire an unauthenticated mount GET /api/auth/session request that races with sign-in.
+  const disableSessionProvider = pathname === "/login";
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -41,7 +46,7 @@ export default async function RootLayout({
       <body
         className="antialiased bg-background text-foreground"
       >
-        <Providers nonce={nonce}>
+        <Providers nonce={nonce} disableSessionProvider={disableSessionProvider}>
           {children}
           <Toaster />
         </Providers>

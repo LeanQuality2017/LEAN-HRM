@@ -1,4 +1,6 @@
 import { test, expect, type Page, type Response } from '@playwright/test'
+import { deleteOwnedTestSessions } from './role-auth'
+import { loginViaUi } from './ui-login'
 
 const PASSWORD = process.env.E2E_ROLE_PASSWORD || 'UniHR@2026'
 const EXPECT_PROD_CSP = process.env.EXPECT_PROD_CSP === '1'
@@ -93,6 +95,7 @@ for (const viewport of [
       })
       const page = await context.newPage()
       const monitors = attachBrowserMonitors(page)
+      const ownedSessionIds: string[] = []
 
       try {
         // 1. Two unauthenticated loads of /login must receive distinct fresh nonces
@@ -110,11 +113,13 @@ for (const viewport of [
         }
 
         // 3. Sign in as synthetic SUPER_ADMIN and verify dashboard + dynamic imports + tutorial
-        await page.goto('/login', { waitUntil: 'load' })
-        await page.locator('#email').fill('superadmin@unihr.test')
-        await page.locator('#password').fill(PASSWORD)
-        await page.getByRole('button', { name: 'Sign in' }).click()
-        await page.waitForURL((url) => url.pathname === '/dashboard', { timeout: 30_000 })
+        const loginResult = await loginViaUi(page, {
+          email: 'superadmin@unihr.test',
+          password: PASSWORD,
+          expectedPath: '/dashboard',
+          navigationTimeoutMs: 30_000,
+        })
+        if (loginResult.sessionId) ownedSessionIds.push(loginResult.sessionId)
 
         const dashRes1 = await page.goto('/dashboard', { waitUntil: 'load' })
         const dashNonce1 = await assertDocumentCspAndNonces(dashRes1, EXPECT_PROD_CSP)
@@ -199,7 +204,11 @@ for (const viewport of [
           await page.unroute('**/offline', routeHandler)
         }
       } finally {
-        await context.close()
+        try {
+          await context.close()
+        } finally {
+          await deleteOwnedTestSessions(ownedSessionIds)
+        }
       }
     })
   })

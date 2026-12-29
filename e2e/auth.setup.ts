@@ -2,6 +2,7 @@ import { test as setup, expect } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { AUTH_DIR, E2E_ROLE_PASSWORD, ROLE_ACCOUNTS } from './role-auth'
+import { loginViaUi } from './ui-login'
 
 setup('authenticate standard role accounts', async ({ browser }) => {
   setup.setTimeout(180_000)
@@ -11,17 +12,19 @@ setup('authenticate standard role accounts', async ({ browser }) => {
     const context = await browser.newContext()
     const page = await context.newPage()
     try {
-      await page.goto('/login', { waitUntil: 'networkidle' })
-      await page.locator('#email').fill(account.email)
-      await page.locator('#password').fill(E2E_ROLE_PASSWORD)
-      await page.getByRole('button', { name: 'Sign in' }).click()
-
       try {
-        await page.waitForURL((url) => url.pathname === account.expectedPath, { timeout: 30_000 })
-      } catch {
-        const alertText = await page.getByRole('alert').textContent({ timeout: 1_000 }).catch(() => '')
+        await loginViaUi(page, {
+          email: account.email,
+          password: E2E_ROLE_PASSWORD,
+          expectedPath: account.expectedPath,
+          navigationTimeoutMs: 30_000,
+          // Keep these seeded storageState sessions alive for warmup.setup.ts.
+          trackSession: false,
+        })
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : 'login failed'
         throw new Error(
-          `Role accounts missing or inactive (${account.email}, url=${page.url()}${alertText ? `: ${alertText}` : ''}). Ensure TEST_DATABASE_URL points to unihr_test:5433 and run: NODE_ENV=test ALLOW_DEMO_SEED=true SEED_ROLE_ACCOUNTS=true DATABASE_URL=$TEST_DATABASE_URL npx tsx scripts/seed-role-accounts.ts`
+          `Role accounts missing or inactive (${detail}). Ensure TEST_DATABASE_URL points to unihr_test:5433 and run: NODE_ENV=test ALLOW_DEMO_SEED=true SEED_ROLE_ACCOUNTS=true DATABASE_URL=$TEST_DATABASE_URL npx tsx scripts/seed-role-accounts.ts`
         )
       }
 

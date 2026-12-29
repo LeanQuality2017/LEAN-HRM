@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { resolveAndEnforceTestDbEnv } from './test-env'
+import { deleteOwnedTestSessions } from './role-auth'
+import { loginViaUi, revokeAndClearBrowserSession, waitForLoginFormReady } from './ui-login'
 import { hashPassword } from '../src/lib/password'
 import { generateInvitationToken } from '../src/lib/employees/activation'
 import { todayISO } from '../src/lib/constants'
@@ -13,21 +15,20 @@ const VIEWPORTS = [
 const TEST_PW = 'UniHR@2026'
 const NEW_REJOIN_PW = 'RejoinPass@2026!'
 
-async function login(page: Page, email: string, password: string) {
-  await page.goto('/login', { waitUntil: 'load' })
-  await expect(page.locator('#email')).toBeVisible({ timeout: 30_000 })
-  await page.locator('#email').fill(email)
-  await page.locator('#password').fill(password)
-  const submitBtn = page.getByRole('button', { name: 'Sign in' })
-  await expect(submitBtn).toBeEnabled({ timeout: 10_000 })
-  await Promise.all([
-    page.waitForResponse(
-      (r) => r.url().includes('/api/auth/callback/credentials') && r.request().method() === 'POST',
-      { timeout: 45_000 }
-    ),
-    submitBtn.click(),
-  ])
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 60000 })
+async function login(
+  page: Page,
+  email: string,
+  password: string,
+  ownedSessionIds: string[]
+): Promise<string | null> {
+  const result = await loginViaUi(page, {
+    email,
+    password,
+    callbackTimeoutMs: 45_000,
+    navigationTimeoutMs: 60_000,
+  })
+  if (result.sessionId) ownedSessionIds.push(result.sessionId)
+  return result.sessionId
 }
 
 async function checkNoOverflow(page: Page) {
@@ -164,9 +165,12 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
 
       const today = todayISO()
       await page.setViewportSize({ width: vp.width, height: vp.height })
+      const ownedSessionIds: string[] = []
+      let currentSessionId: string | null = null
 
+      try {
       // 1. Probation recommendation by COMPANY_ADMIN -> approval by SUPER_ADMIN
-      await login(page, caEmail, TEST_PW)
+      currentSessionId = await login(page, caEmail, TEST_PW, ownedSessionIds)
       await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
       await expect(page.getByRole('button', { name: 'Recommend Confirmation' })).toBeVisible({ timeout: 30_000 })
       await checkNoOverflow(page)
@@ -177,8 +181,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       await page.getByRole('dialog').getByRole('button', { name: 'Submit' }).click()
       await expect(page.getByText('Pending Super Admin')).toBeVisible()
 
-      await page.context().clearCookies()
-      await login(page, saEmail, TEST_PW)
+      await revokeAndClearBrowserSession(page, currentSessionId)
+      currentSessionId = await login(page, saEmail, TEST_PW, ownedSessionIds)
       await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
       await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 30_000 })
       // Strict stage separation: SA must NOT see Recommend Confirmation button
@@ -187,8 +191,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       await expect(page.getByText('Probation request approved.')).toBeVisible()
 
       // 2. Employee submits resignation (Company A only) -> Withdrawal requested -> SA rejects -> restores Pending HR Review
-      await page.context().clearCookies()
-      await login(page, empEmail, TEST_PW)
+      await revokeAndClearBrowserSession(page, currentSessionId)
+      currentSessionId = await login(page, empEmail, TEST_PW, ownedSessionIds)
       await page.goto('/profile?tab=lifecycle', { waitUntil: 'domcontentloaded' })
       await expect(page.getByRole('button', { name: 'Submit Resignation' })).toBeVisible({ timeout: 30_000 })
       await checkNoOverflow(page)
@@ -206,8 +210,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       await page.getByRole('dialog').getByRole('button', { name: 'Submit Request' }).click()
       await expect(page.getByText('Withdrawal Requested')).toBeVisible()
 
-      await page.context().clearCookies()
-      await login(page, saEmail, TEST_PW)
+      await revokeAndClearBrowserSession(page, currentSessionId)
+      currentSessionId = await login(page, saEmail, TEST_PW, ownedSessionIds)
       await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
       await expect(page.getByRole('button', { name: 'Reject Withdrawal' })).toBeVisible({ timeout: 30_000 })
       await page.getByRole('button', { name: 'Reject Withdrawal' }).click()
@@ -215,8 +219,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       await expect(page.getByText('Pending HR Review')).toBeVisible()
 
       // 3. HR reviews & verifies Termination is NOT offered to HR
-      await page.context().clearCookies()
-      await login(page, hrEmail, TEST_PW)
+      await revokeAndClearBrowserSession(page, currentSessionId)
+      currentSessionId = await login(page, hrEmail, TEST_PW, ownedSessionIds)
       await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
       await expect(page.getByRole('button', { name: 'Initiate Exit' })).toBeVisible({ timeout: 30_000 })
       await page.getByRole('button', { name: 'Initiate Exit' }).click()
@@ -239,8 +243,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       await expect(page.getByText('Pending Super Admin')).toBeVisible()
 
       // 4. SA approves resignation, overrides relieving letter before clearance, completes single-company exit (Company B stays ACTIVE!)
-      await page.context().clearCookies()
-      await login(page, saEmail, TEST_PW)
+      await revokeAndClearBrowserSession(page, currentSessionId)
+      currentSessionId = await login(page, saEmail, TEST_PW, ownedSessionIds)
       await page.goto(`/employees/${emp.id}?tab=lifecycle`, { waitUntil: 'domcontentloaded' })
       await expect(
         page.locator('section', { hasText: 'Resignation Requests' }).getByRole('button', { name: 'Approve', exact: true })
@@ -267,65 +271,86 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       const empSessionCtx = await browser.newContext({
         viewport: { width: vp.width, height: vp.height },
       })
-      const empSessionPage = await empSessionCtx.newPage()
-      await login(empSessionPage, empEmail, TEST_PW)
-      const preDisableRes = await empSessionPage.request.get(`/api/employees/${emp.id}/profile`)
-      expect(preDisableRes.status()).toBe(200)
+      try {
+        const empSessionPage = await empSessionCtx.newPage()
+        await login(empSessionPage, empEmail, TEST_PW, ownedSessionIds)
+        const preDisableRes = await empSessionPage.request.get(`/api/employees/${emp.id}/profile`)
+        expect(preDisableRes.status()).toBe(200)
 
-      const hrDenyCtx = await browser.newContext({
-        viewport: { width: vp.width, height: vp.height },
-      })
-      const hrDenyPage = await hrDenyCtx.newPage()
-      await login(hrDenyPage, hrEmail, TEST_PW)
-      const hrDisableRes = await hrDenyPage.request.post(
-        `/api/employees/${emp.id}/lifecycle/disable-login`,
-        { data: { reason: 'Unauthorized HR disable attempt' } }
-      )
-      expect(hrDisableRes.status()).toBe(403)
-      await hrDenyCtx.close()
+        const hrDenyCtx = await browser.newContext({
+          viewport: { width: vp.width, height: vp.height },
+        })
+        try {
+          const hrDenyPage = await hrDenyCtx.newPage()
+          await login(hrDenyPage, hrEmail, TEST_PW, ownedSessionIds)
+          const hrDisableRes = await hrDenyPage.request.post(
+            `/api/employees/${emp.id}/lifecycle/disable-login`,
+            { data: { reason: 'Unauthorized HR disable attempt' } }
+          )
+          expect(hrDisableRes.status()).toBe(403)
+        } finally {
+          await hrDenyCtx.close()
+        }
 
-      const userBeforeDisable = await prisma.user.findUnique({ where: { id: empUser.id } })
+        const userBeforeDisable = await prisma.user.findUnique({ where: { id: empUser.id } })
 
-      await page.getByRole('button', { name: 'Disable Login' }).click()
-      await page.locator('#disable-reason').fill('Revoking login after verification')
-      const [disableRes] = await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            r.url().includes(`/api/employees/${emp.id}/lifecycle/disable-login`) &&
-            r.request().method() === 'POST'
-        ),
-        page.getByRole('dialog').getByRole('button', { name: 'Disable Login' }).click(),
-      ])
-      expect(disableRes.status()).toBe(200)
-      await expect(page.getByTestId('lifecycle-login-status')).toHaveText('Disabled')
+        await page.getByRole('button', { name: 'Disable Login' }).click()
+        await page.locator('#disable-reason').fill('Revoking login after verification')
+        const [disableRes] = await Promise.all([
+          page.waitForResponse(
+            (r) =>
+              r.url().includes(`/api/employees/${emp.id}/lifecycle/disable-login`) &&
+              r.request().method() === 'POST'
+          ),
+          page.getByRole('dialog').getByRole('button', { name: 'Disable Login' }).click(),
+        ])
+        expect(disableRes.status()).toBe(200)
+        await expect(page.getByTestId('lifecycle-login-status')).toHaveText('Disabled')
 
-      const userAfterDisable = await prisma.user.findUnique({ where: { id: empUser.id } })
-      expect(userAfterDisable?.isActive).toBe(false)
-      expect(userAfterDisable?.tokenVersion).toBe((userBeforeDisable?.tokenVersion ?? 1) + 1)
+        const userAfterDisable = await prisma.user.findUnique({ where: { id: empUser.id } })
+        expect(userAfterDisable?.isActive).toBe(false)
+        expect(userAfterDisable?.tokenVersion).toBe((userBeforeDisable?.tokenVersion ?? 1) + 1)
 
-      const disableAudit = await prisma.auditLog.findFirst({
-        where: { action: 'EMPLOYEE_LOGIN_DISABLE', entityId: empUser.id },
-      })
-      expect(disableAudit).toBeTruthy()
+        const disableAudit = await prisma.auditLog.findFirst({
+          where: { action: 'EMPLOYEE_LOGIN_DISABLE', entityId: empUser.id },
+        })
+        expect(disableAudit).toBeTruthy()
 
-      const postDisableRes = await empSessionPage.request.get(`/api/employees/${emp.id}/profile`)
-      expect(postDisableRes.status()).toBe(401)
-      await empSessionPage.goto('/profile', { waitUntil: 'domcontentloaded' })
-      await expect(empSessionPage).toHaveURL(/\/login/)
-      await empSessionCtx.close()
+        const postDisableRes = await empSessionPage.request.get(`/api/employees/${emp.id}/profile`)
+        expect(postDisableRes.status()).toBe(401)
+        await empSessionPage.goto('/profile', { waitUntil: 'domcontentloaded' })
+        await expect(empSessionPage).toHaveURL(/\/login/)
+      } finally {
+        await empSessionCtx.close()
+      }
 
       const freshDenyCtx = await browser.newContext({
         viewport: { width: vp.width, height: vp.height },
       })
-      const freshDenyPage = await freshDenyCtx.newPage()
-      await freshDenyPage.goto('/login', { waitUntil: 'load' })
-      await expect(freshDenyPage.locator('#email')).toBeVisible({ timeout: 30_000 })
-      await freshDenyPage.locator('#email').fill(empEmail)
-      await freshDenyPage.locator('#password').fill(TEST_PW)
-      await freshDenyPage.getByRole('button', { name: 'Sign in' }).click()
-      await expect(freshDenyPage).toHaveURL(/\/login/)
-      await expect(freshDenyPage.getByRole('alert')).toBeVisible({ timeout: 10000 })
-      await freshDenyCtx.close()
+      try {
+        const freshDenyPage = await freshDenyCtx.newPage()
+        await waitForLoginFormReady(freshDenyPage, true)
+        await freshDenyPage.locator('#email').fill(empEmail)
+        await freshDenyPage.locator('#password').fill(TEST_PW)
+        const [denyRes] = await Promise.all([
+          freshDenyPage.waitForResponse(
+            (r) =>
+              r.url().includes('/api/auth/callback/credentials') &&
+              r.request().method() === 'POST',
+            { timeout: 30_000 }
+          ),
+          freshDenyPage.getByRole('button', { name: 'Sign in', exact: true }).click(),
+        ])
+        expect(denyRes.status()).toBe(401)
+        await expect(freshDenyPage).toHaveURL(/\/login/)
+        await expect(
+          freshDenyPage
+            .getByRole('alert')
+            .getByText('Invalid email or password, or sign-in is not permitted from this network.')
+        ).toBeVisible({ timeout: 10000 })
+      } finally {
+        await freshDenyCtx.close()
+      }
 
       // 6. Complete remaining Company B exit so employee has full exit before Option A rejoin
       const compBExit = await prisma.employeeExitRecord.create({
@@ -392,7 +417,8 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
         },
       })
 
-      await page.context().clearCookies()
+      await revokeAndClearBrowserSession(page, currentSessionId)
+      currentSessionId = null
       await page.goto(`/activate?token=${rawToken}`, { waitUntil: 'domcontentloaded' })
       await expect(page.locator('#activate-new-password')).toBeVisible({ timeout: 30_000 })
       await checkNoOverflow(page)
@@ -402,10 +428,13 @@ test.describe('E07.2 Employee Lifecycle Closure (1440px & 390px)', () => {
       await expect(page.getByText(/activated/i)).toBeVisible()
 
       // Fresh login succeeds with new email + new password
-      await login(page, rejoinEmail, NEW_REJOIN_PW)
+      currentSessionId = await login(page, rejoinEmail, NEW_REJOIN_PW, ownedSessionIds)
       await expect(page).not.toHaveURL(/\/login/)
 
       expect(consoleErrors).toEqual([])
+      } finally {
+        await deleteOwnedTestSessions(ownedSessionIds)
+      }
     })
   }
 })
