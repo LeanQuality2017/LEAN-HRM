@@ -28,7 +28,29 @@ export async function proxy(req: NextRequest) {
 
   const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET })
   const staffRoles = ['SUPER_ADMIN', 'COMPANY_ADMIN', 'HR', 'EMPLOYEE']
-  const hasSession = !!token && staffRoles.includes(String(token.role || ''))
+  const isAbsoluteExpired =
+    typeof token?.sessionAbsoluteExpiresAt === 'number' &&
+    Date.now() >= token.sessionAbsoluteExpiresAt
+  const hasSession = !!token && staffRoles.includes(String(token.role || '')) && !isAbsoluteExpired
+
+  if (
+    token &&
+    isAbsoluteExpired &&
+    !pathname.startsWith('/api/auth/') &&
+    pathname !== '/login' &&
+    pathname !== '/offline' &&
+    pathname !== '/forgot-password' &&
+    pathname !== '/reset-password' &&
+    pathname !== '/activate'
+  ) {
+    if (pathname.startsWith('/api')) {
+      return NextResponse.json(
+        { error: 'Session expired. Please sign in again.', code: 'SESSION_EXPIRED' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    return NextResponse.redirect(new URL('/api/auth/clear-session?reason=expired', req.url))
+  }
 
   // DEP-01C: Enforce office network access on existing sessions across pages & APIs.
   // Remote access is allowed ONLY for SUPER_ADMIN sessions that completed MFA.

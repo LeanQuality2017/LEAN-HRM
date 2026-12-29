@@ -11,7 +11,9 @@ export interface BootstrapResult {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-function validateBootstrapEnv(env: Record<string, string | undefined>): { email: string; password: string } {
+const PLACEHOLDER_PASSWORD_RE = /change[-_]?me|placeholder|your[-_]|<strong-random-password>|example/i
+
+export function validateBootstrapEnv(env: Record<string, string | undefined>): { email: string; password: string } {
   const email = env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? ''
   const password = env.SUPER_ADMIN_INITIAL_PASSWORD ?? ''
 
@@ -20,6 +22,9 @@ function validateBootstrapEnv(env: Record<string, string | undefined>): { email:
   }
   if (password.length < 12 || password.length > 256) {
     throw new Error('SUPER_ADMIN_INITIAL_PASSWORD must be between 12 and 256 characters.')
+  }
+  if (password.trim().length === 0 || PLACEHOLDER_PASSWORD_RE.test(password)) {
+    throw new Error('SUPER_ADMIN_INITIAL_PASSWORD must not be blank or a placeholder value.')
   }
   if (!/(?=.*[a-zA-Z])(?=.*\d)/.test(password)) {
     throw new Error('SUPER_ADMIN_INITIAL_PASSWORD must contain at least one letter and one digit.')

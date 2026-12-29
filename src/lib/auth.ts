@@ -16,6 +16,14 @@ import {
   isRoleExemptFromOfficeNetwork,
 } from '@/lib/security/network-access'
 import { isSuperAdminMfaEnabled, verifyMfaChallenge } from '@/lib/security/mfa-service'
+import {
+  SESSION_ABSOLUTE_TIMEOUT_SECONDS,
+  extractHeaderValue,
+} from '@/lib/security/session-policy'
+import {
+  createUserSession,
+  validateUserSessionByToken,
+} from '@/lib/security/session-service'
 
 const LEGACY_PERSON_NAMES = [
   'Vikram Chandra',
@@ -34,7 +42,7 @@ const LEGACY_PERSON_NAMES = [
 ]
 
 export const authOptions: NextAuthOptions = {
-  session: { strategy: 'jwt', maxAge: 7 * 24 * 60 * 60 },
+  session: { strategy: 'jwt', maxAge: SESSION_ABSOLUTE_TIMEOUT_SECONDS },
   // NextAuth v4: useSecureCookies automatically engages when NEXTAUTH_URL starts with "https://".
   // TLS terminates at reverse proxy (nginx/Caddy) in production, while local HTTP testing preserves non-secure cookies.
   useSecureCookies: Boolean(process.env.NEXTAUTH_URL?.startsWith('https://')),
@@ -147,6 +155,13 @@ export const authOptions: NextAuthOptions = {
 
         await resetLoginRateLimitDb(rateLimitKey)
 
+        const userAgent = extractHeaderValue(req, 'user-agent')
+        const createdSession = await createUserSession({
+          userId: user.id,
+          userAgent,
+          ipAddress: networkDecision.clientIp ?? ip,
+        })
+
         return {
           id: user.id,
           email: user.email,
@@ -157,6 +172,9 @@ export const authOptions: NextAuthOptions = {
           tokenVersion: user.tokenVersion,
           mustChangePassword: Boolean(user.mustChangePassword),
           mfaVerified,
+          sid: createdSession.rawToken,
+          sessionRecordId: createdSession.id,
+          sessionAbsoluteExpiresAt: createdSession.absoluteExpiresAt.getTime(),
         }
       },
     }),
@@ -170,6 +188,9 @@ export const authOptions: NextAuthOptions = {
         token.tokenVersion = (user as { tokenVersion?: number }).tokenVersion ?? 1
         token.mustChangePassword = Boolean((user as { mustChangePassword?: boolean }).mustChangePassword)
         token.mfaVerified = Boolean((user as { mfaVerified?: boolean }).mfaVerified)
+        token.sid = (user as { sid?: string }).sid
+        token.sessionRecordId = (user as { sessionRecordId?: string }).sessionRecordId
+        token.sessionAbsoluteExpiresAt = (user as { sessionAbsoluteExpiresAt?: number }).sessionAbsoluteExpiresAt
       }
       if (token.name && LEGACY_PERSON_NAMES.includes(token.name as string)) {
         token.name = ROLE_LABELS[token.role as string] ?? 'User'
@@ -180,11 +201,13 @@ export const authOptions: NextAuthOptions = {
           select: {
             name: true,
             role: true,
+            isActive: true,
+            tokenVersion: true,
             mustChangePassword: true,
             employee: { select: { id: true, employeeCode: true } },
           },
         })
-        if (dbUser) {
+        if (dbUser && dbUser.isActive && dbUser.tokenVersion === token.tokenVersion) {
           token.name = dbUser.name
           token.role = dbUser.role
           token.employeeId = dbUser.employee?.id ?? null
@@ -195,7 +218,13 @@ export const authOptions: NextAuthOptions = {
       return token
     },
     async session({ session, token }) {
-      if (!token.sub || typeof token.tokenVersion !== 'number') {
+      if (!token.sub || typeof token.tokenVersion !== 'number' || typeof token.sid !== 'string' || !token.sid) {
+        return { expires: session.expires } as typeof session
+      }
+      if (
+        typeof token.sessionAbsoluteExpiresAt === 'number' &&
+        Date.now() >= token.sessionAbsoluteExpiresAt
+      ) {
         return { expires: session.expires } as typeof session
       }
       const liveUser = await db.user.findUnique({
@@ -205,7 +234,14 @@ export const authOptions: NextAuthOptions = {
       if (!liveUser || !liveUser.isActive || liveUser.tokenVersion !== token.tokenVersion) {
         return { expires: session.expires } as typeof session
       }
+      const sessionCheck = await validateUserSessionByToken(token.sid, token.sub)
+      if (!sessionCheck.valid || !sessionCheck.meta || !sessionCheck.sessionRecordId) {
+        return { expires: session.expires } as typeof session
+      }
       if (session.user) {
+        session.sessionId = token.sid
+        session.sessionRecordId = sessionCheck.sessionRecordId
+        session.sessionMeta = sessionCheck.meta
         session.user.id = token.sub as string
         session.user.role = liveUser.role
         session.user.employeeId = (token.employeeId as string | null) ?? null

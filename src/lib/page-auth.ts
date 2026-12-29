@@ -6,6 +6,7 @@ import {
   isOfficeNetworkEnforced,
   isRoleExemptFromOfficeNetwork,
 } from '@/lib/security/network-access'
+import { validateUserSessionByToken } from '@/lib/security/session-service'
 
 export interface PageAuthContext {
   userId: string
@@ -25,6 +26,13 @@ export async function requirePageAuth(allowedRoles?: string[]): Promise<PageAuth
   const live = await getLiveUser(session.user.id)
   if (!live || !live.isActive) {
     redirect('/api/auth/clear-session')
+  }
+  const sessionToken = (session as { sessionId?: string }).sessionId
+  if (sessionToken) {
+    const check = await validateUserSessionByToken(sessionToken, live.id)
+    if (!check.valid) {
+      redirect('/api/auth/clear-session?reason=expired')
+    }
   }
   if (live.mustChangePassword) {
     redirect('/change-password')

@@ -28,7 +28,11 @@ function LoginForm() {
       ? 'Too many attempts, try again later'
       : initialError === 'NetworkRestricted'
         ? 'Access is restricted from this network. Please connect from an authorized office network.'
-        : null
+        : initialError === 'SessionExpired'
+          ? 'Your session has expired. Please sign in again.'
+          : initialError === 'SessionRevoked'
+            ? 'Your session was signed out. Please sign in again.'
+            : null
   )
 
   async function onSubmit(e: React.FormEvent) {

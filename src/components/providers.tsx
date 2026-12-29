@@ -18,7 +18,9 @@ export function Providers({
       disableTransitionOnChange
       nonce={nonce}
     >
-      <SessionProvider>{children}</SessionProvider>
+      <SessionProvider refetchOnWindowFocus={false} refetchInterval={0}>
+        {children}
+      </SessionProvider>
     </ThemeProvider>
   )
 }
