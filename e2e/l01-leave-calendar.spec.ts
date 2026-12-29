@@ -6,6 +6,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
+import { createIsolatedRoleContext } from './role-auth'
 import { resolveAndEnforceTestDbEnv } from './test-env'
 import { hashPassword } from '../src/lib/password'
 
@@ -70,7 +71,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('L01 working calendar, Saturday configuration and calendar-aware leave', () => {
   test('1. SUPER_ADMIN configures a Saturday, saves it and restores the unconfigured state', async ({ browser }) => {
-    const context = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+    const context = await createIsolatedRoleContext(browser, 'superadmin')
     const page = await context.newPage()
     const consoleErrors = collectConsoleErrors(page)
     try {
@@ -131,7 +132,7 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
   })
 
   test('2. SUPER_ADMIN creates, edits and removes a public holiday', async ({ browser }) => {
-    const context = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+    const context = await createIsolatedRoleContext(browser, 'superadmin')
     const page = await context.newPage()
     const consoleErrors = collectConsoleErrors(page)
     try {
@@ -207,7 +208,7 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
   })
 
   test('3. EMPLOYEE sees the calendar of their own company only and cannot edit it', async ({ browser }) => {
-    const context = await browser.newContext({ storageState: '.playwright/auth/employee.json' })
+    const context = await createIsolatedRoleContext(browser, 'employee')
     const page = await context.newPage()
     const consoleErrors = collectConsoleErrors(page)
     try {
@@ -250,7 +251,7 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
   })
 
   test('4. HR sees the calendar read-only and the API refuses a Saturday change', async ({ browser }) => {
-    const context = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+    const context = await createIsolatedRoleContext(browser, 'hr-primary')
     const page = await context.newPage()
     const consoleErrors = collectConsoleErrors(page)
     try {
@@ -371,7 +372,7 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
       expect(empConsoleErrors).toEqual([])
 
       if (submitted) {
-        const adminContext = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+        const adminContext = await createIsolatedRoleContext(browser, 'superadmin')
         const adminPage = await adminContext.newPage()
         const adminConsoleErrors = collectConsoleErrors(adminPage)
         try {

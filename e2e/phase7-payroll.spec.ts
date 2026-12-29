@@ -2,7 +2,7 @@
 // Reuses authenticated storageState from auth.setup.ts (no login loops).
 // Read-only on money data: no payroll generation or status transitions.
 
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Phase 7 /payroll and slip ledger', () => {
   test.describe('SUPER_ADMIN view', () => {

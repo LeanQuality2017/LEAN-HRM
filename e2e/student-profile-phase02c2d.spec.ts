@@ -1,8 +1,9 @@
 import fs from 'node:fs'
+import { createIsolatedRoleContext } from './role-auth'
 import path from 'node:path'
 import sharp from 'sharp'
 import { Prisma, PrismaClient } from '@prisma/client'
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from './fixtures'
 import { resolveAndEnforceTestDbEnv, verifyLiveIsolatedTestDb } from './test-env'
 
 const SCREENSHOT_DIR = path.resolve(
@@ -777,7 +778,7 @@ test.describe('Phase 02C.2D: Student Profile Fees, Assessments, History & Refine
       { label: 'Employee', storageState: '.playwright/auth/employee.json' },
     ]) {
       test(`${denied.label} gets 403 on student fees, assessments, and history`, async ({ browser }) => {
-        const context = await browser.newContext({ storageState: denied.storageState })
+        const context = await createIsolatedRoleContext(browser, denied.storageState)
         try {
           for (const endpoint of ['fees', 'assessments', 'history']) {
             const res = await context.request.get(`/api/students/${sodiumId}/${endpoint}`)

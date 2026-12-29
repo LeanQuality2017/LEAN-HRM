@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 import { PrismaClient } from '@prisma/client'
 
 const VIEWPORTS = [
@@ -100,8 +101,8 @@ for (const vp of VIEWPORTS) {
 
     test(`completes 5-step registration with draft resume, address sync, review/edit, and unauthorized role denial at ${vp.name}`, async ({ browser }) => {
       test.setTimeout(120_000)
-      const saCtx = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
-      const hrCtx = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+      const saCtx = await createIsolatedRoleContext(browser, 'superadmin')
+      const hrCtx = await createIsolatedRoleContext(browser, 'hr-primary')
       const saPage = await saCtx.newPage()
       const hrPage = await hrCtx.newPage()
       const saGuard = attachConsoleGuard(saPage)
@@ -264,7 +265,8 @@ for (const vp of VIEWPORTS) {
 
     test(`saves draft, logs out, logs in fresh and resumes at ${vp.name}`, async ({ browser }) => {
       test.setTimeout(120_000)
-      const ctx = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      // Independent unauthenticated context so Sign out never revokes a shared role session.
+      const ctx = await browser.newContext()
       const page = await ctx.newPage()
       await page.setViewportSize({ width: vp.width, height: vp.height })
       const guard = attachConsoleGuard(page)
@@ -272,6 +274,12 @@ for (const vp of VIEWPORTS) {
       const code = `E2CL-${tag}`.toUpperCase()
 
       try {
+        await page.goto('/login', { waitUntil: 'networkidle' })
+        await page.locator('#email').fill('superadmin@unihr.test')
+        await page.locator('#password').fill(ROLE_PASSWORD)
+        await page.getByRole('button', { name: 'Sign in' }).click()
+        await page.waitForURL((u) => u.pathname === '/dashboard', { timeout: 30_000 })
+
         await page.goto('/employees/register', { waitUntil: 'networkidle' })
         await expectNoOverflow(page)
         await page.locator('#reg-employee-code').fill(code)
@@ -341,7 +349,7 @@ for (const vp of VIEWPORTS) {
       browser,
     }) => {
       test.setTimeout(120_000)
-      const ctx = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      const ctx = await createIsolatedRoleContext(browser, 'superadmin')
       const pageA = await ctx.newPage()
       const pageB = await ctx.newPage()
       await pageA.setViewportSize({ width: vp.width, height: vp.height })
@@ -428,7 +436,7 @@ for (const vp of VIEWPORTS) {
       browser,
     }) => {
       test.setTimeout(120_000)
-      const ctx = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      const ctx = await createIsolatedRoleContext(browser, 'superadmin')
       const page = await ctx.newPage()
       await page.setViewportSize({ width: vp.width, height: vp.height })
       const guard = attachConsoleGuard(page)
@@ -557,7 +565,7 @@ for (const vp of VIEWPORTS) {
       browser,
     }) => {
       test.setTimeout(120_000)
-      const ctx = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      const ctx = await createIsolatedRoleContext(browser, 'superadmin')
       const page = await ctx.newPage()
       await page.setViewportSize({ width: vp.width, height: vp.height })
       const guard = attachConsoleGuard(page)
@@ -713,7 +721,7 @@ for (const vp of VIEWPORTS) {
       test.setTimeout(120_000)
       const dbUrl = process.env.TEST_DATABASE_URL?.trim()
       if (!dbUrl) throw new Error('TEST_DATABASE_URL is required')
-      const ctx = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      const ctx = await createIsolatedRoleContext(browser, 'superadmin')
       const page = await ctx.newPage()
       await page.setViewportSize({ width: vp.width, height: vp.height })
       const guard = attachConsoleGuard(page)

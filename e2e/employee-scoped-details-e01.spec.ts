@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('E01 Scoped Employee Details & Navigation', () => {
   test.describe('SUPER_ADMIN view', () => {

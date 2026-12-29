@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { createIsolatedRoleContext } from './role-auth'
 import path from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
 
@@ -121,8 +122,7 @@ test.describe('SA-05 Company Mail owner support and monitoring UI', () => {
       state.connectCalls = 0
       state.lastSendBody = ''
 
-      const context = await browser.newContext({
-        storageState: '.playwright/auth/superadmin.json',
+      const context = await createIsolatedRoleContext(browser, 'superadmin', {
         viewport: { width: viewport.width, height: viewport.height },
       })
       const page = await context.newPage()
@@ -431,8 +431,7 @@ test.describe('SA-05 Company Mail owner support and monitoring UI', () => {
 
     for (const viewport of VIEWPORTS) {
       state.unreadCleared = false
-      const context = await browser.newContext({
-        storageState: '.playwright/auth/employee.json',
+      const context = await createIsolatedRoleContext(browser, 'employee', {
         viewport: { width: viewport.width, height: viewport.height },
       })
       const page = await context.newPage()

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test.describe('Phase 09D fee access', () => {
   test.use({ storageState: '.playwright/auth/hr-ybw.json' })

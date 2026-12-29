@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 import { PrismaClient, Prisma } from '@prisma/client'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -118,7 +119,7 @@ test.describe('Phase 08B.4D.4C SalaryZone Employee Self-Service', () => {
 
   test('salary inbox opens the masked structure and marks only its item read', async ({ browser }) => {
     const { userId } = await prisma.employee.findUniqueOrThrow({ where: { id: employeeId } })
-    const ctx = await browser.newContext({ storageState: '.playwright/auth/employee.json' })
+    const ctx = await createIsolatedRoleContext(browser, 'employee')
     const page = await ctx.newPage()
     try {
       for (const width of [1440, 390]) {
@@ -127,7 +128,7 @@ test.describe('Phase 08B.4D.4C SalaryZone Employee Self-Service', () => {
           userId, title: 'Salary revision effective', link: '/salary-zone',
         } })
         try {
-          const other = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+          const other = await createIsolatedRoleContext(browser, 'hr-primary')
           try {
             const response = await other.request.get('/api/notifications')
             expect(response.ok()).toBe(true)
@@ -162,8 +163,7 @@ test.describe('Phase 08B.4D.4C SalaryZone Employee Self-Service', () => {
 
   test('captures SalaryZone masked, revealed, earnings/deductions, payslips, history, mobile, dark & printable payslip', async ({ browser }) => {
     test.setTimeout(180_000)
-    const context = await browser.newContext({
-      storageState: '.playwright/auth/employee.json',
+    const context = await createIsolatedRoleContext(browser, 'employee', {
       acceptDownloads: true,
     })
     const page = await context.newPage()

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 import { PrismaClient, Prisma } from '@prisma/client'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -216,7 +217,7 @@ test.describe('Phase 08B.4D.3 Salary Approval Workspace, Comparison & History', 
 
   test('captures pending approval, comparison, initial setup, reduction confirmation, rejection, history, mobile & dark mode screenshots', async ({ browser }) => {
     test.setTimeout(180_000)
-    const context = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+    const context = await createIsolatedRoleContext(browser, 'superadmin')
     const page = await context.newPage()
 
     try {

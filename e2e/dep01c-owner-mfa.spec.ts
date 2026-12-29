@@ -1,12 +1,11 @@
 import { test, expect } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 import crypto from 'node:crypto'
-import path from 'node:path'
 import { PrismaClient } from '@prisma/client'
 import { hashPassword } from '@/lib/password'
 import { ROLES } from '@/lib/constants'
 import { generateTotpCode } from '@/lib/security/mfa'
 
-const AUTH_SUPER_ADMIN = path.resolve(process.cwd(), '.playwright/auth/superadmin.json')
 const SYNTH_EMAIL = `dep01c2_e2e_${Date.now()}@unihr.test`
 const SYNTH_PASSWORD = `SynthMfa_${crypto.randomBytes(6).toString('hex')}!9`
 
@@ -46,7 +45,7 @@ test.describe('DEP-01C.2 Super Admin MFA UI & End-to-End Authentication', () => 
   test('renders Two-Factor Authentication card cleanly on desktop and mobile with zero overflow', async ({
     browser,
   }) => {
-    const context = await browser.newContext({ storageState: AUTH_SUPER_ADMIN })
+    const context = await createIsolatedRoleContext(browser, 'superadmin')
     const page = await context.newPage()
     const consoleErrors: string[] = []
     page.on('console', (msg) => {

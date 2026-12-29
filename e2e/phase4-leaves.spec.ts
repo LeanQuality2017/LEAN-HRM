@@ -3,6 +3,7 @@
 
 import { test, expect } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
+import { createIsolatedRoleContext } from './role-auth'
 import { resolveAndEnforceTestDbEnv } from './test-env'
 
 test.describe.configure({ mode: 'serial' })
@@ -89,7 +90,7 @@ test.describe('Phase 4 /leaves and /leaves/approvals ledger', () => {
   })
 
   test('1. Employee sees Leave balance ledger table, labelled Apply dialog, submits eligible working-day leave, and has no 390px overflow', async ({ browser }) => {
-    const context = await browser.newContext({ storageState: '.playwright/auth/employee.json' })
+    const context = await createIsolatedRoleContext(browser, 'employee')
     const page = await context.newPage()
     try {
       await page.setViewportSize({ width: 1280, height: 800 })
@@ -142,7 +143,7 @@ test.describe('Phase 4 /leaves and /leaves/approvals ledger', () => {
   })
 
   test('2. HR cannot access /leaves/approvals; COMPANY_ADMIN rejects E2E leave flow with comment (if pending), and has no 390px overflow', async ({ browser }) => {
-    const hrCtx = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
+    const hrCtx = await createIsolatedRoleContext(browser, 'hr-primary')
     const hrPage = await hrCtx.newPage()
     try {
       await hrPage.goto('/leaves/approvals', { waitUntil: 'networkidle' })
@@ -151,7 +152,7 @@ test.describe('Phase 4 /leaves and /leaves/approvals ledger', () => {
       await hrCtx.close()
     }
 
-    const context = await browser.newContext({ storageState: '.playwright/auth/cadmin.json' })
+    const context = await createIsolatedRoleContext(browser, 'cadmin')
     const page = await context.newPage()
     try {
       await page.setViewportSize({ width: 1280, height: 800 })
@@ -183,7 +184,7 @@ test.describe('Phase 4 /leaves and /leaves/approvals ledger', () => {
   })
 
   test('3. Employee sees E2E leave flow with REJECTED status text', async ({ browser }) => {
-    const context = await browser.newContext({ storageState: '.playwright/auth/employee.json' })
+    const context = await createIsolatedRoleContext(browser, 'employee')
     const page = await context.newPage()
     try {
       await page.setViewportSize({ width: 1280, height: 800 })

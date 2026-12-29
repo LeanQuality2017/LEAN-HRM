@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 import { PrismaClient } from '@prisma/client'
 import { generateInvitationToken } from '../src/lib/employees/activation'
 
@@ -130,9 +131,9 @@ for (const vp of VIEWPORTS) {
 
     test(`full Flow A + B drawers, resend/revoke persistence, and /activate at ${vp.name}`, async ({ browser }) => {
       test.setTimeout(120_000)
-      const hrCtx = await browser.newContext({ storageState: '.playwright/auth/hr-primary.json' })
-      const caCtx = await browser.newContext({ storageState: '.playwright/auth/cadmin.json' })
-      const saCtx = await browser.newContext({ storageState: '.playwright/auth/superadmin.json' })
+      const hrCtx = await createIsolatedRoleContext(browser, 'hr-primary')
+      const caCtx = await createIsolatedRoleContext(browser, 'cadmin')
+      const saCtx = await createIsolatedRoleContext(browser, 'superadmin')
       const anonCtx = await browser.newContext()
       const hrPage = await hrCtx.newPage()
       const caPage = await caCtx.newPage()

@@ -1,7 +1,7 @@
 // Phase 3 R-35 evidence: /attendance ledger polish + Regularisation UI (WO-UI-REG).
 // Reuses authenticated storageState from auth.setup.ts (no login loops).
 
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('Phase 3 /attendance ledger and regularisation', () => {
   test.describe('EMPLOYEE view', () => {

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { createIsolatedRoleContext } from './role-auth'
 import { Prisma, PrismaClient } from '@prisma/client'
 import { resolveAndEnforceTestDbEnv } from './test-env'
 
@@ -37,12 +38,10 @@ for (const viewport of [
       const createdAttendanceIds: string[] = []
       let customLtId = ''
 
-      const empContext = await browser.newContext({
-        storageState: '.playwright/auth/employee.json',
+      const empContext = await createIsolatedRoleContext(browser, 'employee', {
         viewport: { width: viewport.width, height: viewport.height },
       })
-      const saContext = await browser.newContext({
-        storageState: '.playwright/auth/superadmin.json',
+      const saContext = await createIsolatedRoleContext(browser, 'superadmin', {
         viewport: { width: viewport.width, height: viewport.height },
       })
       const empPage = await empContext.newPage()
