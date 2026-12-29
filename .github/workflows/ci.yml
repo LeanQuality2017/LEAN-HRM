@@ -112,3 +112,25 @@ jobs:
         run: |
           docker run --rm unihr:ci node -e "if(process.getuid&&process.getuid()===0){console.error('image runs as root');process.exit(1)}; console.log('non-root uid '+process.getuid())"
 
+  dependency-audit:
+    name: Dependency Audit (non-blocking visibility)
+    runs-on: ubuntu-latest
+    # Advisory-only until Owner approves a blocking CI policy (OPT03-A04 / DEP-REVIEW-01).
+    # Mirrors node-26-compat non-blocking convention; never runs npm audit fix.
+    continue-on-error: true
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Audit production-declared dependencies (high+)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit all dependencies including dev (high+)
+        run: npm audit --audit-level=high
+

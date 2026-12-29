@@ -99,10 +99,9 @@ One of the most critical domain invariants in UniHR is the distinction between *
 
 ### Phase 1: Security Hardening & Zero-Trust Governance
 1. **API Rate Limiting (`src/lib/rate-limit.ts`)**:
-   - Token-bucket in-memory rate limiter protecting sensitive authentication endpoints:
-     - Login: 5 attempts per 15 minutes per IP (`loginLimiter`).
-     - Password reset & forgot password: 5 attempts per hour (`passwordResetLimiter`).
-     - General mutations: 60 requests per minute (`mutationLimiter`).
+   - Durable atomic PostgreSQL-backed login rate limiter (`LoginRateLimit` table via `isLoginRateLimitedDb()` / `recordFailedLoginDb()`, using `INSERT ... ON CONFLICT ("key") DO UPDATE`):
+     - Protects login (`src/lib/auth.ts`) and password step-up verification (`src/lib/api-auth.ts`): 5 failed attempts per `email + IP` per rolling 15 minutes.
+     - Legacy in-memory helpers (`isLoginRateLimited`, `recordFailedLogin`) remain exported only for unit tests (zero production callers).
 2. **Immutable Audit Logging (`src/lib/audit.ts`)**:
    - Centralized `logAudit()` function writing to `AuditLog`.
    - Records actor, action (from `AUDIT_ACTIONS`), entity, entityId, timestamp, and metadata snapshot.

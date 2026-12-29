@@ -67,7 +67,7 @@ Shared lightweight Markdown knowledge files live under `docs/context/` (`PROJECT
 ## Stack & requirements
 - Next.js 16 (App Router) · React 19 · TypeScript (strict) · Tailwind 4 · shadcn/ui (in `src/components/ui/`)
 - PostgreSQL 16 · Prisma 6 · NextAuth v4 (JWT credentials, role in token)
-- Requires Node 20+. Run with `npm run dev` (port 3001).
+- Requires Node 24+ (matching `.nvmrc`, `package.json` `engines`, `Dockerfile`, and CI). Run with `npm run dev` (port 3001).
 
 ## Local development reference
 Listing installation or startup commands below is for documentation only and does not authorize the agent to run them.

@@ -87,6 +87,8 @@ Live integrations remain disabled by default: `ENABLE_COMPANY_MAIL` is false in 
 ### Background Refresh Lifecycle
 
 - `src/instrumentation.ts` starts `startCompanyMailBackgroundSync()` once per Node.js server process (`NEXT_RUNTIME === 'nodejs'`, not during tests/build). It is inert unless `ENABLE_COMPANY_MAIL=true` and background sync is enabled.
+- Production startup validation (`src/lib/security/startup-env.ts`, added in `OPT-03B.2D`) validates `ZOHO_REGION`, `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REDIRECT_URI` (when set), `COMPANY_MAIL_ENCRYPTION_KEY` (64 hex or canonical 44-char base64, distinct from `NEXTAUTH_SECRET`/`MFA_ENCRYPTION_KEY`), and `COMPANY_MAIL_ALLOWED_DOMAINS` (or `COMPANY_MAIL_ALLOWED_DOMAINS_<CODE>`) strictly when `ENABLE_COMPANY_MAIL=true` in non-`local-demo` production, without exposing secret values.
+- Direct service calls (`ensureValidZohoAccessToken()`, `syncCompanyMailAccount()`, and `runDueCompanyMailSyncs()`) fail closed when `ENABLE_COMPANY_MAIL` is missing, `false`, or invalid, and `POST /api/company-mail/connect` validates OAuth configuration before persisting `CompanyMailOAuthState`.
 - `runDueCompanyMailSyncs()` selects `CONNECTED` mailboxes whose `lastSyncedAt` is older than the interval (or null) and whose lease is free/stale, then calls `syncCompanyMailAccount(..., { trigger: 'background' })` sequentially.
 - `syncCompanyMailAccount` claims a per-mailbox lease via atomic `UPDATE ... WHERE syncLockToken IS NULL OR syncLockedAt < stale`; a concurrent manual/background sync returns `409 Mailbox sync is already in progress`. Stale leases older than 10 minutes can be reclaimed. Leases are released in `finally`.
 - Messages upsert on `(mailAccountId, zohoMessageId)`, preventing duplicates across repeated/manual/background sync. Local read state is not overwritten by later syncs.
@@ -146,7 +148,10 @@ HAVING COUNT(*) > 1;
 
 Automated tests never call live Zoho or send live email:
 
+- `tests/integration/opt03b2d-company-mail-gate.test.ts` — `ENABLE_COMPANY_MAIL` fail-closed matrix (API, UI, nav, guard, token refresh, sync, scheduler), production startup validation without secret leakage, orphan OAuth state prevention, and mocked enabled-mode monitoring/isolation/unread checks.
 - `tests/integration/company-mail.test.ts` — existing employee-linked OAuth/sync/RBAC/send/attachment/audit coverage.
 - `tests/integration/sa05-company-mail-owner.test.ts` — independent `SUPER_ADMIN` connect/sync/send/attachments/unread, staff isolation, global owner monitoring, token refresh/revocation, lease/background refresh, disconnect, and sanitized audits with mocked Zoho responses on isolated `unihr_test:5433`.
 - `tests/lib/company-mail-sync-schedule.test.ts` — five-minute interval floor, batch limits, and background-sync gating.
 - `e2e/sa05-company-mail.spec.ts` — targeted Playwright UI verification at 1440px and 390px with mocked `/api/company-mail/*` responses and zero horizontal overflow.
+
+**Remaining production activation requirements (NOT enabled in `OPT-03B.2D`):** Owner approval, Zoho API Console OAuth app & callback registration, secret-managed `ZOHO_CLIENT_ID`/`ZOHO_CLIENT_SECRET`/`COMPANY_MAIL_ENCRYPTION_KEY`, approved exact domain map in `COMPANY_MAIL_ALLOWED_DOMAINS`, single-scheduler deployment choice (`COMPANY_MAIL_BACKGROUND_SYNC`), outbound Zoho HTTPS reachability, migration `20261224120000_sa05_company_mail_owner_support` applied on target DB after duplicate SQL checks, and live internal test-mailbox smoke verification. Note: `DEP-REVIEW-02` applies to startup failure behavior (Next 16.4.5 returns HTTP `500` and logs `Invalid production startup configuration` while keeping listener alive).
