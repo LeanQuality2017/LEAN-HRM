@@ -17,6 +17,7 @@ const feePaymentCreate = vi.fn()
 const feePaymentUpdate = vi.fn()
 const feePaymentFindUnique = vi.fn()
 const feePaymentFindMany = vi.fn()
+const feePaymentCount = vi.fn().mockResolvedValue(0)
 const studentFindUnique = vi.fn()
 const courseFindUnique = vi.fn()
 const transactionMock = vi.fn()
@@ -49,6 +50,7 @@ vi.mock('@/lib/db', () => ({
       update: (...args: unknown[]) => feePaymentUpdate(...args),
       findUnique: (...args: unknown[]) => feePaymentFindUnique(...args),
       findMany: (...args: unknown[]) => feePaymentFindMany(...args),
+      count: (...args: unknown[]) => feePaymentCount(...args),
     },
     student: {
       findUnique: (...args: unknown[]) => studentFindUnique(...args),
@@ -217,9 +219,12 @@ describe('Phase 09D fee authorization and refund disablement', () => {
   })
 
   it('allows scoped HR read-only access while denying HR PATCH and restricting void to SUPER_ADMIN', async () => {
+    feePaymentCount.mockResolvedValue(0)
     currentAuth = { ...currentAuth, role: 'HR' }
     const getRes = await feesGET(new Request('http://localhost:3001/api/fees'))
     expect(getRes.status).toBe(200)
+    const getJson = await getRes.json()
+    expect(getJson.total).toBe(0)
 
     const hrPatchRes = await feesPATCH(
       jsonReq('http://localhost:3001/api/fees?id=fp_ybw', 'PATCH', { note: 'HR cannot edit' })

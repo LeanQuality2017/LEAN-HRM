@@ -36,12 +36,11 @@ export async function assertDocumentReadable(
   if (document.ownerType === 'EMPLOYEE') {
     if (auth.role === ROLES.SUPER_ADMIN) return
 
+    if (auth.employeeId && auth.employeeId === document.ownerId) return
+
     if (auth.role === ROLES.EMPLOYEE) {
-      if (auth.employeeId && auth.employeeId === document.ownerId) return
       return notFound()
     }
-
-
 
     if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
       const administeredIds = await getAdministeredCompanyIds(auth)

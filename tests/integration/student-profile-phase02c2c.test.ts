@@ -276,7 +276,10 @@ describe('Phase 02C.2C: Section-wise editing, concurrency & real mock document s
       { params: Promise.resolve({ id: studentId, documentId: presignJson.document.id }) }
     )
     expect(delRes.status).toBe(200)
-    expect(readMockObject(presignJson.document.fileKey)).toBeNull()
+    // OPT-03B.4D: soft-delete preserves metadata row and underlying storage object
+    const softDeletedDoc = await db.document.findUnique({ where: { id: presignJson.document.id } })
+    expect(softDeletedDoc?.deletedAt).not.toBeNull()
+    expect(readMockObject(presignJson.document.fileKey)).not.toBeNull()
 
     // Missing file on disk must return 404 safely
     const orphanDoc = await db.document.create({

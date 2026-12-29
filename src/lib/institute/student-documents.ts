@@ -45,7 +45,7 @@ export async function listOwnedDocumentsMetadata(
     return []
   }
   return client.document.findMany({
-    where: { ownerType, ownerId },
+    where: { ownerType, ownerId, deletedAt: null },
     orderBy: { createdAt: 'desc' },
     select: STUDENT_DOCUMENT_SAFE_SELECT,
   })
@@ -97,6 +97,7 @@ export async function getStudentResumeCountsMap(
       ownerType: 'STUDENT',
       type: 'RESUME',
       ownerId: { in: studentIds },
+      deletedAt: null,
     },
     _count: { _all: true },
   })

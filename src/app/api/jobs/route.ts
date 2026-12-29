@@ -25,10 +25,8 @@ export async function GET(req: Request) {
       where.companyId = { in: scopedIds }
     }
 
-    const [totalCount, data] = await Promise.all([
-      typeof db.jobOpening?.count === 'function'
-        ? db.jobOpening.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, data] = await Promise.all([
+      db.jobOpening.count({ where }),
       db.jobOpening.findMany({
         where,
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
@@ -40,7 +38,6 @@ export async function GET(req: Request) {
         },
       }),
     ])
-    const total = typeof totalCount === 'number' ? totalCount : data.length
     return Response.json({ ok: true, data, page, pageSize, total })
   })
 }

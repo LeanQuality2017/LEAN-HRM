@@ -96,10 +96,8 @@ export async function GET(req: Request) {
       archivedAt: null,
     }
 
-    const [totalCount, placements] = await Promise.all([
-      typeof db.placement?.count === 'function'
-        ? db.placement.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, placements] = await Promise.all([
+      db.placement.count({ where }),
       db.placement.findMany({
         where,
         orderBy: [{ placedAt: 'desc' }, { id: 'asc' }],
@@ -108,7 +106,6 @@ export async function GET(req: Request) {
         include: { student: { select: { name: true, code: true, qualification: true } } },
       }),
     ])
-    const total = typeof totalCount === 'number' ? totalCount : placements.length
     return Response.json({
       ok: true,
       data: placements.map((placement) =>

@@ -199,9 +199,9 @@ export function PayrollRowActions({
 }: {
   id: string
   status: string
-  basic: number
-  allowances: number
-  deductions: number
+  basic: string | number
+  allowances: string | number
+  deductions: string | number
   canFinalize?: boolean
   userEmail?: string
 }) {

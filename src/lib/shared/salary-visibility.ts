@@ -2,6 +2,7 @@ import { ROLES } from '@/lib/constants'
 
 export const SALARY_SENSITIVE_FIELDS = [
   'baseSalary',
+  'baseSalaryFormatted',
   'salaryStructures',
   'salaryRevisions',
   'previousBase',

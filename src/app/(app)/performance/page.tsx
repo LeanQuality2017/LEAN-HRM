@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Progress } from '@/components/ui/progress'
 import { NewReviewButton, CompleteReviewButton, NewKpiButton, UpdateKpiButton } from './actions'
 import { fmtDate } from '@/lib/constants'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { Target } from 'lucide-react'
 
 function reviewStatusText(status: string) {
@@ -28,7 +29,7 @@ export default async function PerformancePage() {
   if (isSuperAdmin) {
     reviewWhere = {}
     kpiWhere = {}
-    empWhere = { status: 'ACTIVE' }
+    empWhere = { status: 'ACTIVE', ...EXCLUDE_OWNER_EMPLOYEE_WHERE }
   } else if (isCompanyAdminOrHr) {
     if (administeredCompanyIds && administeredCompanyIds.length > 0) {
       reviewWhere = {
@@ -51,6 +52,7 @@ export default async function PerformancePage() {
       }
       empWhere = {
         status: 'ACTIVE',
+        ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
         assignments: {
           some: {
             companyId: { in: administeredCompanyIds },

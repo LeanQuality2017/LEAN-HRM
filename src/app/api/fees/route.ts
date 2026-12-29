@@ -116,10 +116,8 @@ export async function GET(req: Request) {
         : {}),
     }
 
-    const [totalCount, payments] = await Promise.all([
-      typeof db.feePayment?.count === 'function'
-        ? db.feePayment.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, payments] = await Promise.all([
+      db.feePayment.count({ where }),
       db.feePayment.findMany({
         where,
         orderBy: buildFeeOrderBy(sortByRaw as FeeSortField, sortDirRaw),
@@ -129,7 +127,6 @@ export async function GET(req: Request) {
       }),
     ])
 
-    const total = typeof totalCount === 'number' ? totalCount : payments.length
     return Response.json({
       ok: true,
       data: payments.map((p) =>

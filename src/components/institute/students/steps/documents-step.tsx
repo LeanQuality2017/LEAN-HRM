@@ -54,6 +54,18 @@ interface FailedUploadItem {
   replaceTarget?: DraftDocumentItem | null
 }
 
+function extractErrorMessage(payload: unknown): string | undefined {
+  if (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'error' in payload &&
+    typeof payload.error === 'string'
+  ) {
+    return payload.error
+  }
+  return undefined
+}
+
 export function DocumentsStep({
   documents,
   ensureDraftPersisted,
@@ -112,6 +124,7 @@ export function DocumentsStep({
     let ownerDraftId: string | null = null
     let createdDocId: string | null = null
     let createdDocRef: DraftDocumentItem | null = null
+    let oldDocDeleted = false
 
     try {
       ownerDraftId = await ensureDraftPersisted()
@@ -162,14 +175,20 @@ export function DocumentsStep({
       if (activeReplaceTarget) {
         const delRes = await fetch(
           `/api/student-drafts/${encodeURIComponent(ownerDraftId)}/documents/${encodeURIComponent(activeReplaceTarget.id)}`,
-          { method: 'DELETE' }
+          {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: 'REPLACED', replacedById: createdDocId }),
+          }
         )
-        const delJson = await delRes.json().catch(() => ({}))
+        const delJson: unknown = await delRes.json().catch(() => ({}))
         if (!delRes.ok) {
           throw new Error(
-            delJson.error || 'New file uploaded, but previous file could not be removed.'
+            extractErrorMessage(delJson) ||
+              'New file uploaded, but previous file could not be removed.'
           )
         }
+        oldDocDeleted = true
         nextDocs = nextDocs.filter((d) => d.id !== activeReplaceTarget.id)
       }
 
@@ -177,8 +196,8 @@ export function DocumentsStep({
       onDocumentsChange(nextDocs)
     } catch (err) {
       let msg = err instanceof Error ? err.message : 'Upload failed.'
-      // Roll back newly registered Document metadata if byte upload or old-file replacement failed
-      if (ownerDraftId && createdDocId) {
+      // Only roll back newly registered Document metadata if the old document was not already deleted
+      if (ownerDraftId && createdDocId && !oldDocDeleted) {
         const cleanupRes = await fetch(
           `/api/student-drafts/${encodeURIComponent(ownerDraftId)}/documents/${encodeURIComponent(createdDocId)}`,
           { method: 'DELETE' }
@@ -197,16 +216,18 @@ export function DocumentsStep({
         }
       }
       setUploadError(msg)
-      setFailedUploads((prev) => [
-        ...prev,
-        {
-          id: `${Date.now()}-${file.name}`,
-          file,
-          docType,
-          error: msg,
-          replaceTarget,
-        },
-      ])
+      if (!oldDocDeleted) {
+        setFailedUploads((prev) => [
+          ...prev,
+          {
+            id: `${Date.now()}-${file.name}`,
+            file,
+            docType,
+            error: msg,
+            replaceTarget,
+          },
+        ])
+      }
     } finally {
       setUploading(false)
       setUploadingFileName(null)
@@ -218,6 +239,7 @@ export function DocumentsStep({
   }
 
   async function handleRetryFailed(failedItem: FailedUploadItem) {
+    if (uploading) return
     setFailedUploads((prev) => prev.filter((f) => f.id !== failedItem.id))
     await uploadSingleFile(
       failedItem.file,
@@ -235,9 +257,9 @@ export function DocumentsStep({
         `/api/student-drafts/${encodeURIComponent(ownerDraftId)}/documents/${encodeURIComponent(doc.id)}`,
         { method: 'DELETE' }
       )
-      const json = await res.json().catch(() => ({}))
+      const json: unknown = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setUploadError(json.error || 'Could not remove document.')
+        setUploadError(extractErrorMessage(json) || 'Could not remove document.')
         return
       }
       onDocumentsChange(documents.filter((d) => d.id !== doc.id))

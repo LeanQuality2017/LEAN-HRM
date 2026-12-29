@@ -1,9 +1,17 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as mockStorage from '@/lib/documents/mock-storage'
 import {
   validateDocumentUpload,
+  validateObjectKeyPath,
+  isOwnedDocumentFileKey,
   generateDocumentFileKey,
   generatePresignedPutUrl,
+  resolveS3Target,
   fetchS3Object,
+  deleteDocumentObject,
   MAX_DOCUMENT_SIZE,
   ALLOWED_MIME_TYPES,
   DOCUMENT_OWNER_TYPES,
@@ -354,5 +362,161 @@ describe('S3 Key and Presigned URL Generation', () => {
     expect(result.isSimulated).toBe(false)
     expect(result.uploadUrl).toContain('https://unihr-vault.s3.ap-south-1.amazonaws.com/')
     expect(result.uploadUrl).toContain('X-Amz-Signature=')
+  })
+})
+
+describe('Object Key Safety, Namespace Ownership & Safe Deletion (OPT-03B.3B)', () => {
+  const originalEnv = { ...process.env }
+  let tempDir = ''
+
+  beforeEach(() => {
+    process.env = { ...originalEnv }
+    delete process.env.S3_ACCESS_KEY_ID
+    delete process.env.S3_SECRET_ACCESS_KEY
+    delete process.env.DISABLE_MOCK_STORAGE
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'unihr-s3-safety-test-'))
+    process.env.MOCK_STORAGE_DIR = tempDir
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+    process.env = { ...originalEnv }
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true })
+    } catch {
+      // best effort cleanup
+    }
+  })
+
+  it('validateObjectKeyPath accepts valid keys and rejects traversal, empty segments, backslashes, and control chars without echoing secrets', () => {
+    const valid = 'students/stu_1/resume/1700000000-abcdef123456.pdf'
+    expect(validateObjectKeyPath(valid)).toBe(valid)
+
+    const badKeys = [
+      '',
+      '   ',
+      '/students/stu_1/resume/file.pdf',
+      'students/stu_1/resume/',
+      'students//stu_1/resume/file.pdf',
+      'students/../other/resume/file.pdf',
+      '../secret.pdf',
+      'students\\stu_1\\resume\\file.pdf',
+      'students/stu_1/resume/file\0.pdf',
+      'students/stu_1/resume/file\n.pdf',
+      'students/stu_1/resume/file\x7f.pdf',
+      'AKIA_SUPER_SECRET_TOKEN/../escape.pdf',
+    ]
+
+    for (const bad of badKeys) {
+      expect(() => validateObjectKeyPath(bad)).toThrow(/Invalid object key/)
+      try {
+        validateObjectKeyPath(bad)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        expect(message).not.toContain('AKIA_SUPER_SECRET_TOKEN')
+        expect(message).not.toContain('escape.pdf')
+      }
+    }
+  })
+
+  it('generateDocumentFileKey rejects unsafe ownerId values', () => {
+    const unsafeIds = ['', '   ', 'a/b', 'a\\b', '..', 'stu_1..2', 'stu\0id', 'stu\nid']
+    for (const ownerId of unsafeIds) {
+      expect(() =>
+        generateDocumentFileKey('STUDENT', ownerId, 'RESUME', 'resume.pdf')
+      ).toThrow(/Invalid ownerId/)
+    }
+  })
+
+  it('resolveS3Target rejects traversal and unsafe object keys', () => {
+    vi.stubEnv('S3_BUCKET', 'unihr-vault')
+    vi.stubEnv('S3_REGION', 'ap-south-1')
+    expect(() => resolveS3Target('../escape.pdf')).toThrow(/Invalid object key/)
+    expect(() => resolveS3Target('students/stu_1/../stu_2/resume.pdf')).toThrow(/Invalid object key/)
+    expect(() => resolveS3Target('/leading/slash.pdf')).toThrow(/Invalid object key/)
+    expect(() => resolveS3Target('students\\stu_1\\file.pdf')).toThrow(/Invalid object key/)
+    expect(() => resolveS3Target('students//stu_1/file.pdf')).toThrow(/Invalid object key/)
+  })
+
+  it('isOwnedDocumentFileKey enforces strict prefix boundaries including converted draft prefixes', () => {
+    const allowed = ['students/stu_1/', 'student_drafts/drf_1/']
+
+    expect(isOwnedDocumentFileKey('students/stu_1/resume/123-abc.pdf', allowed)).toBe(true)
+    expect(isOwnedDocumentFileKey('student_drafts/drf_1/id_proof/456-def.pdf', allowed)).toBe(true)
+
+    // Foreign or sibling prefix collision must fail
+    expect(isOwnedDocumentFileKey('students/stu_10/resume/123-abc.pdf', allowed)).toBe(false)
+    expect(isOwnedDocumentFileKey('students/stu_2/resume/123-abc.pdf', allowed)).toBe(false)
+    expect(isOwnedDocumentFileKey('student_drafts/drf_2/resume/123-abc.pdf', allowed)).toBe(false)
+
+    // Prefix missing trailing slash must be rejected
+    expect(isOwnedDocumentFileKey('students/stu_10/resume/123-abc.pdf', ['students/stu_1'])).toBe(false)
+    expect(isOwnedDocumentFileKey('students/stu_1/resume/123-abc.pdf', ['students/stu_1'])).toBe(false)
+
+    // Empty allowed prefixes or unsafe key/prefix must fail
+    expect(isOwnedDocumentFileKey('students/stu_1/resume/123-abc.pdf', [])).toBe(false)
+    expect(isOwnedDocumentFileKey('students/stu_1/../stu_2/resume/123-abc.pdf', allowed)).toBe(false)
+    expect(isOwnedDocumentFileKey('students/stu_1/resume/123-abc.pdf', ['students/../stu_1/'])).toBe(false)
+  })
+
+  it('deleteDocumentObject deletes owned mock objects and skips invalid/foreign keys without touching disk', async () => {
+    const ownedKey = 'students/stu_1/resume/1700000000-aa11bb22cc33.pdf'
+    const foreignKey = 'students/stu_2/resume/1700000000-dd44ee55ff66.pdf'
+    mockStorage.writeMockObject(ownedKey, new Uint8Array([1, 2, 3]))
+    mockStorage.writeMockObject(foreignKey, new Uint8Array([4, 5, 6]))
+
+    const deleted = await deleteDocumentObject(ownedKey, ['students/stu_1/'])
+    expect(deleted).toEqual({ status: 'DELETED', backend: 'mock' })
+    expect(mockStorage.readMockObject(ownedKey)).toBeNull()
+
+    const skipped = await deleteDocumentObject(foreignKey, ['students/stu_1/'])
+    expect(skipped).toEqual({
+      status: 'SKIPPED_INVALID_KEY',
+      backend: 'none',
+      error: 'Storage key outside allowed owner namespace',
+    })
+    expect(mockStorage.readMockObject(foreignKey)).not.toBeNull()
+  })
+
+  it('deleteDocumentObject reports redacted FAILED status when mock deletion returns false or throws', async () => {
+    const ownedKey = 'students/stu_1/resume/1700000000-fail11223344.pdf'
+    const spy = vi.spyOn(mockStorage, 'deleteMockObject').mockReturnValueOnce(false)
+
+    const failedFalse = await deleteDocumentObject(ownedKey, ['students/stu_1/'])
+    expect(failedFalse.status).toBe('FAILED')
+    expect(failedFalse.backend).toBe('mock')
+    expect(failedFalse.error).toBeDefined()
+    expect(failedFalse.error).not.toContain(ownedKey)
+
+    spy.mockImplementationOnce(() => {
+      throw new Error(`unlink failed for ${ownedKey} token=SUPER_SECRET_VALUE`)
+    })
+
+    const failedThrow = await deleteDocumentObject(ownedKey, ['students/stu_1/'])
+    expect(failedThrow.status).toBe('FAILED')
+    expect(failedThrow.backend).toBe('mock')
+    expect(failedThrow.error).not.toContain(ownedKey)
+    expect(failedThrow.error).not.toContain('SUPER_SECRET_VALUE')
+  })
+
+  it('deleteDocumentObject returns SKIPPED_LIVE_S3 with zero fetch calls in live S3 mode', async () => {
+    vi.stubEnv('S3_ACCESS_KEY_ID', 'TEST_LIVE_KEY')
+    vi.stubEnv('S3_SECRET_ACCESS_KEY', 'TEST_LIVE_SECRET')
+    vi.stubEnv('S3_BUCKET', 'unihr-vault')
+    vi.stubEnv('S3_REGION', 'ap-south-1')
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      throw new Error('fetch must not be called for unapproved live S3 deletion')
+    })
+
+    const ownedKey = 'students/stu_1/resume/1700000000-live11223344.pdf'
+    const result = await deleteDocumentObject(ownedKey, ['students/stu_1/'])
+
+    expect(result).toEqual({
+      status: 'SKIPPED_LIVE_S3',
+      backend: 's3',
+      error: 'Live S3 deletion pending Owner retention policy approval',
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(0)
   })
 })

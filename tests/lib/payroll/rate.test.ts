@@ -150,9 +150,10 @@ describe('H6: Single Source of Truth for Rate Calculation (perDayRate)', () => {
 
     // Fallback to gross 60000 / 30 = 2000.00
     expect(rate.toString()).toBe('2000')
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('lopDeductionMode is BASIC but employee EMP-NO-BASIC has no BASIC')
-    )
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    const logged = String(warnSpy.mock.calls[0]?.[0] ?? '')
+    expect(logged).toContain('lopDeductionMode is BASIC but employee emp_no_basic has no BASIC')
+    expect(logged).not.toContain('EMP-NO-BASIC')
     warnSpy.mockRestore()
   })
 })

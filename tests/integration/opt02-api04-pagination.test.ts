@@ -427,4 +427,53 @@ describe('OPT-02 API-04 Pagination & Payload Efficiency', () => {
       expect(badRes.status, `${h.name} invalid pageSize 400`).toBe(400)
     }
   })
+
+  it('OPT03-F01: count queries match filtered totals, empty results, multi-page distinctness, and company isolation', async () => {
+    currentAuthUser = { id: caAUserId, role: 'COMPANY_ADMIN', employeeId: null }
+
+    // 1. Employees: excludes instBId (3 rows) from scoped total (32) and empty search returns 0
+    const empAllRes = await employeesGET(new Request('http://localhost/api/employees?pageSize=100'))
+    const empAll = await empAllRes.json()
+    expect(empAll.total).toBe(32)
+    expect(empAll.data.some((e: { employeeCode: string }) => e.employeeCode.startsWith(`${PREFIX}EB`))).toBe(false)
+
+    const empEmptyRes = await employeesGET(new Request(`http://localhost/api/employees?q=${PREFIX}NO_MATCH`))
+    const empEmpty = await empEmptyRes.json()
+    expect(empEmpty.total).toBe(0)
+    expect(empEmpty.data).toEqual([])
+
+    const empActiveRes = await employeesGET(new Request('http://localhost/api/employees?status=ACTIVE&pageSize=100'))
+    const empActive = await empActiveRes.json()
+    expect(empActive.total).toBe(31)
+    expect(empActive.data).toHaveLength(31)
+
+    // 2. Students: excludes instBId student (stu_b1) and matches archived filter total (1)
+    const stuEmptyRes = await studentsGET(new Request(`http://localhost/api/students?q=${PREFIX}SB01`))
+    const stuEmpty = await stuEmptyRes.json()
+    expect(stuEmpty.total).toBe(0)
+    expect(stuEmpty.data).toEqual([])
+
+    const stuArchRes = await studentsGET(new Request('http://localhost/api/students?view=archived'))
+    const stuArch = await stuArchRes.json()
+    expect(stuArch.total).toBe(1)
+    expect(stuArch.data[0].id).toBe(`${PREFIX}stu_arch`)
+
+    // 3. Fees: excludes instBId fee (fee_b1), matches filtered status totals, and page 1/2 are disjoint
+    const feePendingRes = await feesGET(new Request('http://localhost/api/fees?status=PENDING'))
+    const feePending = await feePendingRes.json()
+    expect(feePending.total).toBe(1)
+    expect(feePending.data).toHaveLength(1)
+
+    const feeEmptyRes = await feesGET(new Request(`http://localhost/api/fees?q=${PREFIX}INVB1`))
+    const feeEmpty = await feeEmptyRes.json()
+    expect(feeEmpty.total).toBe(0)
+    expect(feeEmpty.data).toEqual([])
+
+    const feeP1 = await (await feesGET(new Request('http://localhost/api/fees?page=1&pageSize=10'))).json()
+    const feeP2 = await (await feesGET(new Request('http://localhost/api/fees?page=2&pageSize=10'))).json()
+    expect(feeP1.total).toBe(30)
+    expect(feeP2.total).toBe(30)
+    const p1Ids = new Set(feeP1.data.map((f: { id: string }) => f.id))
+    expect(feeP2.data.some((f: { id: string }) => p1Ids.has(f.id))).toBe(false)
+  })
 })

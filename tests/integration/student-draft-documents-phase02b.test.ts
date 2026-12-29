@@ -199,7 +199,7 @@ describe('Phase 02B: Draft document removal & authorization (unihr_test)', () =>
     const doc2 = (await p2.json()).data.document as { id: string; fileKey: string }
     writeMockObject(doc2.fileKey, new Uint8Array([5, 6, 7, 8]))
 
-    // Deleting individual doc removes its mock file
+    // Deleting individual doc soft-deletes metadata while preserving mock storage bytes (OPT-03B.4D)
     const delDoc1 = await draftDocumentDELETE(
       new Request(`http://localhost:3001/api/student-drafts/${draftId}/documents/${doc1.id}`, {
         method: 'DELETE',
@@ -207,16 +207,18 @@ describe('Phase 02B: Draft document removal & authorization (unihr_test)', () =>
       { params: Promise.resolve({ id: draftId, documentId: doc1.id }) }
     )
     expect(delDoc1.status).toBe(200)
-    expect(readMockObject(doc1.fileKey)).toBeNull()
+    expect((await db.document.findUnique({ where: { id: doc1.id } }))?.deletedAt).not.toBeNull()
+    expect(readMockObject(doc1.fileKey)).not.toBeNull()
     expect(readMockObject(doc2.fileKey)).not.toBeNull()
 
-    // Discarding draft removes remaining attached mock file
+    // Discarding draft soft-deletes remaining attached doc while preserving mock storage bytes
     const delDraft = await draftDELETE(
       new Request(`http://localhost:3001/api/student-drafts/${draftId}`, { method: 'DELETE' }),
       { params: Promise.resolve({ id: draftId }) }
     )
     expect(delDraft.status).toBe(200)
-    expect(readMockObject(doc2.fileKey)).toBeNull()
+    expect((await db.document.findUnique({ where: { id: doc2.id } }))?.deletedAt).not.toBeNull()
+    expect(readMockObject(doc2.fileKey)).not.toBeNull()
 
     // 2. Converted draft cannot be discarded and preserves transferred student's mock file
     const convDraftRes = await draftsPOST(

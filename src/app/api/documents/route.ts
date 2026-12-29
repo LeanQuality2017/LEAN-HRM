@@ -26,7 +26,7 @@ export async function GET(req: Request) {
     const ownerId = url.searchParams.get('ownerId')
     const docType = url.searchParams.get('type')
 
-    const where: Prisma.DocumentWhereInput = {}
+    const where: Prisma.DocumentWhereInput = { deletedAt: null }
 
     if (docType) {
       where.type = docType
@@ -40,10 +40,11 @@ export async function GET(req: Request) {
           assertCompanyInScope(ownerId, administeredIds)
         }
       } else if (ownerType === 'EMPLOYEE') {
-        if (auth.role === ROLES.EMPLOYEE) {
-          if (auth.employeeId !== ownerId) {
-            throw new ApiError(403, 'Forbidden: cannot view documents of another employee')
-          }
+        const isSelf = Boolean(auth.employeeId && auth.employeeId === ownerId)
+        if (isSelf) {
+          // Self-service read: authenticated staff may list their own employee documents
+        } else if (auth.role === ROLES.EMPLOYEE) {
+          throw new ApiError(403, 'Forbidden: cannot view documents of another employee')
         } else if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
           const administeredIds = await getAdministeredCompanyIds(auth)
           const inScope = Boolean(
@@ -55,6 +56,8 @@ export async function GET(req: Request) {
           if (!inScope) {
             throw new ApiError(403, 'Forbidden: employee outside administered companies')
           }
+        } else if (auth.role !== ROLES.SUPER_ADMIN) {
+          throw new ApiError(403, 'Forbidden: cannot view documents of another employee')
         }
       } else if (ownerType === 'STUDENT') {
         if (!isInstituteEnabled()) {
@@ -112,20 +115,28 @@ export async function GET(req: Request) {
       } else if (auth.role === ROLES.COMPANY_ADMIN || auth.role === ROLES.HR) {
         const administeredIds = await getAdministeredCompanyIds(auth)
         if (!administeredIds || administeredIds.length === 0) {
-          return Response.json({ ok: true, data: [], total: 0, page, pageSize })
-        }
-        const employeeIds = (
-          await db.employeeCompanyAssignment.findMany({
-            where: { companyId: { in: administeredIds }, isActive: true },
-            distinct: ['employeeId'],
-            select: { employeeId: true },
-          })
-        ).map((a) => a.employeeId)
+          if (!auth.employeeId) {
+            return Response.json({ ok: true, data: [], total: 0, page, pageSize })
+          }
+          where.ownerType = 'EMPLOYEE'
+          where.ownerId = auth.employeeId
+        } else {
+          const scopedEmployeeIds = (
+            await db.employeeCompanyAssignment.findMany({
+              where: { companyId: { in: administeredIds }, isActive: true },
+              distinct: ['employeeId'],
+              select: { employeeId: true },
+            })
+          ).map((a) => a.employeeId)
+          const employeeIds = auth.employeeId
+            ? Array.from(new Set([...scopedEmployeeIds, auth.employeeId]))
+            : scopedEmployeeIds
 
-        where.OR = [
-          { ownerType: 'COMPANY', ownerId: { in: administeredIds } },
-          { ownerType: 'EMPLOYEE', ownerId: { in: employeeIds } },
-        ]
+          where.OR = [
+            { ownerType: 'COMPANY', ownerId: { in: administeredIds } },
+            { ownerType: 'EMPLOYEE', ownerId: { in: employeeIds } },
+          ]
+        }
       } else if (auth.role === ROLES.EMPLOYEE) {
         if (!auth.employeeId) {
           return Response.json({ ok: true, data: [], total: 0, page, pageSize })

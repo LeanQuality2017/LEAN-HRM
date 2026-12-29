@@ -13,6 +13,8 @@ import { logAudit } from '@/lib/audit'
 import { validateBody, employeeCreateSchema, employeeUpdateSchema } from '@/lib/validation'
 import { parseDiscretePaginationParams } from '@/lib/pagination'
 import { canReadEmployeeSalary, stripSalaryFields } from '@/lib/shared/salary-visibility'
+import { round, serializeMoney, toDecimal, ZERO } from '@/lib/shared/money'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import {
   lockCompanyHierarchy,
   updateEmployeeLegacy,
@@ -73,7 +75,9 @@ export async function GET(req: Request) {
       return Response.json({ ok: true, data: [], page, pageSize, total: 0 })
     }
 
-    const where: Prisma.EmployeeWhereInput = {}
+    const where: Prisma.EmployeeWhereInput = {
+      ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
+    }
     if (companyId) {
       where.assignments = { some: { companyId, isActive: true } }
     } else if (administeredIds) {
@@ -107,6 +111,12 @@ export async function GET(req: Request) {
       createdAt: true,
       updatedAt: true,
       user: { select: { id: true, name: true, email: true, role: true, phone: true, isActive: true } },
+      manager: {
+        select: {
+          id: true,
+          assignments: { where: { isActive: true }, select: { companyId: true } },
+        },
+      },
       assignments: {
         where: { isActive: true },
         select: {
@@ -115,16 +125,21 @@ export async function GET(req: Request) {
           companyId: true,
           isPrimary: true,
           designation: true,
+          managerId: true,
           company: { select: { id: true, name: true, code: true } },
+          manager: {
+            select: {
+              id: true,
+              assignments: { where: { isActive: true }, select: { companyId: true } },
+            },
+          },
         },
         orderBy: { isPrimary: 'desc' as const },
       },
     } satisfies Prisma.EmployeeSelect
 
-    const [totalCount, data] = await Promise.all([
-      typeof db.employee?.count === 'function'
-        ? db.employee.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, data] = await Promise.all([
+      db.employee.count({ where }),
       canIncludeSalary
         ? db.employee.findMany({
             where,
@@ -142,40 +157,78 @@ export async function GET(req: Request) {
           }),
     ])
 
-    const sanitized = data.map((emp) => {
+    type AssignmentWithOptionalManager = Prisma.EmployeeGetPayload<{
+      select: typeof baseEmployeeSelect
+    }>['assignments'][number]
+    type EmployeeRowWithOptionalSalary = Prisma.EmployeeGetPayload<{
+      select: typeof baseEmployeeSelect
+    }> & { baseSalary?: Prisma.Decimal }
+
+    const sanitized = data.map((rawEmp) => {
+      const emp: EmployeeRowWithOptionalSalary = rawEmp
       const empCompanyIds = emp.assignments.map((a) => a.companyId)
+      const isPartialScopeAdmin =
+        administeredIds !== null && !empCompanyIds.every((cid) => administeredIds.includes(cid))
+
       const visibleAssignments =
         administeredIds === null
           ? emp.assignments
           : emp.assignments.filter((a) => administeredIds.includes(a.companyId))
 
+      const focusAssignment: AssignmentWithOptionalManager | undefined =
+        (companyId ? visibleAssignments.find((a) => a.companyId === companyId) : undefined) ??
+        visibleAssignments.find((a) => a.isPrimary) ??
+        visibleAssignments[0]
+
+      const canFallbackGlobal = !companyId && !isPartialScopeAdmin
+      const effectiveManager = focusAssignment?.manager ?? (canFallbackGlobal ? (emp.manager ?? null) : null)
+      const managerInScope =
+        effectiveManager != null &&
+        (administeredIds === null ||
+          (effectiveManager.assignments ?? []).some((a) => administeredIds.includes(a.companyId)))
+      const visibleManagerId = managerInScope
+        ? (focusAssignment?.managerId ?? (canFallbackGlobal ? (emp.managerId ?? null) : null))
+        : null
+
+      const canFallbackGlobalDesignation =
+        !isPartialScopeAdmin && (!companyId || Boolean(focusAssignment?.isPrimary))
+      const visibleDesignation =
+        focusAssignment?.designation ??
+        (canFallbackGlobalDesignation ? emp.designation : '-')
+
       const allowSalary =
         canIncludeSalary &&
-        'baseSalary' in emp &&
+        emp.baseSalary !== undefined &&
         canReadEmployeeSalary(auth.role, administeredIds, empCompanyIds)
 
       const dto: Record<string, unknown> = {
         id: emp.id,
         userId: emp.userId,
         employeeCode: emp.employeeCode,
-        designation: emp.designation,
+        designation: visibleDesignation,
         joinedAt: emp.joinedAt,
         exitDate: emp.exitDate,
         status: emp.status,
-        managerId: emp.managerId,
+        managerId: visibleManagerId,
         createdAt: emp.createdAt,
         updatedAt: emp.updatedAt,
         user: emp.user,
-        assignments: visibleAssignments,
+        assignments: visibleAssignments.map(({ manager: _m, managerId: _mid, ...rest }) => rest),
       }
 
       if (allowSalary) {
-        return { ...dto, baseSalary: Number(emp.baseSalary) }
+        const baseSalaryFormatted = serializeMoney(emp.baseSalary)
+        return {
+          ...dto,
+          // Backward-compatible numeric field rounded half-up in Decimal space before Number();
+          // canonical Guardrail #16 string representation exposed alongside as baseSalaryFormatted.
+          baseSalary: Number(baseSalaryFormatted),
+          baseSalaryFormatted,
+        }
       }
       return stripSalaryFields(dto)
     })
 
-    const total = typeof totalCount === 'number' ? totalCount : sanitized.length
     return Response.json({ ok: true, data: sanitized, page, pageSize, total })
   })
 }
@@ -292,7 +345,12 @@ export async function POST(req: Request) {
           userId: user.id,
           employeeCode: body.employeeCode,
           designation: body.designation ?? 'Employee',
-          baseSalary: auth.role === ROLES.HR ? 0 : (Number(body.baseSalary) || 0),
+          baseSalary:
+            auth.role === ROLES.HR
+              ? ZERO
+              : body.baseSalary != null
+                ? round(toDecimal(body.baseSalary))
+                : ZERO,
           joinedAt: body.joinedAt ? new Date(body.joinedAt) : new Date(),
           managerId: body.managerId || null,
         },

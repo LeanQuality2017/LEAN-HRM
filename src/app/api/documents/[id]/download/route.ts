@@ -43,7 +43,7 @@ export async function GET(
     }
 
     const document = await db.document.findUnique({ where: { id } })
-    if (!document) {
+    if (!document || document.deletedAt) {
       throw new ApiError(404, 'Document not found')
     }
 

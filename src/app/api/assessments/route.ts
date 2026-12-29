@@ -40,10 +40,8 @@ export async function GET(req: Request) {
     const { page, pageSize, skip } = parseDiscretePaginationParams(url)
     const where = buildInstituteCompanyFilter(scopeIds)
 
-    const [totalCount, assessments] = await Promise.all([
-      typeof db.assessment?.count === 'function'
-        ? db.assessment.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, assessments] = await Promise.all([
+      db.assessment.count({ where }),
       db.assessment.findMany({
         where,
         orderBy: [{ date: 'desc' }, { id: 'asc' }],
@@ -55,7 +53,6 @@ export async function GET(req: Request) {
         },
       }),
     ])
-    const total = typeof totalCount === 'number' ? totalCount : assessments.length
     return Response.json({ ok: true, data: assessments, page, pageSize, total })
   })
 }

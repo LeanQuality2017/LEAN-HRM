@@ -32,10 +32,8 @@ export async function GET(req: Request) {
       where.employee = { assignments: { some: { companyId: { in: scopedIds }, isActive: true } } }
     }
 
-    const [totalCount, data] = await Promise.all([
-      typeof db.kPI?.count === 'function'
-        ? db.kPI.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, data] = await Promise.all([
+      db.kPI.count({ where }),
       db.kPI.findMany({
         where,
         orderBy: [{ period: 'desc' }, { id: 'asc' }],
@@ -46,7 +44,6 @@ export async function GET(req: Request) {
         },
       }),
     ])
-    const total = typeof totalCount === 'number' ? totalCount : data.length
     return Response.json({ ok: true, data, page, pageSize, total })
   })
 }

@@ -38,7 +38,6 @@ import {
   shouldUploadBytes,
   validateClientDocumentFile,
 } from '@/lib/institute/student-document-upload'
-import { mutateStudentEndpoint } from '@/lib/institute/student-profile-client-api'
 import {
   formatStudentCalendarDate,
   type StudentProfileDetail,
@@ -55,6 +54,18 @@ import {
   ProfileEmptyState,
   ProfileSectionHeading,
 } from './profile-tab-primitives'
+
+function extractErrorMessage(payload: unknown): string | undefined {
+  if (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'error' in payload &&
+    typeof payload.error === 'string'
+  ) {
+    return payload.error
+  }
+  return undefined
+}
 
 export function StudentDocumentsTab({
   student,
@@ -88,6 +99,7 @@ export function StudentDocumentsTab({
     docType: DocumentType,
     replaceTarget?: StudentProfileDocumentItem | null
   ) {
+    if (uploading) return
     setActionError(null)
     const validationErr = validateClientDocumentFile(file)
     if (validationErr) {
@@ -100,6 +112,7 @@ export function StudentDocumentsTab({
     setUploadProgress(0)
 
     let createdDocId: string | null = null
+    let oldDocDeleted = false
     try {
       const presignRes = await fetch('/api/documents/presign', {
         method: 'POST',
@@ -139,33 +152,48 @@ export function StudentDocumentsTab({
       }
 
       if (replaceTarget) {
-        const delRes = await mutateStudentEndpoint(
+        const delRes = await fetch(
           `/api/students/${encodeURIComponent(student.id)}/documents/${encodeURIComponent(replaceTarget.id)}`,
-          'DELETE'
+          {
+            method: 'DELETE',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: 'REPLACED', replacedById: createdDocId }),
+          }
         )
+        const delJson: unknown = await delRes.json().catch(() => ({}))
         if (!delRes.ok) {
-          throw new Error(delRes.error || 'New file uploaded, but previous file could not be removed.')
+          throw new Error(
+            extractErrorMessage(delJson) ||
+              'New file uploaded, but previous file could not be removed.'
+          )
         }
+        oldDocDeleted = true
       }
 
       await onDocumentsUpdated(
         replaceTarget ? 'Document replaced' : 'Document uploaded'
       )
     } catch (err) {
-      // Roll back the newly registered Document metadata if byte upload failed during upload/replacement
-      if (createdDocId) {
-        await mutateStudentEndpoint(
-          `/api/students/${encodeURIComponent(student.id)}/documents/${encodeURIComponent(createdDocId)}`,
-          'DELETE'
-        ).catch(() => undefined)
-      }
-      setActionError(
+      let msg =
         err instanceof Error
           ? err.message
           : replaceTarget
-            ? 'Replacement failed; existing document was preserved.'
+            ? oldDocDeleted
+              ? 'Document was replaced, but refreshing the document list failed.'
+              : 'Replacement failed; existing document was preserved.'
             : 'Upload failed.'
-      )
+      // Only roll back the newly registered Document metadata if the old document was not already deleted
+      if (createdDocId && !oldDocDeleted) {
+        const cleanupRes = await fetch(
+          `/api/students/${encodeURIComponent(student.id)}/documents/${encodeURIComponent(createdDocId)}`,
+          { method: 'DELETE', cache: 'no-store' }
+        ).catch(() => null)
+        if (!cleanupRes || !cleanupRes.ok) {
+          msg = `${msg} Cleanup of the incomplete upload record failed; please review the document list.`
+        }
+      }
+      setActionError(msg)
     } finally {
       setUploading(false)
       setUploadingFileName(null)
@@ -197,14 +225,26 @@ export function StudentDocumentsTab({
     if (!removingDoc) return
     setIsRemoving(true)
     setActionError(null)
-    const result = await mutateStudentEndpoint(
-      `/api/students/${encodeURIComponent(student.id)}/documents/${encodeURIComponent(removingDoc.id)}`,
-      'DELETE'
-    )
-    setIsRemoving(false)
-    setRemovingDoc(null)
-    if (!result.ok) {
-      setActionError(result.error || 'Could not remove document.')
+    try {
+      const res = await fetch(
+        `/api/students/${encodeURIComponent(student.id)}/documents/${encodeURIComponent(removingDoc.id)}`,
+        { method: 'DELETE', cache: 'no-store' }
+      )
+      const json: unknown = await res.json().catch(() => ({}))
+      setIsRemoving(false)
+      setRemovingDoc(null)
+      if (!res.ok) {
+        setActionError(extractErrorMessage(json) || 'Could not remove document.')
+        return
+      }
+    } catch (err: unknown) {
+      setIsRemoving(false)
+      setRemovingDoc(null)
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Network error while removing document.'
+      )
       return
     }
     await onDocumentsUpdated('Document removed')
@@ -510,7 +550,7 @@ export function StudentDocumentsTab({
           open={Boolean(removingDoc)}
           onOpenChange={(next) => !next && setRemovingDoc(null)}
           title="Remove document?"
-          description={`This will permanently remove "${removingDoc?.fileName || 'this document'}" and recalculate profile completion and resume readiness.`}
+          description={`This will remove "${removingDoc?.fileName || 'this document'}" from active documents and recalculate profile completion and resume readiness. File history is preserved.`}
           isBusy={isRemoving}
           onConfirm={handleConfirmRemove}
         />

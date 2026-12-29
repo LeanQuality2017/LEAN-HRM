@@ -359,6 +359,7 @@ async function getResumeStudentIdsForIds(studentIds: string[]): Promise<Set<stri
       ownerType: 'STUDENT',
       type: 'RESUME',
       ownerId: { in: studentIds },
+      deletedAt: null,
     },
     distinct: ['ownerId'],
     select: { ownerId: true },
@@ -1473,6 +1474,7 @@ export async function getStudentQuickPreview(
     where: {
       ownerType: 'STUDENT',
       ownerId: student.id,
+      deletedAt: null,
     },
     select: { type: true },
   })

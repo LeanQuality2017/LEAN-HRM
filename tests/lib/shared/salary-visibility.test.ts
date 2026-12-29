@@ -97,6 +97,7 @@ describe('Shared Salary Visibility & Redaction (Phase 2C)', () => {
       id: 'emp_1',
       employeeCode: 'LQS-001',
       baseSalary: '50000.00',
+      baseSalaryFormatted: '50000.00',
       salaryStructures: [],
       salaryRevisions: [],
       previousBase: '40000.00',

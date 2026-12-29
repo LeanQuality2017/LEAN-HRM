@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { PaginationControls } from '@/components/pagination-controls'
 import { fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
+import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { serializeFullAndFinalCase, type FullAndFinalCaseSerialized } from '@/lib/settlement/view'
 import {
   fullAndFinalStatusClass,
@@ -79,6 +80,7 @@ export default async function SettlementListPage({
     db.employee.findMany({
       where: {
         status: 'ACTIVE',
+        ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
         ...(companyFilterIds === null
           ? {}
           : { assignments: { some: { companyId: { in: companyFilterIds } } } }),

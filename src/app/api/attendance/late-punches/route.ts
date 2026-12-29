@@ -28,10 +28,8 @@ export async function GET(req: Request) {
       where.status = status
     }
 
-    const [totalCount, items] = await Promise.all([
-      typeof db.latePunchQueue?.count === 'function'
-        ? db.latePunchQueue.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, items] = await Promise.all([
+      db.latePunchQueue.count({ where }),
       db.latePunchQueue.findMany({
         where,
         orderBy: [{ punchTime: 'desc' }, { id: 'asc' }],
@@ -50,7 +48,6 @@ export async function GET(req: Request) {
       }),
     ])
 
-    const total = typeof totalCount === 'number' ? totalCount : items.length
     return Response.json({ ok: true, data: items, count: items.length, page, pageSize, total })
   })
 }

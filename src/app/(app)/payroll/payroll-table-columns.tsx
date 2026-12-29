@@ -18,9 +18,9 @@ export interface PayrollRowViewModel {
   status: string
   slipHref?: string
   showLegacyActions: boolean
-  legacyBasic?: number
-  legacyAllowances?: number
-  legacyDeductions?: number
+  legacyBasic?: string
+  legacyAllowances?: string
+  legacyDeductions?: string
 }
 
 export function PayrollTable({
@@ -104,9 +104,9 @@ export function PayrollTable({
             <PayrollRowActions
               id={row.id}
               status={row.status}
-              basic={row.legacyBasic ?? 0}
-              allowances={row.legacyAllowances ?? 0}
-              deductions={row.legacyDeductions ?? 0}
+              basic={row.legacyBasic ?? '0.00'}
+              allowances={row.legacyAllowances ?? '0.00'}
+              deductions={row.legacyDeductions ?? '0.00'}
               canFinalize={isSuperAdmin}
               userEmail={userEmail}
             />

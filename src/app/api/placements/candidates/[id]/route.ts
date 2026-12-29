@@ -48,11 +48,12 @@ export async function GET(
     const resumeDoc = candidate.resumeDocumentId
       ? await db.document.findUnique({
           where: { id: candidate.resumeDocumentId },
-          select: { id: true, ownerType: true, ownerId: true, type: true, fileName: true, mime: true, size: true },
+          select: { id: true, ownerType: true, ownerId: true, type: true, fileName: true, mime: true, size: true, deletedAt: true },
         })
       : null
     const resumeReady = Boolean(
       resumeDoc &&
+        !resumeDoc.deletedAt &&
         resumeDoc.ownerType === 'EXTERNAL_CANDIDATE' &&
         resumeDoc.ownerId === candidate.id &&
         resumeDoc.type === 'RESUME'

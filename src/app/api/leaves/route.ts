@@ -80,7 +80,11 @@ export async function POST(req: Request) {
         throw new ApiError(400, 'Invalid leave type')
       }
 
-      if (HR_ROLES.includes(auth.role) && auth.role !== 'SUPER_ADMIN') {
+      const isOnBehalfSubmission =
+        HR_ROLES.includes(auth.role) &&
+        Boolean(body.employeeId) &&
+        body.employeeId !== auth.employeeId
+      if (isOnBehalfSubmission && auth.role !== 'SUPER_ADMIN') {
         const administeredIds = await getAdministeredCompanyIds(auth)
         assertCompanyInScope(leaveType.companyId, administeredIds)
       }

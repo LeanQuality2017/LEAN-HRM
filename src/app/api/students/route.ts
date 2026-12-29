@@ -111,10 +111,8 @@ export async function GET(req: Request) {
         : {}),
     }
 
-    const [totalCount, data] = await Promise.all([
-      typeof db.student?.count === 'function'
-        ? db.student.count({ where })
-        : Promise.resolve<number | undefined>(undefined),
+    const [total, data] = await Promise.all([
+      db.student.count({ where }),
       db.student.findMany({
         where,
         orderBy: buildStudentListOrderBy(sortByRaw as StudentSortField, sortDirRaw),
@@ -133,7 +131,6 @@ export async function GET(req: Request) {
       db
     )
 
-    const total = typeof totalCount === 'number' ? totalCount : data.length
     return Response.json({
       ok: true,
       data: data.map((student) => ({

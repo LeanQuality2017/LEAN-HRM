@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
@@ -23,6 +24,7 @@ import { loadOwnerDashboardData } from '@/lib/dashboard/owner-queries'
 import { OwnerDashboard } from './owner-dashboard'
 import { resolveDisplayName } from '@/lib/display-name'
 import { formatGreetingLine, getTimeZoneGreeting } from '@/lib/greeting'
+import { redactErrorForLog } from '@/lib/log-safe'
 
 function startOfToday() {
   const d = new Date()
@@ -160,6 +162,14 @@ function RegisterRow({
   return inner
 }
 
+// Next's generated PageProps check rejects optional props (`| undefined`).
+// Keep a no-arg overload for direct page tests and the props overload for Next.
+export default async function DashboardPage(): Promise<ReactNode>
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ companyId?: string }>
+}): Promise<ReactNode>
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -644,7 +654,7 @@ export default async function DashboardPage({
             })
             return { todayAtt, timeZone: comp?.timezone || null }
           } catch (err) {
-            console.error('[attendance-scope]', err)
+            console.error('[attendance-scope]', redactErrorForLog(err))
             return { todayAtt: null, timeZone: null }
           }
         })(),
