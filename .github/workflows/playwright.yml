@@ -73,68 +73,81 @@ jobs:
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps chromium
 
-      - name: Run Playwright tests
+      - name: Run Playwright tests (default, Company Mail off)
         run: set -o pipefail && npx playwright test 2>&1 | tee e2e-repro.log
+
+      - name: Run Playwright Company Mail tests (isolated opt-in)
+        if: ${{ !cancelled() }}
+        env:
+          ENABLE_COMPANY_MAIL: 'true'
+          COMPANY_MAIL_BACKGROUND_SYNC: 'false'
+          EMAIL_ENABLED: 'false'
+        run: set -o pipefail && npx playwright test --project=company-mail 2>&1 | tee e2e-company-mail.log
 
       - name: Summarize Playwright results (sanitized)
         if: ${{ !cancelled() }}
         run: |
           node -e '
             const fs = require("node:fs");
-            const reportPath = "playwright-report/report.json";
             const summaryPath = process.env.GITHUB_STEP_SUMMARY;
-            if (!fs.existsSync(reportPath)) {
-              const msg = "Playwright report.json not found.";
-              console.log(msg);
-              if (summaryPath) fs.appendFileSync(summaryPath, `### Playwright Summary\n\n${msg}\n`);
-              process.exit(0);
-            }
-            const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
-            const stats = report.stats || {};
-            const issues = [];
-            function walk(suite) {
-              for (const spec of suite.specs || []) {
-                for (const test of spec.tests || []) {
-                  const status = test.status || "unknown";
-                  if (status === "unexpected" || status === "flaky") {
-                    const results = Array.isArray(test.results) ? test.results : [];
-                    const totalMs = results.reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
-                    const file = String(spec.file || "").replace(/[|\r\n]/g, " ");
-                    const line = Number(spec.line) || 0;
-                    const title = String(spec.title || "").replace(/[|\r\n]/g, " ");
-                    const project = String(test.projectName || "").replace(/[|\r\n]/g, " ");
-                    issues.push({
-                      file: line ? `${file}:${line}` : file,
-                      project,
-                      title,
-                      status,
-                      attempts: results.length,
-                      durationSec: (totalMs / 1000).toFixed(1),
-                    });
+            const suites = [
+              { label: "Playwright Summary (default)", reportPath: "playwright-report/report.json" },
+              { label: "Playwright Summary (company-mail)", reportPath: "playwright-report-company-mail/report.json" },
+            ];
+            for (const { label, reportPath } of suites) {
+              if (!fs.existsSync(reportPath)) {
+                const msg = `${label}: ${reportPath} not found.`;
+                console.log(msg);
+                if (summaryPath) fs.appendFileSync(summaryPath, `### ${label}\n\n${msg}\n\n`);
+                continue;
+              }
+              const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+              const stats = report.stats || {};
+              const issues = [];
+              function walk(suite) {
+                for (const spec of suite.specs || []) {
+                  for (const test of spec.tests || []) {
+                    const status = test.status || "unknown";
+                    if (status === "unexpected" || status === "flaky") {
+                      const results = Array.isArray(test.results) ? test.results : [];
+                      const totalMs = results.reduce((sum, r) => sum + (Number(r.duration) || 0), 0);
+                      const file = String(spec.file || "").replace(/[|\r\n]/g, " ");
+                      const line = Number(spec.line) || 0;
+                      const title = String(spec.title || "").replace(/[|\r\n]/g, " ");
+                      const project = String(test.projectName || "").replace(/[|\r\n]/g, " ");
+                      issues.push({
+                        file: line ? `${file}:${line}` : file,
+                        project,
+                        title,
+                        status,
+                        attempts: results.length,
+                        durationSec: (totalMs / 1000).toFixed(1),
+                      });
+                    }
                   }
                 }
+                for (const child of suite.suites || []) walk(child);
               }
-              for (const child of suite.suites || []) walk(child);
-            }
-            for (const s of report.suites || []) walk(s);
-            const lines = [
-              "### Playwright Summary",
-              "",
-              `- Expected (passed): ${Number(stats.expected) || 0}`,
-              `- Unexpected (failed): ${Number(stats.unexpected) || 0}`,
-              `- Flaky: ${Number(stats.flaky) || 0}`,
-              `- Skipped: ${Number(stats.skipped) || 0}`,
-              `- Duration: ${((Number(stats.duration) || 0) / 1000).toFixed(1)}s`,
-            ];
-            if (issues.length > 0) {
-              lines.push("", "| Status | Project | Test | Location | Attempts | Duration |", "| --- | --- | --- | --- | --- | --- |");
-              for (const i of issues) {
-                lines.push(`| ${i.status} | ${i.project} | ${i.title} | \`${i.file}\` | ${i.attempts} | ${i.durationSec}s |`);
+              for (const s of report.suites || []) walk(s);
+              const lines = [
+                `### ${label}`,
+                "",
+                `- Expected (passed): ${Number(stats.expected) || 0}`,
+                `- Unexpected (failed): ${Number(stats.unexpected) || 0}`,
+                `- Flaky: ${Number(stats.flaky) || 0}`,
+                `- Skipped: ${Number(stats.skipped) || 0}`,
+                `- Duration: ${((Number(stats.duration) || 0) / 1000).toFixed(1)}s`,
+              ];
+              if (issues.length > 0) {
+                lines.push("", "| Status | Project | Test | Location | Attempts | Duration |", "| --- | --- | --- | --- | --- | --- |");
+                for (const i of issues) {
+                  lines.push(`| ${i.status} | ${i.project} | ${i.title} | \`${i.file}\` | ${i.attempts} | ${i.durationSec}s |`);
+                }
               }
+              const md = `${lines.join("\n")}\n\n`;
+              console.log(md);
+              if (summaryPath) fs.appendFileSync(summaryPath, md);
             }
-            const md = `${lines.join("\n")}\n`;
-            console.log(md);
-            if (summaryPath) fs.appendFileSync(summaryPath, md);
           '
 
       - name: Upload Playwright report
@@ -144,5 +157,7 @@ jobs:
           name: playwright-report
           path: |
             playwright-report/
+            playwright-report-company-mail/
             e2e-repro.log
+            e2e-company-mail.log
           retention-days: 30

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 let currentSessionUserId = ''
 
@@ -76,6 +76,28 @@ describe('SA-05 independent SUPER_ADMIN Company Mail support and owner monitorin
   const runId = crypto.randomBytes(4).toString('hex')
   const testEncryptionKey = crypto.randomBytes(32).toString('hex')
   const originalEnv = { ...process.env }
+  const unexpectedFetchCalls: string[] = []
+
+  function sanitizeFetchTarget(input: RequestInfo | URL): string {
+    try {
+      const raw =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url
+      const parsed = new URL(raw)
+      return `${parsed.origin}${parsed.pathname}`
+    } catch {
+      return '<invalid-url>'
+    }
+  }
+
+  const failClosedFetch = async (input: RequestInfo | URL): Promise<Response> => {
+    const target = sanitizeFetchTarget(input)
+    unexpectedFetchCalls.push(target)
+    throw new Error(`Unexpected outbound fetch in sa05-company-mail-owner.test.ts: ${target}`)
+  }
 
   const ownerZohoAccountId = `zacc-owner-${runId}`
   const staffZohoAccountId = `zacc-staff-${runId}`
@@ -162,6 +184,8 @@ describe('SA-05 independent SUPER_ADMIN Company Mail support and owner monitorin
     if (!process.env.DATABASE_URL?.includes(':5433/unihr_test')) {
       throw new Error('SA-05 Company Mail test must run against TEST_DATABASE_URL (:5433/unihr_test)')
     }
+    vi.stubGlobal('fetch', vi.fn(failClosedFetch))
+    process.env.EMAIL_ENABLED = 'false'
     process.env.ENABLE_COMPANY_MAIL = 'true'
     process.env.COMPANY_MAIL_ENCRYPTION_KEY = testEncryptionKey
     process.env.ZOHO_REGION = 'in'
@@ -230,7 +254,10 @@ describe('SA-05 independent SUPER_ADMIN Company Mail support and owner monitorin
   })
 
   beforeEach(() => {
+    unexpectedFetchCalls.length = 0
     vi.unstubAllGlobals()
+    vi.stubGlobal('fetch', vi.fn(failClosedFetch))
+    process.env.EMAIL_ENABLED = 'false'
     process.env.ENABLE_COMPANY_MAIL = 'true'
     process.env.COMPANY_MAIL_ENCRYPTION_KEY = testEncryptionKey
     process.env.ZOHO_REGION = 'in'
@@ -242,23 +269,33 @@ describe('SA-05 independent SUPER_ADMIN Company Mail support and owner monitorin
     currentSessionUserId = ownerUserId
   })
 
-  afterAll(async () => {
+  afterEach(() => {
+    const calls = [...unexpectedFetchCalls]
+    unexpectedFetchCalls.length = 0
     vi.unstubAllGlobals()
-    process.env = originalEnv
+    expect(calls, `Unexpected outbound fetch calls: ${calls.join(', ')}`).toEqual([])
+  })
 
+  afterAll(async () => {
     const companyIds = [companyAId, companyBId]
     const userIds = [ownerUserId, owner2UserId, staffUserId]
-    await db.companyMailMessage.deleteMany({ where: { companyId: { in: companyIds } } })
-    await db.companyMailOAuthState.deleteMany({ where: { companyId: { in: companyIds } } })
-    await db.companyMailAccount.deleteMany({ where: { companyId: { in: companyIds } } })
-    await db.auditLog.deleteMany({ where: { userId: { in: userIds } } })
-    await db.employeeCompanyAssignment.deleteMany({ where: { companyId: { in: companyIds } } })
-    await db.userCompanyScope.deleteMany({ where: { companyId: { in: companyIds } } })
-    if (staffEmployeeId) {
-      await db.employee.deleteMany({ where: { id: staffEmployeeId } })
+    try {
+      await db.companyMailMessage.deleteMany({ where: { companyId: { in: companyIds } } })
+      await db.companyMailOAuthState.deleteMany({ where: { companyId: { in: companyIds } } })
+      await db.companyMailAccount.deleteMany({ where: { companyId: { in: companyIds } } })
+      await db.auditLog.deleteMany({ where: { userId: { in: userIds } } })
+      await db.employeeCompanyAssignment.deleteMany({ where: { companyId: { in: companyIds } } })
+      await db.userCompanyScope.deleteMany({ where: { companyId: { in: companyIds } } })
+      if (staffEmployeeId) {
+        await db.employee.deleteMany({ where: { id: staffEmployeeId } })
+      }
+      await db.user.deleteMany({ where: { id: { in: userIds } } })
+      await db.company.deleteMany({ where: { id: { in: companyIds } } })
+    } finally {
+      vi.unstubAllGlobals()
+      process.env = originalEnv
+      expect(unexpectedFetchCalls, `Unexpected outbound fetch calls: ${unexpectedFetchCalls.join(', ')}`).toEqual([])
     }
-    await db.user.deleteMany({ where: { id: { in: userIds } } })
-    await db.company.deleteMany({ where: { id: { in: companyIds } } })
   })
 
   it('connects an independent SUPER_ADMIN without an Employee, preserves staff mailbox connect, and blocks shared/unassigned mailboxes', async () => {

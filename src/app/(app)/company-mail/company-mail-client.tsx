@@ -20,7 +20,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -486,64 +485,75 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
               </span>
             </div>
           </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Company</TableHead>
-                  <TableHead>Mailbox</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Unread</TableHead>
-                  <TableHead>Last Sync</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {accounts.map((acc) => (
-                  <TableRow key={acc.id}>
-                    <TableCell>{acc.company.code}</TableCell>
-                    <TableCell className="font-mono text-xs">{acc.mailboxEmail}</TableCell>
-                    <TableCell>
-                      <Badge variant={acc.status === 'CONNECTED' ? 'default' : 'secondary'}>
-                        {acc.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      {acc.unreadCount > 0 ? (
-                        <Badge variant="secondary">{acc.unreadCount} unread</Badge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">None</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {acc.lastSyncedAt ? new Date(acc.lastSyncedAt).toLocaleString() : 'Never'}
-                    </TableCell>
-                    <TableCell className="text-right space-x-2">
-                      {acc.status === 'CONNECTED' && (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={syncingId === acc.id}
-                            onClick={() => handleSync(acc.id)}
-                          >
-                            {syncingId === acc.id ? 'Syncing...' : 'Sync Now'}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            disabled={disconnectingId === acc.id}
-                            onClick={() => handleDisconnect(acc.id)}
-                          >
-                            {disconnectingId === acc.id ? 'Disconnecting...' : 'Disconnect'}
-                          </Button>
-                        </>
-                      )}
-                    </TableCell>
+          <CardContent className="space-y-2">
+            <p className="text-xs text-muted-foreground md:hidden">
+              Scroll horizontally to view all columns and actions.
+            </p>
+            <div
+              role="region"
+              aria-label="Connected mailboxes"
+              tabIndex={0}
+              data-slot="table-container"
+              className="relative w-full overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <table data-slot="table" className="w-full caption-bottom text-sm">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Company</TableHead>
+                    <TableHead>Mailbox</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Unread</TableHead>
+                    <TableHead>Last Sync</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {accounts.map((acc) => (
+                    <TableRow key={acc.id}>
+                      <TableCell>{acc.company.code}</TableCell>
+                      <TableCell className="font-mono text-xs">{acc.mailboxEmail}</TableCell>
+                      <TableCell>
+                        <Badge variant={acc.status === 'CONNECTED' ? 'default' : 'secondary'}>
+                          {acc.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        {acc.unreadCount > 0 ? (
+                          <Badge variant="secondary">{acc.unreadCount} unread</Badge>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">None</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {acc.lastSyncedAt ? new Date(acc.lastSyncedAt).toLocaleString() : 'Never'}
+                      </TableCell>
+                      <TableCell className="text-right space-x-2">
+                        {acc.status === 'CONNECTED' && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={syncingId === acc.id}
+                              onClick={() => handleSync(acc.id)}
+                            >
+                              {syncingId === acc.id ? 'Syncing...' : 'Sync Now'}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              disabled={disconnectingId === acc.id}
+                              onClick={() => handleDisconnect(acc.id)}
+                            >
+                              {disconnectingId === acc.id ? 'Disconnecting...' : 'Disconnect'}
+                            </Button>
+                          </>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </table>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -611,52 +621,65 @@ export function CompanyMailClient({ userRole }: { userRole: string }) {
               No synced messages found.
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Company</TableHead>
-                  <TableHead>Folder</TableHead>
-                  <TableHead>From</TableHead>
-                  <TableHead>To</TableHead>
-                  <TableHead>Subject</TableHead>
-                  <TableHead>Date</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {messages.map((m) => (
-                  <TableRow
-                    key={m.id}
-                    className="cursor-pointer hover:bg-muted/50"
-                    onClick={() => handleOpenMessage(m.id)}
-                  >
-                    <TableCell>{m.company.code}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{m.folder}</Badge>
-                    </TableCell>
-                    <TableCell className="text-xs">{m.fromAddress}</TableCell>
-                    <TableCell className="text-xs">{m.toAddresses.join(', ')}</TableCell>
-                    <TableCell className="font-medium">
-                      {!m.isRead && (
-                        <>
-                          <span
-                            className="mr-2 inline-block h-2 w-2 rounded-full bg-primary align-middle"
-                            aria-hidden="true"
-                          />
-                          <span className="sr-only">Unread: </span>
-                        </>
-                      )}
-                      <span className={m.isRead ? 'font-normal' : 'font-semibold'}>
-                        {m.subject}
-                      </span>
-                      {m.hasAttachments ? ' (Attachment)' : ''}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {new Date(m.messageDate).toLocaleString()}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <>
+              <p className="text-xs text-muted-foreground md:hidden">
+                Scroll horizontally to view all columns and message details.
+              </p>
+              <div
+                role="region"
+                aria-label="Company mail messages"
+                tabIndex={0}
+                data-slot="table-container"
+                className="relative w-full overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <table data-slot="table" className="w-full caption-bottom text-sm">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Company</TableHead>
+                      <TableHead>Folder</TableHead>
+                      <TableHead>From</TableHead>
+                      <TableHead>To</TableHead>
+                      <TableHead>Subject</TableHead>
+                      <TableHead>Date</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {messages.map((m) => (
+                      <TableRow
+                        key={m.id}
+                        className="cursor-pointer hover:bg-muted/50"
+                        onClick={() => handleOpenMessage(m.id)}
+                      >
+                        <TableCell>{m.company.code}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{m.folder}</Badge>
+                        </TableCell>
+                        <TableCell className="text-xs">{m.fromAddress}</TableCell>
+                        <TableCell className="text-xs">{m.toAddresses.join(', ')}</TableCell>
+                        <TableCell className="font-medium">
+                          {!m.isRead && (
+                            <>
+                              <span
+                                className="mr-2 inline-block h-2 w-2 rounded-full bg-primary align-middle"
+                                aria-hidden="true"
+                              />
+                              <span className="sr-only">Unread: </span>
+                            </>
+                          )}
+                          <span className={m.isRead ? 'font-normal' : 'font-semibold'}>
+                            {m.subject}
+                          </span>
+                          {m.hasAttachments ? ' (Attachment)' : ''}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {new Date(m.messageDate).toLocaleString()}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </table>
+              </div>
+            </>
           )}
 
           {total > 20 && (

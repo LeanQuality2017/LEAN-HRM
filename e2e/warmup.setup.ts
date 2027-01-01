@@ -14,6 +14,7 @@ const ROUTES = [
   '/leaves',
   '/payroll',
   '/settings/payroll',
+  '/settings/payroll/salary-structures',
   '/settings/leave-types',
   '/assets',
   '/training',

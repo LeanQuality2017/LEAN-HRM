@@ -231,13 +231,27 @@ test.describe('E02D.2 employee profile, legacy edit, correction & real E02C phot
       await page.getByRole('button', { name: 'Direct Correction' }).click()
       await page.getByLabel('Last Name').fill('Iyer-Corrected')
       await page.getByLabel('Correction Reason (required)').fill(`Verified ID copy at ${vp.name}`)
-      await page.getByRole('button', { name: 'Apply Correction' }).click()
+      await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.url().includes(`/api/employees/${empId}/profile/correct`) &&
+            r.request().method() === 'POST' &&
+            r.status() === 200
+        ),
+        page.getByRole('button', { name: 'Apply Correction' }).click(),
+      ])
+      await expect(page.getByRole('tabpanel').getByText('Iyer-Corrected', { exact: true })).toBeVisible({
+        timeout: 10000,
+      })
+
+      await page.reload({ waitUntil: 'networkidle' })
+      await page.getByRole('tab', { name: 'Personal' }).click()
       await expect(page.getByRole('tabpanel').getByText('Iyer-Corrected', { exact: true })).toBeVisible({
         timeout: 10000,
       })
 
       await page.getByRole('tab', { name: 'History', exact: true }).click()
-      await expect(page.getByText(`Verified ID copy at ${vp.name}`)).toBeVisible({ timeout: 10000 })
+      await expect(page.getByText(`Verified ID copy at ${vp.name}`)).toHaveCount(1, { timeout: 10000 })
 
       // 2. HR edits designation via EXISTING Edit Employee dialog (must NOT send name/phone)
       await page.goto('/api/auth/clear-session')

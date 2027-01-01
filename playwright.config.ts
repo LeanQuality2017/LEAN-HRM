@@ -8,6 +8,9 @@ import {
 
 const testDb = resolveAndEnforceTestDbEnv()
 const { port, baseUrl } = resolvePlaywrightBaseUrl()
+// Explicit opt-in only: literal "true" enables Company Mail E2E on an isolated server.
+const companyMailEnabled = process.env.ENABLE_COMPANY_MAIL === 'true'
+const reportDir = companyMailEnabled ? 'playwright-report-company-mail' : 'playwright-report'
 ensurePlaywrightTsconfig()
 
 export default defineConfig({
@@ -21,8 +24,17 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 20_000 },
   reporter: process.env.CI
-    ? [['list'], ['github'], ['html', { open: 'never' }], ['json', { outputFile: 'playwright-report/report.json' }]]
-    : [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'playwright-report/report.json' }]],
+    ? [
+        ['list'],
+        ['github'],
+        ['html', { open: 'never', outputFolder: reportDir }],
+        ['json', { outputFile: `${reportDir}/report.json` }],
+      ]
+    : [
+        ['list'],
+        ['html', { open: 'never', outputFolder: reportDir }],
+        ['json', { outputFile: `${reportDir}/report.json` }],
+      ],
   use: {
     baseURL: baseUrl,
     // Retain attempt-0 traces on failure for CI diagnostics. Tradeoff: Playwright traces can
@@ -45,8 +57,19 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      testIgnore: /sa05-company-mail\.spec\.ts/,
       dependencies: ['setup', 'warmup'],
     },
+    ...(companyMailEnabled
+      ? [
+          {
+            name: 'company-mail',
+            testMatch: /sa05-company-mail\.spec\.ts/,
+            use: { ...devices['Desktop Chrome'] },
+            dependencies: ['setup', 'warmup'],
+          },
+        ]
+      : []),
   ],
   webServer: {
     command: `npx next dev -p ${port}`,
@@ -62,10 +85,21 @@ export default defineConfig({
       ENABLE_DEMO_MODULES: 'true',
       ENABLE_PAYROLL: 'true',
       ENABLE_INSTITUTE: 'true',
-      ENABLE_COMPANY_MAIL: 'true',
-      // sa05-company-mail.spec.ts mocks /api/company-mail/** in browser routes; disable background DB polling during E2E.
+      ENABLE_COMPANY_MAIL: companyMailEnabled ? 'true' : 'false',
+      // sa05-company-mail.spec.ts mocks /api/company-mail/** in browser routes; disable background DB polling
+      // and strip provider credentials so the server cannot contact external mail/OAuth services during E2E.
       COMPANY_MAIL_BACKGROUND_SYNC: 'false',
       COMPANY_MAIL_SYNC_INTERVAL_MS: '300000',
+      COMPANY_MAIL_ENCRYPTION_KEY: '',
+      COMPANY_MAIL_ALLOWED_DOMAINS: '',
+      ZOHO_CLIENT_ID: '',
+      ZOHO_CLIENT_SECRET: '',
+      ZOHO_REDIRECT_URI: '',
+      RESEND_API_KEY: '',
+      SMTP_HOST: '',
+      SMTP_PORT: '',
+      SMTP_USER: '',
+      SMTP_PASS: '',
       EMAIL_ENABLED: 'false',
       PLAYWRIGHT_E2E: '1',
     },
