@@ -223,6 +223,18 @@ describe.skipIf(!hasIsolatedTestDb)(
       const monId = await applyLeave(slId, '2027-05-10', '2027-05-10', 'Monday SL')
       const friId = await applyLeave(clId, '2027-05-07', '2027-05-07', 'Friday CL')
 
+      const punches = {
+        checkIn: new Date('2027-05-10T04:00:00Z'),
+        checkOut: new Date('2027-05-10T08:00:00Z'),
+      }
+      await prisma.attendance.createMany({
+        data: [
+          { employeeId: empId, companyId: compId, date: new Date('2027-05-07T00:00:00Z'), status: 'ABSENT', isLop: true, source: 'MANUAL' },
+          { employeeId: empId, companyId: compId, date: new Date('2027-05-10T00:00:00Z'), status: 'HALF_DAY', isLop: true,
+            lateMinutes: 20, earlyExitMinutes: 15, otMinutes: 5, source: 'MANUAL', ...punches },
+        ],
+      })
+
       // Approve Friday first (1.00d CL)
       authState.current = {
         userId: caUserId,
@@ -299,7 +311,12 @@ describe.skipIf(!hasIsolatedTestDb)(
           },
         },
       })
-      expect(attMon.status).toBe('LEAVE')
+      expect(attMon).toMatchObject({
+        status: 'LEAVE', isLop: false, lateMinutes: 0, earlyExitMinutes: 0, otMinutes: 0, ...punches,
+      })
+      expect(await prisma.attendance.findFirstOrThrow({
+        where: { employeeId: empId, companyId: compId, date: new Date('2027-05-07T00:00:00Z') },
+      })).toMatchObject({ status: 'LEAVE', isLop: false })
 
       const notif = await prisma.notification.findFirst({
         where: { userId: empUserId, title: 'Leave approved' },
@@ -512,6 +529,30 @@ describe.skipIf(!hasIsolatedTestDb)(
       expect(res.status).toBe(400)
       const json = await res.json()
       expect(json.error).toBe('Invalid JSON body')
+    })
+
+    it('rolls back the LOP correction, approval and paid balance together', async () => {
+      const reqId = await applyLeave(clId, '2027-09-08', '2027-09-08', 'Rollback test')
+      const date = new Date('2027-09-08T00:00:00Z')
+      const row = await prisma.attendance.create({
+        data: { employeeId: empId, companyId: compId, date, status: 'LOP', isLop: true, source: 'MANUAL' },
+      })
+      const balance = () => prisma.leaveBalance.findUniqueOrThrow({
+        where: { employeeId_leaveTypeId_year: { employeeId: empId, leaveTypeId: clId, year: 2027 } },
+      })
+      const before = await balance()
+      await expect(prisma.$transaction(async (tx) => {
+        await executeLeaveReviewTransition(tx, {
+          leaveId: reqId, employeeId: empId, leaveCompanyId: compId, actorUserId: caUserId,
+          status: 'APPROVED', comment: 'Rollback test', cancelReason: '',
+        })
+        expect(await tx.attendance.findUniqueOrThrow({ where: { id: row.id } }))
+          .toMatchObject({ status: 'LEAVE', isLop: false })
+        throw new Error('abort FIN-04 approval')
+      })).rejects.toThrow('abort FIN-04 approval')
+      expect(await prisma.attendance.findUniqueOrThrow({ where: { id: row.id } })).toEqual(row)
+      expect((await balance()).used.toFixed(2)).toBe(before.used.toFixed(2))
+      expect((await prisma.leaveRequest.findUniqueOrThrow({ where: { id: reqId } })).status).toBe('PENDING')
     })
 
     it('6) executeLeaveReviewTransition runs directly inside a Prisma transaction', async () => {

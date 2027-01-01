@@ -4,7 +4,7 @@ import { logAudit } from '@/lib/audit'
 import { getWorkingDaysInRange } from '@/lib/calendar'
 import { AUDIT_ACTIONS, PAYROLL_STATUS } from '@/lib/constants'
 import { lockPayrollRunRow } from '@/lib/attendance/lock'
-import { isEmployedDuring } from '@/lib/payroll/eligibility'
+import { isEmployedDuring, resolveCompanyEmploymentRecord } from '@/lib/payroll/eligibility'
 import { computePayslip, PayrollCalculationError } from '@/lib/payroll/engine'
 import { loadAttendanceSummary, loadTdsContext } from '@/lib/payroll/inputs'
 import { parseEarningsBreakdown } from '@/lib/payroll/money'
@@ -88,6 +88,213 @@ export function summarizeAdjustments(
   return { additions, deductions, items }
 }
 
+export interface ReleasedAdjustmentRef {
+  id: string
+  type: string
+  amount: Prisma.Decimal | string | number
+}
+
+export type ReconcileLineReleaseResult =
+  | {
+      ok: true
+      changed: boolean
+      amountsChanged: boolean
+      gross: Prisma.Decimal
+      deductions: Prisma.Decimal
+      net: Prisma.Decimal
+      componentBreakdown: string | null
+      strippedAdjustmentIds: string[]
+    }
+  | {
+      ok: false
+      error: string
+    }
+
+/**
+ * Pure Decimal reconciliation helper used when reverting a payroll run releases
+ * APPLIED adjustments back to PENDING.
+ *
+ * - Manual lines preserve their authorized gross/deductions/net/manual* amounts
+ *   and only drop stale adjustment references pointing at released adjustments.
+ * - Non-manual lines subtract released additions/deductions exactly once (deduped by ID),
+ *   remove them from componentBreakdown.adjustments, and verify non-negative totals.
+ */
+export function reconcileLineAfterAdjustmentRelease(
+  line: {
+    gross: Prisma.Decimal | string | number
+    deductions: Prisma.Decimal | string | number
+    net: Prisma.Decimal | string | number
+    isManual?: boolean | null
+    componentBreakdown?: string | null
+  },
+  releasedAdjustments: ReadonlyArray<ReleasedAdjustmentRef>
+): ReconcileLineReleaseResult {
+  const currentGross = new Prisma.Decimal(line.gross.toString())
+  const currentDeductions = new Prisma.Decimal(line.deductions.toString())
+  const currentNet = new Prisma.Decimal(line.net.toString())
+
+  const releasedById = new Map<string, { id: string; type: string; amount: Prisma.Decimal }>()
+  for (const adj of releasedAdjustments) {
+    if (!releasedById.has(adj.id)) {
+      releasedById.set(adj.id, {
+        id: adj.id,
+        type: adj.type,
+        amount: new Prisma.Decimal(adj.amount.toString()),
+      })
+    }
+  }
+
+  let parsedObj: Record<string, unknown> | null = null
+  if (line.componentBreakdown != null && line.componentBreakdown.trim() !== '') {
+    try {
+      const candidate: unknown = JSON.parse(line.componentBreakdown)
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        parsedObj = candidate as Record<string, unknown>
+      }
+    } catch {
+      parsedObj = null
+    }
+  }
+
+  const isManual = isManualPayrollLine(line)
+
+  if (releasedById.size === 0) {
+    return {
+      ok: true,
+      changed: false,
+      amountsChanged: false,
+      gross: currentGross,
+      deductions: currentDeductions,
+      net: currentNet,
+      componentBreakdown: line.componentBreakdown ?? null,
+      strippedAdjustmentIds: [],
+    }
+  }
+
+  if (isManual) {
+    let breakdownChanged = false
+    const strippedIds: string[] = []
+    if (parsedObj && Array.isArray(parsedObj.adjustments)) {
+      const remaining = parsedObj.adjustments.filter((item) => {
+        if (!item || typeof item !== 'object') return true
+        const id = typeof (item as { id?: unknown }).id === 'string' ? (item as { id: string }).id : ''
+        if (id && releasedById.has(id)) {
+          breakdownChanged = true
+          if (!strippedIds.includes(id)) strippedIds.push(id)
+          return false
+        }
+        return true
+      })
+      if (breakdownChanged) {
+        if (remaining.length > 0) {
+          parsedObj.adjustments = remaining
+        } else {
+          delete parsedObj.adjustments
+        }
+      }
+    }
+    return {
+      ok: true,
+      changed: breakdownChanged,
+      amountsChanged: false,
+      gross: currentGross,
+      deductions: currentDeductions,
+      net: currentNet,
+      componentBreakdown: breakdownChanged ? JSON.stringify(parsedObj) : (line.componentBreakdown ?? null),
+      strippedAdjustmentIds: strippedIds,
+    }
+  }
+
+  let stripAdditions = ZERO
+  let stripDeductions = ZERO
+  const strippedIds: string[] = []
+  let breakdownChanged = false
+
+  if (parsedObj && Array.isArray(parsedObj.adjustments)) {
+    const remaining: unknown[] = []
+    const countedIds = new Set<string>()
+    for (const item of parsedObj.adjustments) {
+      if (!item || typeof item !== 'object') {
+        remaining.push(item)
+        continue
+      }
+      const rec = item as { id?: unknown; type?: unknown; amount?: unknown }
+      const id = typeof rec.id === 'string' ? rec.id : ''
+      const released = id ? releasedById.get(id) : undefined
+      if (!released) {
+        remaining.push(item)
+        continue
+      }
+      breakdownChanged = true
+      if (!countedIds.has(id)) {
+        countedIds.add(id)
+        strippedIds.push(id)
+        const snapAmt =
+          rec.amount != null && rec.amount !== ''
+            ? new Prisma.Decimal(String(rec.amount))
+            : null
+        if (snapAmt !== null && !snapAmt.equals(released.amount)) {
+          return {
+            ok: false,
+            error: 'Released adjustment amount does not match payslip component snapshot; manual review required',
+          }
+        }
+        const typeUpper = String(released.type || rec.type || '').toUpperCase()
+        if (typeUpper === 'ADDITION') {
+          stripAdditions = stripAdditions.add(released.amount)
+        } else if (typeUpper === 'DEDUCTION') {
+          stripDeductions = stripDeductions.add(released.amount)
+        }
+      }
+    }
+    if (breakdownChanged) {
+      if (remaining.length > 0) {
+        parsedObj.adjustments = remaining
+      } else {
+        delete parsedObj.adjustments
+      }
+    }
+  } else {
+    // No componentBreakdown.adjustments snapshot present: strip authoritative DB amounts
+    for (const released of releasedById.values()) {
+      strippedIds.push(released.id)
+      const typeUpper = String(released.type || '').toUpperCase()
+      if (typeUpper === 'ADDITION') {
+        stripAdditions = stripAdditions.add(released.amount)
+      } else if (typeUpper === 'DEDUCTION') {
+        stripDeductions = stripDeductions.add(released.amount)
+      }
+    }
+  }
+
+  const nextGross = currentGross.sub(stripAdditions)
+  const nextDeductions = currentDeductions.sub(stripDeductions)
+  const nextNet = nextGross.sub(nextDeductions)
+
+  if (nextGross.isNegative() || nextDeductions.isNegative() || nextNet.isNegative()) {
+    return {
+      ok: false,
+      error: 'Reverting adjustments would produce negative payroll totals; manual review required',
+    }
+  }
+
+  const amountsChanged =
+    !nextGross.equals(currentGross) ||
+    !nextDeductions.equals(currentDeductions) ||
+    !nextNet.equals(currentNet)
+
+  return {
+    ok: true,
+    changed: amountsChanged || breakdownChanged,
+    amountsChanged,
+    gross: nextGross,
+    deductions: nextDeductions,
+    net: nextNet,
+    componentBreakdown: breakdownChanged && parsedObj ? JSON.stringify(parsedObj) : (line.componentBreakdown ?? null),
+    strippedAdjustmentIds: strippedIds,
+  }
+}
+
 /**
  * Recalculates a single employee's PayrollLine, AttendanceSummary, PayrollRun totals,
  * and unambiguous non-PAID legacy Payroll row inside an existing transaction.
@@ -151,7 +358,9 @@ export async function recalculateDraftEmployeeLine(
     where: { id: employeeId },
     include: {
       user: { select: { name: true, email: true } },
-      assignments: { select: { companyId: true } },
+      assignments: {
+        select: { companyId: true, isActive: true, joinedAt: true, endedAt: true },
+      },
       salaryStructures: {
         include: { components: true },
         orderBy: { effectiveFrom: 'desc' },
@@ -168,8 +377,27 @@ export async function recalculateDraftEmployeeLine(
   const monthEnd = new Date(Date.UTC(run.year, run.month, 0, 23, 59, 59, 999))
   const monthEndDay = new Date(Date.UTC(run.year, run.month, 0, 0, 0, 0, 0))
 
-  if (!isEmployedDuring(employee, monthStart, monthEnd)) {
+  const resolvedEmployment = resolveCompanyEmploymentRecord(employee, run.companyId)
+  if (!resolvedEmployment || !isEmployedDuring(resolvedEmployment, monthStart, monthEnd)) {
     return { recalculated: false, reason: 'NOT_EMPLOYED' }
+  }
+
+  const effectiveJoinedAt =
+    resolvedEmployment.joinedAt instanceof Date
+      ? resolvedEmployment.joinedAt
+      : resolvedEmployment.joinedAt
+        ? new Date(resolvedEmployment.joinedAt)
+        : employee.joinedAt
+  const effectiveExitDate =
+    resolvedEmployment.exitDate instanceof Date
+      ? resolvedEmployment.exitDate
+      : resolvedEmployment.exitDate
+        ? new Date(resolvedEmployment.exitDate)
+        : null
+  const effectiveEmployee = {
+    ...employee,
+    joinedAt: effectiveJoinedAt,
+    exitDate: effectiveExitDate,
   }
 
   const workingDaysRes = await getWorkingDaysInRange(run.companyId, monthStart, monthEndDay, tx)
@@ -183,8 +411,8 @@ export async function recalculateDraftEmployeeLine(
       monthStart,
       monthEnd,
       timeZone,
-      joinedAt: employee.joinedAt,
-      exitDate: employee.exitDate,
+      joinedAt: effectiveEmployee.joinedAt,
+      exitDate: effectiveEmployee.exitDate,
     })
   } catch (err) {
     if (err instanceof PayrollCalculationError) {
@@ -234,7 +462,8 @@ export async function recalculateDraftEmployeeLine(
       companyId: run.companyId,
       month: run.month,
       year: run.year,
-      employee,
+      timeZone,
+      employee: effectiveEmployee,
       payRule: resolvedPayRule.raw,
       summary,
       previousTdsDeducted,

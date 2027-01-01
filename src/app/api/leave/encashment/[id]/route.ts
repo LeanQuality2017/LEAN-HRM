@@ -1,3 +1,4 @@
+import { pendingEncashments } from '@/lib/leave/reservations-runner'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import {
@@ -67,14 +68,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     const updated = await db.$transaction(async (tx) => {
       if (typeof tx.$queryRaw === 'function') {
-        const lockKey = `encash_${existing.employeeId}_${existing.companyId}`
+        const lockKey = `leave_emp_${existing.employeeId}_${existing.companyId}`
         await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))) AS _lock`
       }
 
       const fresh = await tx.leaveEncashmentRequest.findUnique({
         where: { id },
         include: {
-          company: { select: { id: true, isActive: true } },
+          company: { select: { id: true, isActive: true, timezone: true } },
           employee: {
             select: {
               id: true,
@@ -140,10 +141,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         throw new ApiError(400, 'Leave type is no longer eligible for encashment')
       }
 
-      await assertAttendanceNotLocked(fresh.companyId, now, tx)
+      await assertAttendanceNotLocked(fresh.companyId, now, tx, fresh.company.timezone || undefined)
 
       const { yearStart, yearEnd } = getLeaveYearBoundaries(fresh.year)
-      const [balance, pendingLeaves] = await Promise.all([
+      const [balance, pendingLeaves, reservations] = await Promise.all([
         tx.leaveBalance.findUnique({
           where: {
             employeeId_leaveTypeId_year: {
@@ -162,11 +163,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           },
           select: { deductibleDays: true },
         }),
+        pendingEncashments(tx, fresh.employeeId, fresh.year, {
+          companyId: fresh.companyId, leaveTypeId: fresh.leaveTypeId, excludeId: fresh.id,
+        }),
       ])
 
       const pendingDays = pendingLeaves.reduce(
         (sum, r) => sum.add(toDecimal(r.deductibleDays)),
-        new Prisma.Decimal('0.00')
+        reservations.get(fresh.leaveTypeId) ?? new Prisma.Decimal(0)
       )
       const reqDays = toDecimal(fresh.days)
 

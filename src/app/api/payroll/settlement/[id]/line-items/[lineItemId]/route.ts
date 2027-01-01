@@ -3,8 +3,16 @@ import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { isPayrollEnabled } from '@/lib/feature-gates'
 import { logAudit } from '@/lib/audit'
+import { lockPayrollPeriod } from '@/lib/attendance/lock'
+import { lockEmployeeLifecycle } from '@/lib/employees/lifecycle-service'
+import { exitMonthPayrollPeriod } from '@/lib/settlement/period'
 import { loadFullAndFinalCaseForAuth, fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
-import { assertCaseFinanciallyEditable, recalculateCaseTotals } from '@/lib/settlement/case-service'
+import {
+  EDITABLE_SETTLEMENT_STATUSES,
+  assertCaseFinanciallyEditable,
+  lockFullAndFinalCaseRow,
+  recalculateCaseTotals,
+} from '@/lib/settlement/case-service'
 import { serializeFullAndFinalCase } from '@/lib/settlement/view'
 
 // DELETE /api/payroll/settlement/[id]/line-items/[lineItemId] - SUPER_ADMIN only
@@ -22,10 +30,22 @@ export async function DELETE(
     const scoped = await loadFullAndFinalCaseForAuth(auth, id)
 
     const updated = await db.$transaction(async (tx) => {
+      // Global lock order: lockEmployeeLifecycle(employeeId) -> FullAndFinalCase FOR UPDATE
+      await lockEmployeeLifecycle(tx, scoped.employeeId)
+      const locked = await lockFullAndFinalCaseRow(tx, scoped.id)
+      if (!locked) {
+        throw new ApiError(404, 'Settlement case not found')
+      }
+      if (locked.companyId !== scoped.companyId || locked.employeeId !== scoped.employeeId) {
+        throw new ApiError(409, 'Settlement case ownership changed concurrently. Refresh and try again.')
+      }
+
       const row = await tx.fullAndFinalCase.findUniqueOrThrow({
-        where: { id: scoped.id },
+        where: { id: locked.id },
         include: { company: { select: { timezone: true } } },
       })
+      const period = exitMonthPayrollPeriod(row.exitDate, row.company.timezone || 'Asia/Kolkata')
+      await lockPayrollPeriod(tx, row.companyId, period.year, period.month)
       assertCaseFinanciallyEditable(row.status)
 
       const lineItem = await tx.fullAndFinalLineItem.findUnique({
@@ -46,18 +66,23 @@ export async function DELETE(
 
       await tx.fullAndFinalLineItem.delete({ where: { id: lineItem.id } })
 
-      await recalculateCaseTotals(tx, {
-        id: row.id,
-        companyId: row.companyId,
-        exitDate: row.exitDate,
-        overlapPayrollRunId: row.overlapPayrollRunId,
-        overlapReviewNote: row.overlapReviewNote,
-        overlapReviewedAt: row.overlapReviewedAt,
-        overlapReviewedById: row.overlapReviewedById,
-        company: row.company,
-        finalNet: row.finalNet,
-        salaryComputedAt: row.salaryComputedAt,
-      })
+      await recalculateCaseTotals(
+        tx,
+        {
+          id: row.id,
+          companyId: row.companyId,
+          employeeId: row.employeeId,
+          exitDate: row.exitDate,
+          overlapPayrollRunId: row.overlapPayrollRunId,
+          overlapReviewNote: row.overlapReviewNote,
+          overlapReviewedAt: row.overlapReviewedAt,
+          overlapReviewedById: row.overlapReviewedById,
+          company: row.company,
+          finalNet: row.finalNet,
+          salaryComputedAt: row.salaryComputedAt,
+        },
+        { allowedStatuses: EDITABLE_SETTLEMENT_STATUSES }
+      )
 
       await logAudit(
         tx,
@@ -66,13 +91,15 @@ export async function DELETE(
         'FullAndFinalLineItem',
         lineItem.id,
         {
+          companyId: row.companyId,
           caseId: row.id,
           type: lineItem.type,
           category: lineItem.category,
           label: lineItem.label,
           amount: lineItem.amount.toString(),
           reason: lineItem.reason,
-        }
+        },
+        { companyId: row.companyId }
       )
 
       return tx.fullAndFinalCase.findUniqueOrThrow({

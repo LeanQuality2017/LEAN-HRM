@@ -67,6 +67,15 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     auditLog: {
       create: vi.fn().mockResolvedValue({ id: 'audit_1' }),
     },
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = Array.isArray(strings) ? strings.join('?') : String(strings)
+      if (sql.includes('"PayrollRun"') && values[0]) {
+        const run = await db.payrollRun.findUnique({ where: { id: String(values[0]) } })
+        return run ? [run] : []
+      }
+      return []
+    }),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 

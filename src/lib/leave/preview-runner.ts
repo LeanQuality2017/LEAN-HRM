@@ -1,3 +1,4 @@
+import { pendingEncashments } from '@/lib/leave/reservations-runner'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import {
@@ -61,6 +62,7 @@ export interface LeavePreviewResult {
   carriedForward: string
   used: string
   pending: string
+  pendingEncashment: string
   availableBalance: string
   remainingBalance: string
   isOverdrawn: boolean
@@ -139,12 +141,13 @@ export async function computeLeavePreview(params: LeavePreviewParams): Promise<L
       ? [LEAVE_STATUS.APPROVED]
       : [LEAVE_STATUS.APPROVED, LEAVE_STATUS.PENDING]
 
-  const [computation, balance, pendingRequests, nearbyAllRequests, windowUnconfiguredSats] =
+  const [computation, balance, reservations, pendingRequests, nearbyAllRequests, windowUnconfiguredSats] =
     await Promise.all([
       computeCompanyLeaveDays(leaveType.companyId, startKey, endKey, params.tx),
       client.leaveBalance.findUnique({
         where: { employeeId_leaveTypeId_year: { employeeId, leaveTypeId, year } },
       }),
+      pendingEncashments(client, employeeId, year, { companyId: leaveType.companyId, leaveTypeId }),
       client.leaveRequest.findMany({
         where: {
           employeeId,
@@ -330,13 +333,14 @@ export async function computeLeavePreview(params: LeavePreviewParams): Promise<L
     new Prisma.Decimal('0.00')
   )
 
+  const reserved = reservations.get(leaveTypeId) ?? new Prisma.Decimal(0)
   const available = computeAvailableBalance({
     credited: balance?.credited ?? 0,
     carriedForward: balance?.carriedForward ?? 0,
     used: balance?.used ?? 0,
     encashed: balance?.encashed ?? 0,
     lapsed: balance?.lapsed ?? 0,
-    pending: pendingDays,
+    pending: pendingDays.add(reserved),
   })
 
   const deductible = crossResult.totalDeductibleDays
@@ -361,6 +365,7 @@ export async function computeLeavePreview(params: LeavePreviewParams): Promise<L
     carriedForward: formatLeaveDays(toDecimal(balance?.carriedForward ?? 0)),
     used: formatLeaveDays(toDecimal(balance?.used ?? 0)),
     pending: formatLeaveDays(pendingDays),
+    pendingEncashment: formatLeaveDays(reserved),
     availableBalance: formatLeaveDays(available.available),
     remainingBalance: formatLeaveDays(remaining),
     isOverdrawn: remaining.isNegative(),

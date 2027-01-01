@@ -1,3 +1,4 @@
+import { contend } from './opt04j-contention'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -355,5 +356,40 @@ describe('Batch 3: Student Finance Management (unihr_test)', () => {
     const dashFinal = (await (await dashboardGET(new Request('http://localhost/api/fees/dashboard'))).json()).data
     expect(dashFinal.metrics.totalCleared).toBe('6000.00')
     expect(dashFinal.metrics.totalOutstanding).toBe('3000.00')
+  })
+
+  it('FIN-24 waits for settlement and rejects a late receipt', async () => {
+    currentAuthUser = { id: saId, role: 'SUPER_ADMIN', employeeId: null }
+    const key = randomUUID()
+    const { blocked, response } = await contend(async tx => {
+      await tx.studentFeeAccount.update({
+        where: { studentId_courseId: { studentId, courseId: course1Id } },
+        data: { status: 'SETTLED' },
+      })
+    }, () => feesPOST(jsonReq('http://localhost/api/fees', 'POST', {
+      studentId, courseId: course1Id, category: 'COURSE', amount: '100',
+      method: 'CARD', idempotencyKey: key,
+    })))
+    expect(response.status).toBe(409)
+    expect((await response.json()).error).toMatch(/already been settled/i)
+    expect(blocked).toBe(true)
+    expect(await db.feePayment.count({ where: { idempotencyKey: key } })).toBe(0)
+  })
+
+  it('FIN-24 blocks parent void until its active refund is voided', async () => {
+    currentAuthUser = { id: saId, role: 'SUPER_ADMIN', employeeId: null }
+    const data = { companyId: ybwId, studentId, courseId: course2Id, amount: '50.00' }
+    const parent = await db.feePayment.create({ data: { ...data, invoiceNo: randomUUID() } })
+    const refund = await db.feePayment.create({ data: {
+      ...data, invoiceNo: randomUUID(), kind: 'REFUND', refundOfId: parent.id,
+    } })
+    const cancel = (id: string) => voidPOST(
+      jsonReq('http://localhost/api/fees/' + id + '/void', 'POST', { reason: 'Correct test receipt' }),
+      { params: Promise.resolve({ id }) }
+    )
+    expect((await cancel(parent.id)).status).toBe(409)
+    expect((await db.feePayment.findUniqueOrThrow({ where: { id: parent.id } })).status).toBe('CONFIRMED')
+    expect((await cancel(refund.id)).status).toBe(200)
+    expect((await cancel(parent.id)).status).toBe(200)
   })
 })

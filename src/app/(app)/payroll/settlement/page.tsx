@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
-import { ROLES, fmtDate, fmtMoney } from '@/lib/constants'
+import { EXIT_STATUS, ROLES, fmtDate, fmtMoney } from '@/lib/constants'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { PaginationControls } from '@/components/pagination-controls'
@@ -16,10 +16,10 @@ import {
   fullAndFinalStatusLabel,
 } from '@/lib/settlement/labels'
 import {
-  NewSettlementCaseButton,
+  buildSettlementEmployeeOptions,
   type SettlementCompanyOption,
-  type SettlementEmployeeOption,
-} from './new-case-dialog'
+} from '@/lib/settlement/case-options'
+import { NewSettlementCaseButton } from './new-case-dialog'
 import { FileCheck2 } from 'lucide-react'
 
 const PAGE_SIZE = 20
@@ -74,13 +74,24 @@ export default async function SettlementListPage({
         isActive: true,
         ...(companyFilterIds === null ? {} : { id: { in: companyFilterIds } }),
       },
-      select: { id: true, code: true, name: true },
+      select: { id: true, code: true, name: true, timezone: true },
       orderBy: { code: 'asc' },
     }),
     db.employee.findMany({
       where: {
-        status: 'ACTIVE',
         ...EXCLUDE_OWNER_EMPLOYEE_WHERE,
+        OR: [
+          { status: 'ACTIVE' },
+          { exitDate: { not: null } },
+          {
+            assignments: {
+              some: {
+                endedAt: { not: null },
+                ...(companyFilterIds === null ? {} : { companyId: { in: companyFilterIds } }),
+              },
+            },
+          },
+        ],
         ...(companyFilterIds === null
           ? {}
           : { assignments: { some: { companyId: { in: companyFilterIds } } } }),
@@ -88,10 +99,22 @@ export default async function SettlementListPage({
       select: {
         id: true,
         employeeCode: true,
+        status: true,
         joinedAt: true,
         exitDate: true,
         user: { select: { name: true } },
-        assignments: { select: { companyId: true } },
+        assignments: {
+          select: {
+            companyId: true,
+            isActive: true,
+            joinedAt: true,
+            endedAt: true,
+          },
+        },
+        exitRecords: {
+          where: { status: EXIT_STATUS.COMPLETED },
+          select: { companyIds: true },
+        },
       },
       orderBy: { employeeCode: 'asc' },
       take: 500,
@@ -112,22 +135,20 @@ export default async function SettlementListPage({
 
   const cases = rows.map((row) => serializeFullAndFinalCase(row, auth.role))
 
+  const companyTimezoneById = new Map<string, string>(
+    companies.map((company) => [company.id, company.timezone || 'Asia/Kolkata'])
+  )
+
   const companyOptions: SettlementCompanyOption[] = companies.map((company) => ({
     id: company.id,
     code: company.code,
     name: company.name,
   }))
 
-  const employeeOptions: SettlementEmployeeOption[] = employees.map((employee) => ({
-    id: employee.id,
-    employeeCode: employee.employeeCode,
-    name: employee.user.name ?? employee.employeeCode,
-    joinedAt: employee.joinedAt.toISOString().slice(0, 10),
-    exitDate: employee.exitDate ? employee.exitDate.toISOString().slice(0, 10) : null,
-    companyIds: employee.assignments
-      .map((assignment) => assignment.companyId)
-      .filter((companyId) => companyFilterIds === null || companyFilterIds.includes(companyId)),
-  }))
+  const employeeOptions = buildSettlementEmployeeOptions(employees, {
+    companyFilterIds,
+    companyTimezoneById,
+  })
 
   const scopeLabel = isSuperAdmin
     ? 'All companies'

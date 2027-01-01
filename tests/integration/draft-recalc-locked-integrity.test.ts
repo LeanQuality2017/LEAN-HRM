@@ -1,3 +1,4 @@
+import * as audit from '@/lib/audit'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { Prisma } from '@prisma/client'
 
@@ -341,6 +342,40 @@ describe('Phase 08B.3 Final Stabilization — Draft Recalculation & Locked Compo
     )
     expect(lockedExRes.status).toBe(200)
     expect((await lockedExRes.json()).recalculated).toBe(false)
+    const logs = await db.auditLog.findMany({ where: {
+      userId: adminUserId, action: 'PAYROLL_EXCEPTION_RESOLVE', companyId: compId, entityId: runId,
+    } })
+    expect(logs).toHaveLength(1)
+    expect(JSON.parse(logs[0].meta!)).toMatchObject({
+      employeeId: empId, before: null, after: { status: 'ABSENT', isLop: true },
+    })
+    expect(logs[0].meta).not.toMatch(/Post-lock resolve|salary|amount/i)
+
+    // May 6 was missing. May 7 has a real PRESENT row, so verify both update and rollback.
+    const edit = () => resolveExceptionPOST(
+      req('/api/payroll/' + runId + '/exceptions', 'POST', {
+        employeeId: empId, date: '2026-05-07', action: 'REGULARIZE_HALF_DAY', reason: 'Sensitive text',
+      }), { params: Promise.resolve({ id: runId }) }
+    )
+    const spy = vi.spyOn(audit, 'logAudit').mockRejectedValueOnce(new Error('FIN38_INJECTED_ROLLBACK'))
+    try {
+      expect((await edit()).status).toBe(500)
+    } finally {
+      spy.mockRestore()
+    }
+    const original = await db.attendance.findFirstOrThrow({ where: {
+      companyId: compId, employeeId: empId, date: new Date('2026-05-07T00:00:00Z'),
+    } })
+    expect(original.status).toBe('PRESENT')
+    expect((await edit()).status).toBe(200)
+    const updated = await db.auditLog.findMany({ where: {
+      companyId: compId, entityId: runId, action: 'PAYROLL_EXCEPTION_RESOLVE',
+    } })
+    expect(updated).toHaveLength(2)
+    const delta = updated.map(row => JSON.parse(row.meta!)).find(row => row.dateKey === '2026-05-07')
+    expect(delta).toMatchObject({
+      before: { status: 'PRESENT', isLop: false }, after: { status: 'HALF_DAY', isLop: false },
+    })
 
     const lineAfter = await db.payrollLine.findUniqueOrThrow({ where: { runId_employeeId: { runId, employeeId: empId } } })
     expect(lineAfter.gross.toFixed(2)).toBe(lineBefore.gross.toFixed(2))

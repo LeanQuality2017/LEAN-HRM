@@ -1,3 +1,4 @@
+import { pendingEncashments } from '@/lib/leave/reservations-runner'
 import { Prisma, type LeaveRequest } from '@prisma/client'
 import { ApiError } from '@/lib/api-auth'
 import { logAudit } from '@/lib/audit'
@@ -140,22 +141,36 @@ export async function executeLeaveReviewTransition(
   })
   const timeZone = company?.timezone || DEFAULT_TIMEZONE
 
-  // Lock coverage: verify dates are not inside a locked payroll month (deduplicated per month)
+  // Lock coverage: verify dates are not inside a locked payroll month (deduplicated & sorted per month)
+  const checkedMonths = new Set<string>()
   if (
     status === LEAVE_STATUS.APPROVED ||
     ((status === LEAVE_STATUS.REJECTED || status === LEAVE_STATUS.CANCELLED) &&
       expectedStatus === LEAVE_STATUS.APPROVED)
   ) {
-    const checkedMonths = new Set<string>()
+    const lockMonthKeys = new Set<string>()
     for (let d = new Date(leaveStart); d <= leaveEnd; d = new Date(d.getTime() + 86400000)) {
-      const dateKey = normalizeDateKey(d, timeZone)
-      const monthKey = dateKey.slice(0, 7)
-      if (checkedMonths.has(monthKey)) continue
+      lockMonthKeys.add(normalizeDateKey(d, timeZone).slice(0, 7))
+    }
+    if (status !== LEAVE_STATUS.APPROVED && expectedStatus === LEAVE_STATUS.APPROVED) {
+      for (const dk of freshLeave.sandwichAttributedDates ?? []) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dk)) {
+          lockMonthKeys.add(dk.slice(0, 7))
+        }
+      }
+      const storedForLock = parseDeductionPayload(freshLeave.deductionBreakdown)
+      for (const row of storedForLock?.days ?? []) {
+        if (row.counted && row.chargeTarget === 'LOP' && /^\d{4}-\d{2}-\d{2}$/.test(row.dateKey)) {
+          lockMonthKeys.add(row.dateKey.slice(0, 7))
+        }
+      }
+    }
+    for (const monthKey of Array.from(lockMonthKeys).sort()) {
       checkedMonths.add(monthKey)
-      const day = dateKeyToUtcDate(dateKey)
+      const checkDateKey = `${monthKey}-01`
       try {
-        await lockPayrollRunForDate(tx, attendanceCompanyId, day, timeZone)
-        await assertAttendanceNotLocked(attendanceCompanyId, day, tx, timeZone)
+        await lockPayrollRunForDate(tx, attendanceCompanyId, checkDateKey, timeZone)
+        await assertAttendanceNotLocked(attendanceCompanyId, checkDateKey, tx, timeZone)
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           throw new ApiError(
@@ -209,6 +224,38 @@ export async function executeLeaveReviewTransition(
         409,
         'The working calendar changed after this request was submitted: the range no longer contains working days. Reject and re-apply the request.'
       )
+    }
+
+    // Lock & verify any additional months touched by cross-request sandwich dates (sorted deterministically)
+    const extraMonths = new Set<string>()
+    for (const dk of preview.attributedDates) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dk)) {
+        extraMonths.add(dk.slice(0, 7))
+      }
+    }
+    for (const row of preview.breakdown) {
+      if (row.counted && row.chargeTarget === 'LOP' && /^\d{4}-\d{2}-\d{2}$/.test(row.dateKey)) {
+        extraMonths.add(row.dateKey.slice(0, 7))
+      }
+    }
+    const sortedExtraMonths = Array.from(extraMonths)
+      .filter((mk) => !checkedMonths.has(mk))
+      .sort()
+    for (const monthKey of sortedExtraMonths) {
+      checkedMonths.add(monthKey)
+      const checkDateKey = `${monthKey}-01`
+      try {
+        await lockPayrollRunForDate(tx, attendanceCompanyId, checkDateKey, timeZone)
+        await assertAttendanceNotLocked(attendanceCompanyId, checkDateKey, tx, timeZone)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          throw new ApiError(
+            409,
+            'Cannot process leave: attendance for an affected sandwich pay period is locked by a processed payroll run. Please ask Super Admin to revert the payroll run first.'
+          )
+        }
+        throw err
+      }
     }
 
     const parsedStored = parseDeductionPayload(freshLeave.deductionBreakdown)
@@ -315,7 +362,7 @@ export async function executeLeaveReviewTransition(
 
       const otherPendingDays = new Prisma.Decimal(preview.pending)
       if (leaveBalance) {
-        const minRequiredRemaining = finalDeductibleDays.add(otherPendingDays)
+        const minRequiredRemaining = finalDeductibleDays.add(otherPendingDays).add(preview.pendingEncashment)
         const updatedCount = await tx.$executeRaw`
           UPDATE "LeaveBalance"
           SET "used" = "used" + ${finalDeductibleDays}
@@ -349,7 +396,7 @@ export async function executeLeaveReviewTransition(
       })
       if (extLt?.isUnpaid) continue
 
-      const [extBal, extPending] = await Promise.all([
+      const [extBal, extPending, extReservations] = await Promise.all([
         tx.leaveBalance.findUnique({
           where: {
             employeeId_leaveTypeId_year: {
@@ -368,10 +415,13 @@ export async function executeLeaveReviewTransition(
           },
           select: { deductibleDays: true },
         }),
+        pendingEncashments(tx, freshLeave.employeeId, year, {
+          companyId: leaveCompanyId, leaveTypeId: ext.leaveTypeId,
+        }),
       ])
       const extPendingSum = extPending.reduce(
         (sum, r) => sum.add(new Prisma.Decimal(r.deductibleDays.toString())),
-        new Prisma.Decimal('0.00')
+        extReservations.get(ext.leaveTypeId) ?? new Prisma.Decimal(0)
       )
       const extAvailable = computeAvailableBalance({
         credited: extBal?.credited ?? 0,
@@ -441,7 +491,15 @@ export async function executeLeaveReviewTransition(
               date: day,
             },
           },
-          data: { status: ATTENDANCE_STATUS.LEAVE, note: 'Approved leave' },
+          // Leave supersedes the prior classification. Keep punches for cancellation.
+          data: {
+            status: ATTENDANCE_STATUS.LEAVE,
+            isLop: false,
+            lateMinutes: 0,
+            earlyExitMinutes: 0,
+            otMinutes: 0,
+            note: 'Approved leave',
+          },
         })
       } else {
         await tx.attendance.create({

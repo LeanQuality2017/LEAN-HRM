@@ -1,8 +1,9 @@
+import { logAudit } from '@/lib/audit'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope, parseJsonBody } from '@/lib/api-auth'
-import { HR_ROLES } from '@/lib/constants'
+import { AUDIT_ACTIONS, HR_ROLES } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { getCompanyDayStatus } from '@/lib/calendar'
 import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
@@ -60,7 +61,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
       const updated = await db.$transaction(async (tx) => {
         const claimed = await tx.latePunchQueue.updateMany({
-          where: { id, status: 'PENDING' },
+          where: { id, companyId: queueItem.companyId, employeeId: queueItem.employeeId, status: 'PENDING' },
           data: {
             status: 'REJECTED',
             rejectReason: body.reason,
@@ -71,6 +72,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         if (claimed.count === 0) {
           throw new ApiError(409, 'Late punch record was already resolved')
         }
+        await logAudit(tx, auth.userId, AUDIT_ACTIONS.LATE_PUNCH_REJECT, 'LatePunchQueue', id, {
+          employeeId: queueItem.employeeId, before: 'PENDING', after: 'REJECTED',
+        }, { companyId: queueItem.companyId })
         return tx.latePunchQueue.findUniqueOrThrow({ where: { id } })
       })
       return Response.json({
@@ -162,7 +166,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
       // Atomically claim PENDING queue item inside the transaction before creating PayrollAdjustment
       const claimed = await tx.latePunchQueue.updateMany({
-        where: { id, status: 'PENDING' },
+        where: { id, companyId: queueItem.companyId, employeeId: queueItem.employeeId, status: 'PENDING' },
         data: {
           status: 'APPROVED',
           resolvedAt: new Date(),
@@ -194,6 +198,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         },
       })
 
+      await logAudit(tx, auth.userId, AUDIT_ACTIONS.LATE_PUNCH_APPROVE, 'LatePunchQueue', id, {
+        employeeId: queueItem.employeeId, before: 'PENDING', after: 'APPROVED',
+        adjustmentId: adjustment.id, creditDays: approvedCreditDays.toFixed(2), targetMonth, targetYear,
+      }, { companyId: queueItem.companyId })
       return { queue: updatedQueue, adjustment }
     })
 

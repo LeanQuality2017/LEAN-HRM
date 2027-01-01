@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ROLES, PAYROLL_STATUS } from '@/lib/constants'
 import { checkPageAccess } from '@/lib/page-guard'
@@ -69,6 +70,7 @@ const mockDb = {
     update: vi.fn(),
     updateMany: vi.fn(),
   },
+  leaveEncashmentRequest: { groupBy: vi.fn().mockResolvedValue([]) },
   leaveBalance: {
     findUnique: vi.fn(),
     create: vi.fn(),
@@ -362,24 +364,27 @@ describe('Phase 12 Access & Workflow Hardening', () => {
     currentScopedIds = ['comp_1']
     mockDb.payrollAdjustment.findMany.mockResolvedValue([])
 
+    // Revert re-reads the run under FOR UPDATE and serializes both sets of totals.
+    const totals = {
+      totalGross: new Prisma.Decimal(0), totalNet: new Prisma.Decimal(0),
+      totalDeductions: new Prisma.Decimal(0), totalStatutory: new Prisma.Decimal(0),
+    }
+    const states: Record<string, string> = {
+      run_locked: PAYROLL_STATUS.LOCKED, run_proc: PAYROLL_STATUS.PROCESSED,
+      run_paid: PAYROLL_STATUS.PAID, run_draft: PAYROLL_STATUS.DRAFT,
+    }
+    const run = (id: string) => ({
+      id, companyId: 'comp_1', month: 11, year: 2026, status: states[id], ...totals,
+    })
+    mockDb.$queryRaw.mockImplementation(async (sql: TemplateStringsArray, id: string) =>
+      sql.join('').includes('FROM "PayrollRun"') && states[id] ? [run(id)] : []
+    )
+    mockDb.payrollRun.findUnique.mockImplementation(async ({ where }) => run(where.id))
+    mockDb.payrollRun.update.mockImplementation(async ({ where, data }) => ({
+      ...run(where.id), ...data, status: PAYROLL_STATUS.DRAFT,
+    }))
+
     // LOCKED -> DRAFT succeeds (200)
-    mockDb.payrollRun.findUnique
-      .mockResolvedValueOnce({
-        id: 'run_locked',
-        companyId: 'comp_1',
-        month: 11,
-        year: 2026,
-        status: PAYROLL_STATUS.LOCKED,
-      })
-      .mockResolvedValueOnce({
-        id: 'run_locked',
-        companyId: 'comp_1',
-        month: 11,
-        year: 2026,
-        status: PAYROLL_STATUS.DRAFT,
-        lockedAt: null,
-        processedAt: null,
-      })
     mockDb.payrollRun.updateMany.mockResolvedValueOnce({ count: 1 })
     mockDb.payrollLine.findMany.mockResolvedValueOnce([])
     const lockedRes = await POST(
@@ -393,13 +398,6 @@ describe('Phase 12 Access & Workflow Hardening', () => {
     expect(lockedRes.status).toBe(200)
 
     // PROCESSED -> DRAFT succeeds (200)
-    mockDb.payrollRun.findUnique.mockResolvedValue({
-      id: 'run_proc',
-      companyId: 'comp_1',
-      month: 11,
-      year: 2026,
-      status: PAYROLL_STATUS.PROCESSED,
-    })
     const procRes = await POST(
       new Request('http://localhost:3001/api/payroll/run_proc/revert', {
         method: 'POST',
@@ -411,13 +409,6 @@ describe('Phase 12 Access & Workflow Hardening', () => {
     expect(procRes.status).toBe(200)
 
     // PAID -> rejected (400)
-    mockDb.payrollRun.findUnique.mockResolvedValue({
-      id: 'run_paid',
-      companyId: 'comp_1',
-      month: 11,
-      year: 2026,
-      status: PAYROLL_STATUS.PAID,
-    })
     const paidRes = await POST(
       new Request('http://localhost:3001/api/payroll/run_paid/revert', {
         method: 'POST',
@@ -429,13 +420,6 @@ describe('Phase 12 Access & Workflow Hardening', () => {
     expect(paidRes.status).toBe(400)
 
     // DRAFT -> rejected (400)
-    mockDb.payrollRun.findUnique.mockResolvedValue({
-      id: 'run_draft',
-      companyId: 'comp_1',
-      month: 11,
-      year: 2026,
-      status: PAYROLL_STATUS.DRAFT,
-    })
     const draftRes = await POST(
       new Request('http://localhost:3001/api/payroll/run_draft/revert', {
         method: 'POST',
@@ -445,6 +429,7 @@ describe('Phase 12 Access & Workflow Hardening', () => {
       { params: Promise.resolve({ id: 'run_draft' }) }
     )
     expect(draftRes.status).toBe(400)
+    mockDb.$queryRaw.mockResolvedValue([])
   })
 
   it('L: assertAttendanceNotLocked rejects LOCKED periods in company timezone and allows unlocked periods', async () => {

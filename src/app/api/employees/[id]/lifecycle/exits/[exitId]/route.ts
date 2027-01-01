@@ -30,6 +30,7 @@ import {
   applyExitAssignmentEndings,
   lockEmployeeLifecycle,
 } from '@/lib/employees/lifecycle-service'
+import { handleBackdatedExitPayrollImpact } from '@/lib/payroll/backdated-exit'
 
 // PATCH /api/employees/[id]/lifecycle/exits/[exitId]
 export async function PATCH(
@@ -255,6 +256,14 @@ export async function PATCH(
       const endingOutcome = await applyExitAssignmentEndings(tx, {
         exitRecordId: exit.id,
         endedAt,
+      })
+
+      await handleBackdatedExitPayrollImpact(tx, {
+        employeeId: exit.employeeId,
+        companyIds: exitCompanyIds,
+        exitDate: endedAt,
+        actorUserId: auth.userId,
+        trigger: 'COMPLETE_EXIT',
       })
 
       if (exit.resignationRequestId) {

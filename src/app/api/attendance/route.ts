@@ -5,7 +5,8 @@ import { HR_ROLES, ATTENDANCE_STATUSES, ATTENDANCE_SOURCES, ATTENDANCE_STATUS, A
 import { logAudit } from '@/lib/audit'
 import { validateBody, attendancePatchSchema } from '@/lib/validation'
 import { parsePaginationParams } from '@/lib/pagination'
-import { resolveShiftForDate, classifyDay, zonedDateKey } from '@/lib/attendance'
+import { resolveShiftForDate, classifyDay } from '@/lib/attendance'
+import { utcDateKey, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 import { persistWebAttendancePunch, toClassificationPersistence } from '@/lib/attendance/punch-service'
 import { getCompanyDayStatus } from '@/lib/calendar'
 import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
@@ -145,8 +146,13 @@ export async function PATCH(req: Request) {
     }
 
     const rec = await db.$transaction(async (tx) => {
-      await lockPayrollRunForDate(tx, existing.companyId, existing.date)
-      await assertAttendanceNotLocked(existing.companyId, existing.date, tx)
+      const company = await tx.company.findUnique({
+        where: { id: existing.companyId },
+        select: { timezone: true },
+      })
+      const tz = company?.timezone || DEFAULT_TIMEZONE
+      await lockPayrollRunForDate(tx, existing.companyId, existing.date, tz)
+      await assertAttendanceNotLocked(existing.companyId, existing.date, tx, tz)
 
       const nextCheckIn = body.checkIn !== undefined ? (body.checkIn ? new Date(body.checkIn) : null) : existing.checkIn
       const nextCheckOut = body.checkOut !== undefined ? (body.checkOut ? new Date(body.checkOut) : null) : existing.checkOut
@@ -176,6 +182,8 @@ export async function PATCH(req: Request) {
           ) {
             nextOtMinutes = 0
           }
+        } else if (body.status === ATTENDANCE_STATUS.LATE) {
+          nextIsLop = false
         } else if (body.status === ATTENDANCE_STATUS.HALF_DAY || body.status === ATTENDANCE_STATUS.ABSENT || body.status === ATTENDANCE_STATUS.LOP) {
           nextIsLop = true
           if (body.status === ATTENDANCE_STATUS.HALF_DAY) {
@@ -186,12 +194,7 @@ export async function PATCH(req: Request) {
         }
       } else if (body.checkIn !== undefined || body.checkOut !== undefined) {
         // Recompute classification when punch times are corrected without an explicit status override
-        const company = await tx.company.findUnique({
-          where: { id: existing.companyId },
-          select: { timezone: true },
-        })
-        const tz = company?.timezone || 'Asia/Kolkata'
-        const dateKey = zonedDateKey(existing.date.toISOString(), tz)
+        const dateKey = utcDateKey(existing.date)
         const dayStatus = await getCompanyDayStatus(existing.companyId, existing.date, tx)
         const resolved = await resolveShiftForDate(existing.employeeId, existing.companyId, existing.date, tx).catch(() => null)
         if (resolved?.shift) {

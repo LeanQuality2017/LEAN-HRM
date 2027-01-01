@@ -16,9 +16,18 @@ const testUrl = process.env.TEST_DATABASE_URL?.trim()
 if (!testUrl) {
   throw new Error('TEST_DATABASE_URL environment variable is required for integration tests')
 }
+const originalEnvSnapshot = {
+  DATABASE_URL: process.env.DATABASE_URL,
+  ENABLE_DEMO_MODULES: process.env.ENABLE_DEMO_MODULES,
+  ENABLE_COMPANY_MAIL: process.env.ENABLE_COMPANY_MAIL,
+  COMPANY_MAIL_BACKGROUND_SYNC: process.env.COMPANY_MAIL_BACKGROUND_SYNC,
+  EMAIL_ENABLED: process.env.EMAIL_ENABLED,
+}
 process.env.DATABASE_URL = testUrl
 process.env.ENABLE_DEMO_MODULES = 'true'
 process.env.ENABLE_COMPANY_MAIL = 'true'
+process.env.COMPANY_MAIL_BACKGROUND_SYNC = 'false'
+process.env.EMAIL_ENABLED = 'false'
 
 let currentAuthUser = { id: '', role: 'SUPER_ADMIN', employeeId: null as string | null }
 vi.mock('next-auth', () => ({
@@ -83,13 +92,38 @@ async function cleanupContractFixtures(): Promise<void> {
   await db.company.deleteMany({ where: { id: { startsWith: PREFIX } } })
 }
 
+function sanitizeFetchTarget(input: RequestInfo | URL): string {
+  try {
+    const raw =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url
+    const parsed = new URL(raw)
+    return `${parsed.origin}${parsed.pathname}`
+  } catch {
+    return '<invalid-url>'
+  }
+}
+
 describe('API Response Shape Contract Guard (unihr_test)', () => {
   const compId = `${PREFIX}comp`
   const userId = `${PREFIX}user`
   const empId = `${PREFIX}emp`
   let currentDbRole = 'SUPER_ADMIN'
+  const unexpectedFetchCalls: string[] = []
 
   beforeAll(async () => {
+    unexpectedFetchCalls.length = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const target = sanitizeFetchTarget(input)
+        unexpectedFetchCalls.push(target)
+        throw new Error(`Unexpected outbound fetch in api-contract.test.ts: ${target}`)
+      })
+    )
     const rows = (await db.$queryRawUnsafe(
       'SELECT current_database() AS db, current_user AS usr'
     )) as Array<{ db: string; usr: string }>
@@ -504,7 +538,19 @@ describe('API Response Shape Contract Guard (unihr_test)', () => {
   })
 
   afterAll(async () => {
-    await cleanupContractFixtures()
+    try {
+      await cleanupContractFixtures()
+    } finally {
+      vi.unstubAllGlobals()
+      for (const [key, val] of Object.entries(originalEnvSnapshot)) {
+        if (val === undefined) delete process.env[key]
+        else process.env[key] = val
+      }
+      expect(
+        unexpectedFetchCalls,
+        `Unexpected outbound fetch calls during api-contract.test.ts: ${unexpectedFetchCalls.join(', ')}`
+      ).toEqual([])
+    }
   })
 
   it('guards all authenticated GET route response shapes against breaking drift', async () => {

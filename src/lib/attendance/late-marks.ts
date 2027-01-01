@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { DEFAULT_TIMEZONE, normalizeDateKey } from '@/lib/shared/timezone'
+import { businessDateKey, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 
 export const LATE_MARKS_PER_HALF_DAY = 3
 export const DEFAULT_HALF_DAY_THRESHOLD_MINUTES = 240 // 4 hours
@@ -41,7 +41,7 @@ export function computeMonthlyLateMarkSummary(
   for (const rec of records) {
     if (rec.status !== 'LATE') continue
     if (rec.date == null) continue
-    const dk = normalizeDateKey(rec.date, timeZone)
+    const dk = businessDateKey(rec.date, timeZone)
     seenDates.add(dk)
   }
 

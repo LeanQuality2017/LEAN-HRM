@@ -36,6 +36,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     holiday: {
       findMany: vi.fn(),
     },
+    leaveEncashmentRequest: { groupBy: vi.fn().mockResolvedValue([]) },
     leaveBalance: {
       findUnique: vi.fn(),
       findMany: vi.fn(),

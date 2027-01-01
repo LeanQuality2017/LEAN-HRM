@@ -13,21 +13,18 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import {
+  resolveEmployeeOptionForCompany,
+  type SettlementCompanyOption,
+  type SettlementEmployeeAssignmentOption,
+  type SettlementEmployeeOption,
+} from '@/lib/settlement/case-options'
 import { Loader2, Plus } from 'lucide-react'
 
-export interface SettlementCompanyOption {
-  id: string
-  code: string
-  name: string
-}
-
-export interface SettlementEmployeeOption {
-  id: string
-  employeeCode: string
-  name: string
-  joinedAt: string
-  exitDate: string | null
-  companyIds: string[]
+export type {
+  SettlementCompanyOption,
+  SettlementEmployeeAssignmentOption,
+  SettlementEmployeeOption,
 }
 
 function isValidDateKey(value: string): boolean {
@@ -39,6 +36,17 @@ function isValidDateKey(value: string): boolean {
     parsed.getUTCMonth() === month - 1 &&
     parsed.getUTCDate() === day
   )
+}
+
+function formatEmployeeOptionLabel(
+  employee: SettlementEmployeeOption,
+  assignment: SettlementEmployeeAssignmentOption | null
+): string {
+  const base = `${employee.employeeCode} · ${employee.name}`
+  if (!assignment?.isHistorical) return base
+  return assignment.recordedExitDate
+    ? `${base} (ended ${assignment.recordedExitDate})`
+    : `${base} (exited)`
 }
 
 export function NewSettlementCaseButton({
@@ -60,11 +68,16 @@ export function NewSettlementCaseButton({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const selectedCompany = companies.find((company) => company.id === companyId)
   const eligibleEmployees = employees.filter((employee) =>
     employee.companyIds.includes(companyId)
   )
   const selectedEmployee = eligibleEmployees.find((employee) => employee.id === employeeId)
-  const recordedExitDate = selectedEmployee?.exitDate ?? null
+  const selectedAssignment = resolveEmployeeOptionForCompany(selectedEmployee, companyId)
+  const hasConflict = selectedAssignment?.policyKind === 'CONFLICT_REQUIRES_REVIEW'
+  const conflictMessage = hasConflict ? selectedAssignment.conflictMessage : null
+  const recordedExitDate = hasConflict ? null : (selectedAssignment?.recordedExitDate ?? null)
+  const effectiveJoinedAt = selectedAssignment?.joinedAt ?? null
 
   function reset() {
     setCompanyId(defaultCompanyId)
@@ -76,7 +89,11 @@ export function NewSettlementCaseButton({
 
   function handleOpenChange(next: boolean) {
     setOpen(next)
-    if (!next) reset()
+    if (!next) {
+      reset()
+    } else if (!companies.some((company) => company.id === companyId)) {
+      reset()
+    }
   }
 
   async function submit(event: FormEvent) {
@@ -87,21 +104,25 @@ export function NewSettlementCaseButton({
       setError('Select the company the settlement belongs to.')
       return
     }
-    if (!employeeId) {
+    if (!employeeId || !selectedAssignment) {
       setError('Select the employee who is leaving.')
+      return
+    }
+    if (hasConflict && conflictMessage) {
+      setError(conflictMessage)
       return
     }
     if (!isValidDateKey(exitDate)) {
       setError('Enter a valid last working date in YYYY-MM-DD format.')
       return
     }
-    if (selectedEmployee && exitDate < selectedEmployee.joinedAt) {
-      setError('The last working date cannot be before the employee joining date.')
+    if (effectiveJoinedAt && exitDate < effectiveJoinedAt) {
+      setError('The last working date cannot be before the employee joining date for this company.')
       return
     }
     if (recordedExitDate && exitDate !== recordedExitDate) {
       setError(
-        `This employee already has a recorded last working date of ${recordedExitDate}. It cannot be changed from a settlement case.`
+        `This employee already has a recorded last working date of ${recordedExitDate} for ${selectedCompany?.code ?? 'this company'}. It cannot be changed from a settlement case.`
       )
       return
     }
@@ -132,7 +153,7 @@ export function NewSettlementCaseButton({
     }
   }
 
-  const disabled = loading || companies.length === 0 || employees.length === 0
+  const disabled = loading || hasConflict || companies.length === 0 || employees.length === 0
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -209,8 +230,13 @@ export function NewSettlementCaseButton({
               onChange={(event) => {
                 const nextId = event.target.value
                 const nextEmployee = eligibleEmployees.find((employee) => employee.id === nextId)
+                const nextAssignment = resolveEmployeeOptionForCompany(nextEmployee, companyId)
                 setEmployeeId(nextId)
-                setExitDate(nextEmployee?.exitDate ?? '')
+                setExitDate(
+                  nextAssignment?.policyKind === 'CONFLICT_REQUIRES_REVIEW'
+                    ? ''
+                    : (nextAssignment?.recordedExitDate ?? '')
+                )
                 if (error) setError(null)
               }}
               aria-invalid={Boolean(error && !employeeId)}
@@ -218,15 +244,18 @@ export function NewSettlementCaseButton({
               className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
               <option value="">Select employee</option>
-              {eligibleEmployees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.employeeCode} · {employee.name}
-                </option>
-              ))}
+              {eligibleEmployees.map((employee) => {
+                const assignment = resolveEmployeeOptionForCompany(employee, companyId)
+                return (
+                  <option key={employee.id} value={employee.id}>
+                    {formatEmployeeOptionLabel(employee, assignment)}
+                  </option>
+                )
+              })}
             </select>
             {companyId && eligibleEmployees.length === 0 && (
               <p className="text-xs text-muted-foreground">
-                No active employee is assigned to this company in your scope.
+                No eligible employee is assigned to this company in your scope.
               </p>
             )}
           </div>
@@ -238,21 +267,38 @@ export function NewSettlementCaseButton({
               name="exitDate"
               type="date"
               value={exitDate}
-              readOnly={Boolean(recordedExitDate)}
+              readOnly={Boolean(recordedExitDate) || hasConflict}
+              disabled={hasConflict}
               onChange={(event) => {
                 setExitDate(event.target.value)
                 if (error) setError(null)
               }}
-              aria-invalid={Boolean(error)}
-              aria-describedby={error ? 'new-settlement-error' : 'settlement-exit-date-hint'}
-              aria-readonly={Boolean(recordedExitDate)}
+              aria-invalid={Boolean(error || hasConflict)}
+              aria-describedby={
+                error
+                  ? 'new-settlement-error'
+                  : 'settlement-exit-date-hint'
+              }
+              aria-readonly={Boolean(recordedExitDate) || hasConflict}
               className="min-h-11 tabular-nums"
             />
-            <p id="settlement-exit-date-hint" className="text-xs text-muted-foreground">
-              {recordedExitDate
-                ? `This employee already has a recorded last working date of ${recordedExitDate}, so it is locked.`
-                : 'The date is stored on the employment record and later payroll months exclude the employee.'}
-            </p>
+            {hasConflict && conflictMessage ? (
+              <p
+                id="settlement-exit-date-hint"
+                role="alert"
+                className="text-xs text-destructive border border-destructive bg-destructive/10 rounded-md px-3 py-2"
+              >
+                {conflictMessage}
+              </p>
+            ) : (
+              <p id="settlement-exit-date-hint" className="text-xs text-muted-foreground">
+                {recordedExitDate
+                  ? `Recorded last working date of ${recordedExitDate} for ${selectedCompany?.code ?? 'this company'}, locked.`
+                  : selectedCompany
+                    ? `Enter the last working date for ${selectedCompany.code}. Later payroll months for this company exclude the employee.`
+                    : 'Select a company and employee to record the last working date.'}
+              </p>
+            )}
           </div>
 
           <div className="flex gap-2 pt-1">

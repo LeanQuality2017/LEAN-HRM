@@ -83,6 +83,14 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     user: {
       count: vi.fn().mockResolvedValue(1),
     },
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = Array.isArray(strings) ? strings.join('?') : String(strings)
+      if (sql.includes('"PayrollRun"') && values[0]) {
+        const run = await db.payrollRun.findUnique({ where: { id: String(values[0]) } })
+        return run ? [run] : []
+      }
+      return []
+    }),
     $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
@@ -296,6 +304,9 @@ describe('PART D - Payroll Correctness (Recompute, Proration, Exceptions)', () =
         id: 'emp_neg',
         employeeCode: 'EMP-NEG',
         userId: 'u_neg',
+        status: 'ACTIVE',
+        joinedAt: new Date('2025-01-01'),
+        assignments: [{ companyId: 'comp_alpha', isActive: true, joinedAt: new Date('2025-01-01'), endedAt: null }],
         user: { name: 'Negative Net', email: 'neg@alpha.com' },
         baseSalary: new Prisma.Decimal('10000.00'),
         salaryStructures: [
@@ -372,6 +383,9 @@ describe('PART D - Payroll Correctness (Recompute, Proration, Exceptions)', () =
         id: 'emp_1',
         employeeCode: 'EMP-001',
         userId: 'u_emp_1',
+        status: 'ACTIVE',
+        joinedAt: new Date('2025-01-01'),
+        assignments: [{ companyId: 'comp_alpha', isActive: true, joinedAt: new Date('2025-01-01'), endedAt: null }],
         user: { name: 'Worker', email: 'worker@alpha.com' },
         baseSalary: new Prisma.Decimal('60000.00'),
         salaryStructures: [

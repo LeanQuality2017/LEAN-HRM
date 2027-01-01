@@ -16,10 +16,12 @@ import {
 } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
 import { validateBody, leaveCancelRequestSchema, leaveCancelReviewSchema } from '@/lib/validation'
-import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
 import { formatLeaveDays } from '@/lib/leave'
-import { executeApprovedLeaveCancellationReconciliation } from '@/lib/leave/cancellation-runner'
-import { dateKeyToUtcDate, DEFAULT_TIMEZONE, normalizeDateKey } from '@/lib/shared/timezone'
+import {
+  executeApprovedLeaveCancellationReconciliation,
+  lockLeaveAndNeighborMonthsForCancel,
+} from '@/lib/leave/cancellation-runner'
+import { DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 
 // POST /api/leaves/:id/cancel - Employee cancels PENDING leave or requests cancellation of APPROVED leave
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -108,15 +110,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         })
         const tz = company?.timezone || DEFAULT_TIMEZONE
 
-        for (
-          let d = new Date(freshLeave.startDate);
-          d <= new Date(freshLeave.endDate);
-          d = new Date(d.getTime() + 86400000)
-        ) {
-          const day = dateKeyToUtcDate(normalizeDateKey(d, tz))
-          await lockPayrollRunForDate(tx, leaveCompanyId, day)
-          await assertAttendanceNotLocked(leaveCompanyId, day, tx)
-        }
+        await lockLeaveAndNeighborMonthsForCancel(tx, {
+          freshLeave,
+          leaveCompanyId,
+          timeZone: tz,
+        })
 
         const now = new Date()
         const rec = await tx.leaveRequest.update({
@@ -270,15 +268,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       })
       const tz = company?.timezone || DEFAULT_TIMEZONE
 
-      for (
-        let d = new Date(freshLeave.startDate);
-        d <= new Date(freshLeave.endDate);
-        d = new Date(d.getTime() + 86400000)
-      ) {
-        const day = dateKeyToUtcDate(normalizeDateKey(d, tz))
-        await lockPayrollRunForDate(tx, leaveCompanyId, day)
-        await assertAttendanceNotLocked(leaveCompanyId, day, tx)
-      }
+      await lockLeaveAndNeighborMonthsForCancel(tx, {
+        freshLeave,
+        leaveCompanyId,
+        timeZone: tz,
+      })
 
       await tx.leaveRequest.update({
         where: { id },

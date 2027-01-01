@@ -3,9 +3,14 @@ import { requireAuth, handle, ApiError } from '@/lib/api-auth'
 import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { isPayrollEnabled } from '@/lib/feature-gates'
 import { logAudit } from '@/lib/audit'
+import { lockPayrollPeriod } from '@/lib/attendance/lock'
+import { lockEmployeeLifecycle } from '@/lib/employees/lifecycle-service'
+import { exitMonthPayrollPeriod } from '@/lib/settlement/period'
 import { loadFullAndFinalCaseForAuth, fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
 import {
+  EDITABLE_SETTLEMENT_STATUSES,
   assertCaseFinanciallyEditable,
+  lockFullAndFinalCaseRow,
   recalculateCaseTotals,
 } from '@/lib/settlement/case-service'
 import { SettlementBlockedError, computeFinalPeriodSalary } from '@/lib/settlement/final-salary'
@@ -23,16 +28,30 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
     const scoped = await loadFullAndFinalCaseForAuth(auth, id)
 
     const result = await db.$transaction(async (tx) => {
+      // Global lock order: lockEmployeeLifecycle(employeeId) -> FullAndFinalCase FOR UPDATE
+      await lockEmployeeLifecycle(tx, scoped.employeeId)
+      const locked = await lockFullAndFinalCaseRow(tx, scoped.id)
+      if (!locked) {
+        throw new ApiError(404, 'Settlement case not found')
+      }
+      if (locked.companyId !== scoped.companyId || locked.employeeId !== scoped.employeeId) {
+        throw new ApiError(409, 'Settlement case ownership changed concurrently. Refresh and try again.')
+      }
+
       const row = await tx.fullAndFinalCase.findUniqueOrThrow({
-        where: { id: scoped.id },
+        where: { id: locked.id },
         include: { company: { select: { timezone: true } } },
       })
+      const period = exitMonthPayrollPeriod(row.exitDate, row.company.timezone || 'Asia/Kolkata')
+      await lockPayrollPeriod(tx, row.companyId, period.year, period.month)
       assertCaseFinanciallyEditable(row.status)
 
       const employee = await tx.employee.findUnique({
         where: { id: row.employeeId },
         include: {
-          assignments: { select: { companyId: true } },
+          assignments: {
+            select: { companyId: true, isActive: true, joinedAt: true, endedAt: true },
+          },
           salaryStructures: { include: { components: true } },
           salaryRevisions: true,
           statutoryProfile: true,
@@ -51,8 +70,8 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
         })
         const computedAt = new Date()
 
-        await tx.fullAndFinalCase.update({
-          where: { id: row.id },
+        const saveRes = await tx.fullAndFinalCase.updateMany({
+          where: { id: row.id, status: { in: [...EDITABLE_SETTLEMENT_STATUSES] } },
           data: {
             finalGross: draft.gross,
             finalDeductions: draft.deductions,
@@ -68,19 +87,27 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
             blockReason: null,
           },
         })
+        if (saveRes.count === 0) {
+          throw new ApiError(409, 'Settlement case status changed concurrently. Refresh and try again.')
+        }
 
-        const totals = await recalculateCaseTotals(tx, {
-          id: row.id,
-          companyId: row.companyId,
-          exitDate: row.exitDate,
-          overlapPayrollRunId: row.overlapPayrollRunId,
-          overlapReviewNote: row.overlapReviewNote,
-          overlapReviewedAt: row.overlapReviewedAt,
-          overlapReviewedById: row.overlapReviewedById,
-          company: row.company,
-          finalNet: draft.net,
-          salaryComputedAt: computedAt,
-        })
+        const totals = await recalculateCaseTotals(
+          tx,
+          {
+            id: row.id,
+            companyId: row.companyId,
+            employeeId: row.employeeId,
+            exitDate: row.exitDate,
+            overlapPayrollRunId: row.overlapPayrollRunId,
+            overlapReviewNote: row.overlapReviewNote,
+            overlapReviewedAt: row.overlapReviewedAt,
+            overlapReviewedById: row.overlapReviewedById,
+            company: row.company,
+            finalNet: draft.net,
+            salaryComputedAt: computedAt,
+          },
+          { allowedStatuses: EDITABLE_SETTLEMENT_STATUSES }
+        )
 
         await logAudit(
           tx,
@@ -96,7 +123,8 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
             finalGross: draft.gross.toString(),
             finalNet: draft.net.toString(),
             finalSalaryIncluded: totals.finalSalaryIncluded,
-          }
+          },
+          { companyId: row.companyId }
         )
 
         return {
@@ -113,8 +141,8 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
 
         // Persist a safe, amount-free block and clear the snapshot so no stale
         // figures can be approved. The transaction commits; the caller gets 422.
-        await tx.fullAndFinalCase.update({
-          where: { id: row.id },
+        const clearRes = await tx.fullAndFinalCase.updateMany({
+          where: { id: row.id, status: { in: [...EDITABLE_SETTLEMENT_STATUSES] } },
           data: {
             blockReason: err.message,
             finalGross: null,
@@ -130,25 +158,34 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
             salaryComputedAt: null,
           },
         })
-        await recalculateCaseTotals(tx, {
-          id: row.id,
-          companyId: row.companyId,
-          exitDate: row.exitDate,
-          overlapPayrollRunId: row.overlapPayrollRunId,
-          overlapReviewNote: row.overlapReviewNote,
-          overlapReviewedAt: row.overlapReviewedAt,
-          overlapReviewedById: row.overlapReviewedById,
-          company: row.company,
-          finalNet: null,
-          salaryComputedAt: null,
-        })
+        if (clearRes.count === 0) {
+          throw new ApiError(409, 'Settlement case status changed concurrently. Refresh and try again.')
+        }
+        await recalculateCaseTotals(
+          tx,
+          {
+            id: row.id,
+            companyId: row.companyId,
+            employeeId: row.employeeId,
+            exitDate: row.exitDate,
+            overlapPayrollRunId: row.overlapPayrollRunId,
+            overlapReviewNote: row.overlapReviewNote,
+            overlapReviewedAt: row.overlapReviewedAt,
+            overlapReviewedById: row.overlapReviewedById,
+            company: row.company,
+            finalNet: null,
+            salaryComputedAt: null,
+          },
+          { allowedStatuses: EDITABLE_SETTLEMENT_STATUSES }
+        )
         await logAudit(
           tx,
           auth.userId,
           AUDIT_ACTIONS.FULL_AND_FINAL_SALARY_COMPUTE,
           'FullAndFinalCase',
           row.id,
-          { blocked: true, reason: err.message }
+          { companyId: row.companyId, blocked: true, reason: err.message },
+          { companyId: row.companyId }
         )
 
         return { blocked: true as const, reason: err.message }

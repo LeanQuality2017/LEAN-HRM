@@ -21,6 +21,15 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     calendarOverride: { findMany: vi.fn().mockResolvedValue([]) },
     holiday: { findMany: vi.fn().mockResolvedValue([]) },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_id' }) },
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = Array.isArray(strings) ? strings.join('?') : String(strings)
+      if (sql.includes('"PayrollRun"') && values[0]) {
+        const run = await db.payrollRun.findUnique({ where: { id: String(values[0]) } })
+        return run ? [run] : []
+      }
+      return []
+    }),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
   return {
@@ -108,6 +117,9 @@ describe('2.1 Payroll RBAC & Separation of Duties', () => {
         id: 'emp_1',
         userId: 'usr_emp1',
         employeeCode: 'EMP-001',
+        status: 'ACTIVE',
+        joinedAt: new Date('2026-01-01'),
+        assignments: [{ companyId: 'comp_1', isActive: true, joinedAt: new Date('2026-01-01'), endedAt: null }],
         user: { id: 'usr_emp1', name: 'Employee One', email: 'emp1@alpha.com' },
         salaryStructures: [
           {

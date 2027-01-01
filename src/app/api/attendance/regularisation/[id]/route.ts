@@ -14,6 +14,7 @@ import { resolveShiftForDate, classifyDay, type ResolvedShift } from '@/lib/atte
 import { assertAttendanceNotLocked, lockPayrollRunForDate } from '@/lib/attendance/lock'
 import { getCompanyDayStatus } from '@/lib/calendar/resolver'
 import { resolveCompanyPayRuleForPeriod } from '@/lib/payroll/policy'
+import { DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 
 // GET /api/attendance/regularisation/[id] - get request details
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -97,8 +98,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       throw new ApiError(400, `Request is already ${reg.status}`)
     }
 
+    let companyTz: string | undefined
     if (isApprove) {
-      await assertAttendanceNotLocked(reg.companyId, reg.date, db)
+      const comp = await db.company.findUnique({
+        where: { id: reg.companyId },
+        select: { timezone: true },
+      })
+      companyTz = comp?.timezone || DEFAULT_TIMEZONE
+      await assertAttendanceNotLocked(reg.companyId, reg.date, db, companyTz)
     }
 
     // Company scoping: manager/HR must never approve outside their company scope
@@ -139,8 +146,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         // GUARD 2 (Re-check): Lock PayrollRun row for period FIRST, then check OD-A3 inside tx
         // Serializes regularisation approval against concurrent LOCKED/PROCESSED/PAID transitions.
         // -------------------------------------------------------------
-        await lockPayrollRunForDate(tx, reg.companyId, reg.date)
-        await assertAttendanceNotLocked(reg.companyId, reg.date, tx)
+        await lockPayrollRunForDate(tx, reg.companyId, reg.date, companyTz)
+        await assertAttendanceNotLocked(reg.companyId, reg.date, tx, companyTz)
 
         // Check legacy Payroll row lock inside transaction as well
         const regMonth = reg.date.getUTCMonth() + 1
@@ -193,7 +200,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           reg.date.getUTCFullYear(),
           reg.date.getUTCMonth() + 1
         )
-        const timeZone = effectivePayRule?.timezone || 'Asia/Kolkata'
+        const timeZone = effectivePayRule?.timezone || companyTz || DEFAULT_TIMEZONE
 
         const checkInUtc = reg.requestedCheckIn ? reg.requestedCheckIn.toISOString() : null
         const checkOutUtc = reg.requestedCheckOut ? reg.requestedCheckOut.toISOString() : null

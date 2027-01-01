@@ -23,6 +23,7 @@ export interface ApprovedLeaveCancellationParams {
     endDate: Date
     deductibleDays: Prisma.Decimal
     deductionBreakdown: Prisma.JsonValue | null
+    sandwichAttributedDates?: string[] | null
     leaveType: { isUnpaid: boolean } | null
   }
   leaveCompanyId: string
@@ -30,84 +31,102 @@ export interface ApprovedLeaveCancellationParams {
   actorUserId: string
 }
 
+const ISO_DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/
+
+export interface LeaveLockMonthSource {
+  startDate: Date
+  endDate: Date
+  sandwichAttributedDates?: readonly string[] | null
+  deductionBreakdown?: Prisma.JsonValue | null
+}
+
 /**
- * Shared L01.4 + L03 cancellation reconciliation runner.
- *
- * Inside an already-locked transaction:
- * 1. Refunds the cancelled/rejected leave's own deductibleDays and externalDeductions.
- * 2. Clears sandwichAttributedDates on the target leave.
- * 3. Reconciles ONLY affected sandwich dates on neighboring APPROVED leaves
- *    using remainingApprovedRanges + persisted snapshots + payroll lock checks.
- * 4. Reconciles attendance rows for the leave dates without overwriting genuine punches.
+ * Pure helper collecting all `YYYY-MM` months touched by a leave request's own range,
+ * `sandwichAttributedDates`, and counted `chargeTarget === 'LOP'` breakdown rows.
  */
-export async function executeApprovedLeaveCancellationReconciliation(
+export function collectLeaveLockMonths(
+  leave: LeaveLockMonthSource,
+  timeZone: string
+): Set<string> {
+  const monthKeys = new Set<string>()
+  for (
+    let d = new Date(leave.startDate);
+    d <= new Date(leave.endDate);
+    d = new Date(d.getTime() + 86400000)
+  ) {
+    monthKeys.add(normalizeDateKey(d, timeZone).slice(0, 7))
+  }
+  for (const dk of leave.sandwichAttributedDates ?? []) {
+    if (ISO_DATE_KEY_RE.test(dk)) {
+      monthKeys.add(dk.slice(0, 7))
+    }
+  }
+  const parsed = parseDeductionPayload(leave.deductionBreakdown)
+  for (const row of parsed?.days ?? []) {
+    if (row.counted && row.chargeTarget === 'LOP' && ISO_DATE_KEY_RE.test(row.dateKey)) {
+      monthKeys.add(row.dateKey.slice(0, 7))
+    }
+  }
+  return monthKeys
+}
+
+/**
+ * Locks and asserts payroll is not LOCKED/PROCESSED/PAID for each unique `YYYY-MM` key
+ * in deterministic ascending order using `${monthKey}-01` (immune to negative UTC offsets).
+ */
+export async function lockLeaveMonthKeys(
   tx: Prisma.TransactionClient,
-  params: ApprovedLeaveCancellationParams
-): Promise<void> {
-  const { freshLeave, leaveCompanyId, timeZone, actorUserId } = params
-  const year = getLeaveYear(freshLeave.startDate)
-  const isUnpaid = freshLeave.leaveType?.isUnpaid ?? false
-  const leaveStart = new Date(freshLeave.startDate)
-  const leaveEnd = new Date(freshLeave.endDate)
-
-  // 1. Refund own leaveType balance
-  const freshDecDays = new Prisma.Decimal(freshLeave.deductibleDays.toString())
-  if (!isUnpaid && freshDecDays.greaterThan(0)) {
-    const leaveBalance = await tx.leaveBalance.findUnique({
-      where: {
-        employeeId_leaveTypeId_year: {
-          employeeId: freshLeave.employeeId,
-          leaveTypeId: freshLeave.leaveTypeId,
-          year,
-        },
-      },
-    })
-    if (leaveBalance) {
-      await tx.$executeRaw`
-        UPDATE "LeaveBalance"
-        SET "used" = GREATEST("used" - ${freshDecDays}, 0)
-        WHERE "id" = ${leaveBalance.id}
-      `
-    }
+  companyId: string,
+  monthKeys: Iterable<string>,
+  timeZone: string
+): Promise<string[]> {
+  const sorted = Array.from(new Set(monthKeys)).sort()
+  for (const monthKey of sorted) {
+    const checkDateKey = `${monthKey}-01`
+    await lockPayrollRunForDate(tx, companyId, checkDateKey, timeZone)
+    await assertAttendanceNotLocked(companyId, checkDateKey, tx, timeZone)
   }
+  return sorted
+}
 
-  // 2. Refund any persisted external leaveType sandwich deductions
-  const parsedStored = parseDeductionPayload(freshLeave.deductionBreakdown)
-  for (const ext of parsedStored?.externalDeductions ?? []) {
-    const extDays = new Prisma.Decimal(ext.days)
-    if (extDays.lessThanOrEqualTo(0)) continue
-    const extLt = await tx.leaveType.findUnique({
-      where: { id: ext.leaveTypeId },
-      select: { isUnpaid: true },
-    })
-    if (extLt?.isUnpaid) continue
-    const extBal = await tx.leaveBalance.findUnique({
-      where: {
-        employeeId_leaveTypeId_year: {
-          employeeId: freshLeave.employeeId,
-          leaveTypeId: ext.leaveTypeId,
-          year,
-        },
-      },
-    })
-    if (extBal) {
-      await tx.$executeRaw`
-        UPDATE "LeaveBalance"
-        SET "used" = GREATEST("used" - ${extDays}, 0)
-        WHERE "id" = ${extBal.id}
-      `
-    }
+type RemainingApprovedNeighbor = Prisma.LeaveRequestGetPayload<{
+  include: { leaveType: { select: { isUnpaid: true } } }
+}>
+
+export interface AffectedNeighborReconciliation {
+  neighbor: RemainingApprovedNeighbor
+  reconciled: ReturnType<typeof reconcileNeighborBreakdown>
+}
+
+export interface LeaveNeighborLockParams {
+  freshLeave: {
+    id: string
+    employeeId: string
+    startDate: Date
+    endDate: Date
+    sandwichAttributedDates?: readonly string[] | null
+    deductionBreakdown?: Prisma.JsonValue | null
   }
+  leaveCompanyId: string
+  timeZone: string
+}
 
-  // 3. Clear attributed dates on the cancelled/rejected request
-  await tx.leaveRequest.update({
-    where: { id: freshLeave.id },
-    data: { sandwichAttributedDates: [] },
-  })
-
-  // 4. Reconcile ONLY affected sandwich dates on neighboring APPROVED requests
-  const cancelledStartKey = normalizeDateKey(leaveStart, timeZone)
-  const cancelledEndKey = normalizeDateKey(leaveEnd, timeZone)
+/**
+ * Scans neighboring APPROVED leaves in the same company using the canonical
+ * `win ±14d` / `scan ±45d` + `reconcileNeighborBreakdown` rules, and returns ONLY
+ * neighbors whose breakdown actually changes plus the months they touch.
+ * Unrelated locked months are never included.
+ */
+export async function findAffectedNeighborLockMonths(
+  tx: Prisma.TransactionClient,
+  params: LeaveNeighborLockParams
+): Promise<{
+  monthKeys: Set<string>
+  affectedNeighbors: AffectedNeighborReconciliation[]
+}> {
+  const { freshLeave, leaveCompanyId, timeZone } = params
+  const cancelledStartKey = normalizeDateKey(new Date(freshLeave.startDate), timeZone)
+  const cancelledEndKey = normalizeDateKey(new Date(freshLeave.endDate), timeZone)
   const winStartKey = addDaysToDateKey(cancelledStartKey, -14)
   const winEndKey = addDaysToDateKey(cancelledEndKey, 14)
   const scanStartKey = addDaysToDateKey(cancelledStartKey, -45)
@@ -140,6 +159,9 @@ export async function executeApprovedLeaveCancellationReconciliation(
     return rStart <= winEndKey && rEnd >= winStartKey
   })
 
+  const monthKeys = new Set<string>()
+  const affectedNeighbors: AffectedNeighborReconciliation[] = []
+
   for (const neighbor of neighbors) {
     const nStartKey = normalizeDateKey(neighbor.startDate, timeZone)
     const nEndKey = normalizeDateKey(neighbor.endDate, timeZone)
@@ -158,20 +180,152 @@ export async function executeApprovedLeaveCancellationReconciliation(
 
     if (!reconciled.changed) continue
 
+    affectedNeighbors.push({ neighbor, reconciled })
     for (
       let nd = new Date(neighbor.startDate);
       nd <= new Date(neighbor.endDate);
       nd = new Date(nd.getTime() + 86400000)
     ) {
-      const nDay = dateKeyToUtcDate(normalizeDateKey(nd, timeZone))
-      await lockPayrollRunForDate(tx, leaveCompanyId, nDay)
-      await assertAttendanceNotLocked(leaveCompanyId, nDay, tx)
+      monthKeys.add(normalizeDateKey(nd, timeZone).slice(0, 7))
     }
     for (const affKey of reconciled.affectedDates) {
-      const affDay = dateKeyToUtcDate(affKey)
-      await lockPayrollRunForDate(tx, leaveCompanyId, affDay)
-      await assertAttendanceNotLocked(leaveCompanyId, affDay, tx)
+      if (ISO_DATE_KEY_RE.test(affKey)) {
+        monthKeys.add(affKey.slice(0, 7))
+      }
     }
+    const nextLopKeys = new Set(
+      reconciled.nextBreakdown
+        .filter((row) => row.counted && row.chargeTarget === 'LOP' && ISO_DATE_KEY_RE.test(row.dateKey))
+        .map((row) => row.dateKey)
+    )
+    const prevParsed = parseDeductionPayload(neighbor.deductionBreakdown)
+    for (const row of prevParsed?.days ?? []) {
+      if (
+        row.counted &&
+        row.chargeTarget === 'LOP' &&
+        ISO_DATE_KEY_RE.test(row.dateKey) &&
+        !nextLopKeys.has(row.dateKey)
+      ) {
+        monthKeys.add(row.dateKey.slice(0, 7))
+      }
+    }
+  }
+
+  return { monthKeys, affectedNeighbors }
+}
+
+/**
+ * Merges the target leave's own affected months and any changed neighboring leaves'
+ * affected months into ONE deduplicated, ascending-sorted set, then locks and verifies
+ * none of those payroll runs are LOCKED/PROCESSED/PAID.
+ */
+export async function lockLeaveAndNeighborMonthsForCancel(
+  tx: Prisma.TransactionClient,
+  params: LeaveNeighborLockParams
+): Promise<{
+  lockedMonths: string[]
+  affectedNeighbors: AffectedNeighborReconciliation[]
+}> {
+  const ownMonths = collectLeaveLockMonths(params.freshLeave, params.timeZone)
+  const { monthKeys: neighborMonths, affectedNeighbors } = await findAffectedNeighborLockMonths(
+    tx,
+    params
+  )
+  const allMonths = new Set<string>([...ownMonths, ...neighborMonths])
+  const lockedMonths = await lockLeaveMonthKeys(
+    tx,
+    params.leaveCompanyId,
+    allMonths,
+    params.timeZone
+  )
+  return { lockedMonths, affectedNeighbors }
+}
+
+/**
+ * Shared L01.4 + L03 cancellation reconciliation runner.
+ *
+ * Inside an already-locked transaction:
+ * 1. Refunds the cancelled/rejected leave's own deductibleDays and externalDeductions.
+ * 2. Clears sandwichAttributedDates on the target leave.
+ * 3. Reconciles ONLY affected sandwich dates on neighboring APPROVED leaves
+ *    using remainingApprovedRanges + persisted snapshots + payroll lock checks.
+ * 4. Reconciles attendance rows for the leave dates without overwriting genuine punches.
+ */
+export async function executeApprovedLeaveCancellationReconciliation(
+  tx: Prisma.TransactionClient,
+  params: ApprovedLeaveCancellationParams
+): Promise<void> {
+  const { freshLeave, leaveCompanyId, timeZone, actorUserId } = params
+  const year = getLeaveYear(freshLeave.startDate)
+  const isUnpaid = freshLeave.leaveType?.isUnpaid ?? false
+  const leaveStart = new Date(freshLeave.startDate)
+  const leaveEnd = new Date(freshLeave.endDate)
+  const parsedStored = parseDeductionPayload(freshLeave.deductionBreakdown)
+
+  // 0. Lock & verify payroll status for the cancelled leave AND all affected neighboring sandwich months
+  //    in one deduplicated, ascending-sorted pass before mutating balances or records.
+  const { affectedNeighbors } = await lockLeaveAndNeighborMonthsForCancel(tx, {
+    freshLeave,
+    leaveCompanyId,
+    timeZone,
+  })
+
+  // 1. Refund own leaveType balance
+  const freshDecDays = new Prisma.Decimal(freshLeave.deductibleDays.toString())
+  if (!isUnpaid && freshDecDays.greaterThan(0)) {
+    const leaveBalance = await tx.leaveBalance.findUnique({
+      where: {
+        employeeId_leaveTypeId_year: {
+          employeeId: freshLeave.employeeId,
+          leaveTypeId: freshLeave.leaveTypeId,
+          year,
+        },
+      },
+    })
+    if (leaveBalance) {
+      await tx.$executeRaw`
+        UPDATE "LeaveBalance"
+        SET "used" = GREATEST("used" - ${freshDecDays}, 0)
+        WHERE "id" = ${leaveBalance.id}
+      `
+    }
+  }
+
+  // 2. Refund any persisted external leaveType sandwich deductions
+  for (const ext of parsedStored?.externalDeductions ?? []) {
+    const extDays = new Prisma.Decimal(ext.days)
+    if (extDays.lessThanOrEqualTo(0)) continue
+    const extLt = await tx.leaveType.findUnique({
+      where: { id: ext.leaveTypeId },
+      select: { isUnpaid: true },
+    })
+    if (extLt?.isUnpaid) continue
+    const extBal = await tx.leaveBalance.findUnique({
+      where: {
+        employeeId_leaveTypeId_year: {
+          employeeId: freshLeave.employeeId,
+          leaveTypeId: ext.leaveTypeId,
+          year,
+        },
+      },
+    })
+    if (extBal) {
+      await tx.$executeRaw`
+        UPDATE "LeaveBalance"
+        SET "used" = GREATEST("used" - ${extDays}, 0)
+        WHERE "id" = ${extBal.id}
+      `
+    }
+  }
+
+  // 3. Clear attributed dates on the cancelled/rejected request
+  await tx.leaveRequest.update({
+    where: { id: freshLeave.id },
+    data: { sandwichAttributedDates: [] },
+  })
+
+  // 4. Reconcile ONLY affected sandwich dates on neighboring APPROVED requests (already locked in step 0)
+  for (const { neighbor, reconciled } of affectedNeighbors) {
 
     const nYear = getLeaveYear(neighbor.startDate)
     if (reconciled.ownRefund.greaterThan(0) && !neighbor.leaveType.isUnpaid) {

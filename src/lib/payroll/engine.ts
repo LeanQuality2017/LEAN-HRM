@@ -22,6 +22,8 @@ export interface RunContext {
   companyId?: string
   month: number
   year: number
+  /** Authoritative IANA company timezone passed into computeLop (defaults to Asia/Kolkata). */
+  timeZone?: string
   employee: EmployeeSalaryInput &
     EmployeeDatesInput & {
       hourlyRate?: Prisma.Decimal | string | number | null
@@ -68,6 +70,7 @@ export function computePayslip(context: RunContext): PayrollLineDraft {
     month: context.month,
     year: context.year,
     totalWorkingDays: context.totalWorkingDays,
+    timeZone: context.timeZone,
   })
 
   // 2. Resolve Structure (strictly isolated by companyId when provided)

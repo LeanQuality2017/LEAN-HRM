@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic'
 
+import { pendingEncashments } from '@/lib/leave/reservations-runner'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requirePageAuth } from '@/lib/page-auth'
@@ -65,7 +66,7 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
     return Promise.resolve([])
   }
 
-  const [total, myLeaves, leaveTypes, balances, pendingRequests, myEncashments] = await Promise.all([
+  const [total, myLeaves, leaveTypes, balances, pendingRequests, reservations, myEncashments] = await Promise.all([
     employeeId ? db.leaveRequest.count({ where: { employeeId } }) : Promise.resolve(0),
     employeeId
       ? db.leaveRequest.findMany({
@@ -97,6 +98,9 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
         })
       : Promise.resolve([]),
     employeeId
+      ? pendingEncashments(db, employeeId, currentYear, { companyId: { in: employedCompanyIds } })
+      : new Map<string, Prisma.Decimal>(),
+    employeeId
       ? db.leaveEncashmentRequest.findMany({
           where: { employeeId, year: currentYear },
           orderBy: { createdAt: 'desc' },
@@ -115,17 +119,17 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
       .filter((r) => r.leaveTypeId === lt.id)
       .reduce(
         (sum, r) => sum.add(new Prisma.Decimal(r.deductibleDays.toString())),
-        new Prisma.Decimal('0.00')
+        reservations.get(lt.id) ?? new Prisma.Decimal(0)
       )
 
-    const credited = bal ? bal.credited.toNumber() : 0
-    const carried = bal ? bal.carriedForward.toNumber() : 0
-    const used = bal ? bal.used.toNumber() : 0
-    const encashed = bal ? bal.encashed.toNumber() : 0
-    const lapsed = bal ? bal.lapsed.toNumber() : 0
+    const credited = bal?.credited ?? 0
+    const carried = bal?.carriedForward ?? 0
+    const used = bal?.used ?? 0
+    const encashed = bal?.encashed ?? 0
+    const lapsed = bal?.lapsed ?? 0
 
     const available = lt.isUnpaid
-      ? 0
+      ? new Prisma.Decimal(0)
       : computeAvailableBalance({
           credited,
           carriedForward: carried,
@@ -133,19 +137,20 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
           encashed,
           lapsed,
           pending: pendingDec,
-        }).available.toNumber()
+        }).available
 
     return {
       id: lt.id,
       name: lt.name,
       isUnpaid: lt.isUnpaid,
       isEncashable: lt.isEncashable,
-      available,
-      credited,
-      carried,
-      used,
-      encashed,
-      pending: pendingDec.toNumber(),
+      available: formatLeaveDays(available),
+      credited: formatLeaveDays(credited),
+      carried: formatLeaveDays(carried),
+      used: formatLeaveDays(used),
+      encashed: formatLeaveDays(encashed),
+      lapsed: formatLeaveDays(lapsed),
+      pending: formatLeaveDays(pendingDec),
     }
   })
 
@@ -154,12 +159,13 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
     name: bc.name,
     isUnpaid: bc.isUnpaid,
     isEncashable: bc.isEncashable,
-    creditedDisplay: bc.isUnpaid ? '-' : String(bc.credited),
-    carriedForwardDisplay: bc.isUnpaid ? '-' : String(bc.carried),
-    usedDisplay: bc.isUnpaid ? '-' : String(bc.used),
-    encashedDisplay: bc.isUnpaid ? '-' : String(bc.encashed),
-    pendingDisplay: bc.isUnpaid ? '-' : String(bc.pending),
-    availableDisplay: bc.isUnpaid ? '-' : String(bc.available),
+    creditedDisplay: bc.isUnpaid ? '-' : bc.credited,
+    carriedForwardDisplay: bc.isUnpaid ? '-' : bc.carried,
+    usedDisplay: bc.isUnpaid ? '-' : bc.used,
+    encashedDisplay: bc.isUnpaid ? '-' : bc.encashed,
+    lapsedDisplay: bc.isUnpaid ? '-' : bc.lapsed,
+    pendingDisplay: bc.isUnpaid ? '-' : bc.pending,
+    availableDisplay: bc.isUnpaid ? '-' : bc.available,
   }))
 
   const leaveRows: LeaveRequestRowViewModel[] = myLeaves.map((l) => ({
@@ -184,7 +190,7 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
   }))
 
   const encashableTypes = balanceCards
-    .filter((bc) => !bc.isUnpaid && bc.isEncashable && bc.available > 0)
+    .filter((bc) => !bc.isUnpaid && bc.isEncashable && bc.available !== '0.00')
     .map((bc) => ({ id: bc.id, name: bc.name, available: bc.available }))
 
   const encashmentRows: LeaveEncashmentRowViewModel[] = myEncashments.map((e) => ({
@@ -218,6 +224,9 @@ export default async function LeavesPage({ searchParams }: { searchParams?: Prom
       {employeeId && balanceCards.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold text-foreground">Leave balance</h2>
+          {reservations.size > 0 && (
+            <p className="text-xs text-muted-foreground">Pending includes leave and encashment requests.</p>
+          )}
           <Card>
             <CardContent className="p-0">
               <LeaveBalanceTable rows={balanceRows} />

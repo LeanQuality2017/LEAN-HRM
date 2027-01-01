@@ -1,3 +1,4 @@
+import * as audit from '@/lib/audit'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { Prisma } from '@prisma/client'
 
@@ -233,6 +234,24 @@ describe('OPT-01B Business Logic, Concurrency & Data Integrity Hardening (unihr_
     await cleanupTestData()
   }, 30_000)
 
+  it('FIN-38 records a scoped rejection without free text or a second event on retry', async () => {
+    currentSession = { user: { id: adminId } }
+    const { id } = await db.latePunchQueue.create({ data: {
+      companyId: compId, employeeId: empId, punchDate: new Date('2026-06-22T00:00:00Z'),
+      punchTime: new Date('2026-06-22T06:00:00Z'), targetMonth: 6, targetYear: 2026, status: 'PENDING',
+    } })
+    const reject = () => resolveLatePunchPOST(new Request('http://localhost/api/attendance/late-punches/' + id + '/resolve', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'REJECT', reason: 'Private reason for rejection' }),
+    }), { params: Promise.resolve({ id }) })
+    expect((await reject()).status).toBe(200)
+    expect((await reject()).status).toBe(400)
+    const logs = await db.auditLog.findMany({ where: { entityId: id } })
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({ companyId: compId, userId: adminId, action: 'LATE_PUNCH_REJECT' })
+    expect(logs[0].meta).not.toContain('Private reason')
+  })
+
   it('LOGIC-01: concurrent late-punch approvals produce exactly one 200, one 409, and one PayrollAdjustment', async () => {
     currentSession = { user: { id: adminId } }
     const makeReq = () =>
@@ -241,6 +260,16 @@ describe('OPT-01B Business Logic, Concurrency & Data Integrity Hardening (unihr_
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'APPROVE', creditDays: 1, reason: 'Verified punch' }),
       })
+
+    const spy = vi.spyOn(audit, 'logAudit').mockRejectedValueOnce(new Error('FIN38_INJECTED_ROLLBACK'))
+    try {
+      const failed = await resolveLatePunchPOST(makeReq(), { params: Promise.resolve({ id: lpApproveId }) })
+      expect(failed.status).toBe(500)
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await db.latePunchQueue.findUniqueOrThrow({ where: { id: lpApproveId } })).status).toBe('PENDING')
+    expect(await db.payrollAdjustment.count({ where: { sourceLatePunchId: lpApproveId } })).toBe(0)
 
     const [r1, r2] = await Promise.all([
       resolveLatePunchPOST(makeReq(), { params: Promise.resolve({ id: lpApproveId }) }),
@@ -252,6 +281,11 @@ describe('OPT-01B Business Logic, Concurrency & Data Integrity Hardening (unihr_
 
     const adjs = await db.payrollAdjustment.findMany({ where: { sourceLatePunchId: lpApproveId } })
     expect(adjs).toHaveLength(1)
+    const logs = await db.auditLog.findMany({ where: { entityId: lpApproveId } })
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({ action: 'LATE_PUNCH_APPROVE', userId: adminId, companyId: compId })
+    expect(JSON.parse(logs[0].meta!)).toMatchObject({ adjustmentId: adjs[0].id, creditDays: '1.00' })
+    expect(logs[0].meta).not.toMatch(/Verified punch|amount|salary/i)
   })
 
   it('LOGIC-01: competing APPROVE and REJECT on late-punch produce one 200, one 409, and consistent DB state', async () => {

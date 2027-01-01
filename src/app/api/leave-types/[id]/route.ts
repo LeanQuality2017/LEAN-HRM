@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
+import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope, parseJsonBody } from '@/lib/api-auth'
 import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { validateBody, leaveTypeUpdateSchema } from '@/lib/validation'
 import { logAudit } from '@/lib/audit'
@@ -17,7 +17,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(existing.companyId, scopedIds)
 
-    const body = validateBody(leaveTypeUpdateSchema, await req.json())
+    const body = validateBody(leaveTypeUpdateSchema, await parseJsonBody(req))
 
     if (
       (body.isCarryForwardEligible !== undefined || body.isEncashable !== undefined) &&

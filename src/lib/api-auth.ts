@@ -300,7 +300,8 @@ export async function verifySuperadminStepUp(
   auth: AuthContext,
   email: string,
   password: string,
-  req?: Request
+  req?: Request,
+  auditCompanyId?: string | null
 ): Promise<User> {
   const ip = getClientIp(req)
   const cleanEmail = (email || '').toLowerCase().trim()
@@ -310,7 +311,7 @@ export async function verifySuperadminStepUp(
     await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
       reason: 'Role is not SUPER_ADMIN',
       ip,
-    }).catch(() => {})
+    }, { companyId: auditCompanyId }).catch(() => {})
     throw new ApiError(403, 'Forbidden: superadmin credential authorization required')
   }
 
@@ -319,7 +320,7 @@ export async function verifySuperadminStepUp(
       reason: 'Rate limited',
       email: cleanEmail,
       ip,
-    }).catch(() => {})
+    }, { companyId: auditCompanyId }).catch(() => {})
     throw new ApiError(429, 'Too many attempts, try again later')
   }
 
@@ -328,7 +329,7 @@ export async function verifySuperadminStepUp(
     await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Security', auth.userId, {
       reason: 'Missing credentials',
       ip,
-    }).catch(() => {})
+    }, { companyId: auditCompanyId }).catch(() => {})
     throw new ApiError(401, 'Invalid credentials')
   }
 
@@ -342,7 +343,7 @@ export async function verifySuperadminStepUp(
       reason: 'User mismatch or inactive',
       email: cleanEmail,
       ip,
-    }).catch(() => {})
+    }, { companyId: auditCompanyId }).catch(() => {})
     throw new ApiError(401, 'Invalid credentials')
   }
 
@@ -353,7 +354,7 @@ export async function verifySuperadminStepUp(
       reason: 'Invalid password',
       email: cleanEmail,
       ip,
-    }).catch(() => {})
+    }, { companyId: auditCompanyId }).catch(() => {})
     throw new ApiError(401, 'Invalid credentials')
   }
 
@@ -361,7 +362,7 @@ export async function verifySuperadminStepUp(
   await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_SUCCESS, 'Security', auth.userId, {
     email: cleanEmail,
     ip,
-  }).catch(() => {})
+  }, { companyId: auditCompanyId }).catch(() => {})
   return user
 }
 

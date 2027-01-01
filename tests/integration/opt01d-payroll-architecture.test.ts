@@ -412,6 +412,15 @@ describe('OPT-01D Payroll Architecture & Financial Equivalence (unihr_test)', ()
       },
     })
     const authSa = { userId: saUserId, role: ROLES.SUPER_ADMIN, employeeId: null, name: 'SA' }
+    // Manual edits are permitted only on DRAFT (OPT-04D.1 owner-approved rule)
+    const editedDraft = await transitionLegacyPayroll({
+      auth: authSa,
+      scopedIds: null,
+      targetId: legacyRec.id,
+      body: { basic: '21000.00' },
+    })
+    expect(new Prisma.Decimal(editedDraft.netPay.toString()).toFixed(2)).toBe('26000.00')
+
     const lockedLegacy = await transitionLegacyPayroll({
       auth: authSa,
       scopedIds: null,
@@ -430,14 +439,24 @@ describe('OPT-01D Payroll Architecture & Financial Equivalence (unihr_test)', ()
       })
     ).rejects.toMatchObject({ status: 400 })
 
-    // Manual edit marks amount + audit
-    const editedLegacy = await transitionLegacyPayroll({
+    // Cannot manually edit LOCKED legacy payroll
+    await expect(
+      transitionLegacyPayroll({
+        auth: authSa,
+        scopedIds: null,
+        targetId: legacyRec.id,
+        body: { basic: '22000.00', status: PAYROLL_STATUS.PROCESSED },
+      })
+    ).rejects.toMatchObject({ status: 400 })
+
+    // Status-only transition LOCKED -> PROCESSED succeeds with preserved amount
+    const processedLegacy = await transitionLegacyPayroll({
       auth: authSa,
       scopedIds: null,
       targetId: legacyRec.id,
-      body: { basic: '21000.00', status: PAYROLL_STATUS.PROCESSED },
+      body: { status: PAYROLL_STATUS.PROCESSED },
     })
-    expect(editedLegacy.status).toBe(PAYROLL_STATUS.PROCESSED)
-    expect(new Prisma.Decimal(editedLegacy.netPay.toString()).toFixed(2)).toBe('26000.00')
+    expect(processedLegacy.status).toBe(PAYROLL_STATUS.PROCESSED)
+    expect(new Prisma.Decimal(processedLegacy.netPay.toString()).toFixed(2)).toBe('26000.00')
   })
 })

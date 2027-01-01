@@ -1,7 +1,7 @@
 import { Prisma, PrismaClient } from '@prisma/client'
 import { db } from '@/lib/db'
 import { ApiError } from '@/lib/api-auth'
-import { normalizeDateKey, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
+import { businessDateKey, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
 
 const LOCKED_PAYROLL_STATUSES = ['LOCKED', 'PROCESSED', 'PAID']
 
@@ -20,7 +20,7 @@ async function resolvePayrollPeriodForDate(
     tz = comp?.timezone
   }
 
-  const dateKey = normalizeDateKey(date, tz || DEFAULT_TIMEZONE)
+  const dateKey = businessDateKey(date, tz || DEFAULT_TIMEZONE)
   const [y, m] = dateKey.split('-').map(Number)
 
   return { month: m, year: y }
@@ -32,6 +32,31 @@ export interface LockedPayrollRunRow {
   month: number
   year: number
   status: string
+}
+
+/**
+ * Acquires a canonical transaction-scoped PostgreSQL advisory lock keyed by
+ * (companyId, year, month) to serialize payroll generation, recalculation,
+ * status transitions, revert, legacy payment, and Full & Final settlement overlap decisions.
+ */
+export async function lockPayrollPeriod(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  year: number,
+  month: number
+): Promise<void> {
+  if (
+    !Number.isInteger(year) ||
+    year < 1900 ||
+    year > 3000 ||
+    !Number.isInteger(month) ||
+    month < 1 ||
+    month > 12
+  ) {
+    throw new ApiError(400, 'Invalid payroll period for locking')
+  }
+  const lockKey = `payroll_period:${companyId}:${year}:${String(month).padStart(2, '0')}`
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`
 }
 
 /**

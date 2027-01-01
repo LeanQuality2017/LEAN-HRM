@@ -1,3 +1,4 @@
+import { resolveLegacyCompanyScope } from '@/lib/payroll/eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import {
@@ -130,7 +131,10 @@ export async function GET(req: Request) {
     // If new v2 lines exist, or when filtering by a specific V2 runId, never fall back to legacy rows
     if (totalLines > 0 || runId) {
       const serialized = lines.map((l) => {
-        const { basic, allowances } = parseEarningsBreakdown(l.componentBreakdown)
+        const { basic, allowances } = parseEarningsBreakdown(l.componentBreakdown, {
+          isManual: l.isManual,
+          gross: l.gross,
+        })
         return {
           id: l.id,
           runId: l.runId,
@@ -268,15 +272,43 @@ export async function POST(req: Request) {
   })
 }
 
+// Read identifiers only before step-up. Never trust a body companyId or guess
+// which employer owns a shared employee's legacy payroll.
+async function paymentAuditCompany(id: string | null, runId: string | null) {
+  if (runId) {
+    const run = await db.payrollRun.findUnique({ where: { id: runId }, select: { companyId: true } })
+    return run?.companyId ?? null
+  }
+  if (!id) return null
+  if (!id.startsWith('line_')) {
+    const run = await db.payrollRun.findUnique({ where: { id }, select: { companyId: true } })
+    if (run) return run.companyId
+  }
+  const legacy = await db.payroll.findUnique({
+    where: { id },
+    select: {
+      year: true, month: true,
+      employee: { select: {
+        status: true, joinedAt: true, exitDate: true,
+        assignments: { select: { companyId: true, isActive: true, joinedAt: true, endedAt: true } },
+      } },
+    },
+  })
+  if (!legacy) return null
+  return resolveLegacyCompanyScope(legacy.employee.assignments, legacy.employee, legacy).targetCompanyId
+}
+
 async function assertPaidStepUp(
   auth: AuthContext,
   rawBody: Record<string, unknown>,
   parsedEmail: string | undefined,
   entityId: string,
+  companyId: string | null,
   req: Request
 ): Promise<void> {
   if (auth.role !== ROLES.SUPER_ADMIN) {
     await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Payroll', entityId, {
+      companyId,
       reason: 'Only SUPER_ADMIN can mark payroll as PAID',
     }).catch(() => {})
     throw new ApiError(403, 'Forbidden: only Super Admin can mark payroll as PAID')
@@ -293,6 +325,7 @@ async function assertPaidStepUp(
 
   if (!stepUpEmail || !stepUpPassword) {
     await logAudit(db, auth.userId, AUDIT_ACTIONS.STEP_UP_FAILURE, 'Payroll', entityId, {
+      companyId,
       reason: 'Missing step-up credentials in request body',
     }).catch(() => {})
     throw new ApiError(
@@ -302,7 +335,7 @@ async function assertPaidStepUp(
   }
 
   try {
-    await verifySuperadminStepUp(auth, stepUpEmail, stepUpPassword, req)
+    await verifySuperadminStepUp(auth, stepUpEmail, stepUpPassword, req, companyId)
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       throw new ApiError(403, err.message)
@@ -323,10 +356,19 @@ export async function PATCH(req: Request) {
     }
 
     const url = new URL(req.url)
-    const id = url.searchParams.get('id')
-    const runId = url.searchParams.get('runId')
+    const rawId = url.searchParams.get('id')
+    const rawRunId = url.searchParams.get('runId')
+    const id = rawId?.trim() || null
+    const runId = rawRunId?.trim() || null
+
+    if (rawRunId !== null && !runId) {
+      throw new ApiError(400, 'id or runId required')
+    }
     if (!id && !runId) {
       throw new ApiError(400, 'id or runId required')
+    }
+    if (id && runId && id !== runId) {
+      throw new ApiError(400, 'Conflicting id and runId parameters')
     }
 
     const rawJson = await parseJsonBody(req)
@@ -337,16 +379,51 @@ export async function PATCH(req: Request) {
     const body = validateBody(payrollUpdateSchema, rawBody)
 
     if (body.status === PAYROLL_STATUS.PAID) {
-      await assertPaidStepUp(auth, rawBody, body.email, id || runId || 'unknown', req)
+      const companyId = await paymentAuditCompany(id, runId)
+      await assertPaidStepUp(auth, rawBody, body.email, runId || id || 'unknown', companyId, req)
     }
 
     const scopedIds = await getScopedCompanyIds(auth)
 
-    // Case 1: Operating on PayrollRun
-    const targetRunId = runId || (!id?.startsWith('line_') ? id : null)
-    const existingRun = targetRunId
+    // Case 1: Operating on explicit runId (must resolve only an authorized PayrollRun)
+    if (runId) {
+      const existingRun = await db.payrollRun.findUnique({
+        where: { id: runId },
+        include: { lines: true },
+      })
+      if (!existingRun) {
+        throw new ApiError(404, 'Payroll run not found')
+      }
+      if (scopedIds) {
+        assertCompanyInScope(existingRun.companyId, scopedIds)
+      }
+
+      const { updatedRun, manualEmployeeCodes } = await transitionPayrollRun({
+        auth,
+        existingRun,
+        body,
+      })
+
+      return Response.json({
+        ok: true,
+        data: {
+          ...updatedRun,
+          // money fields: string by contract (serializeMoney)
+          totalGross: serializeMoney(updatedRun.totalGross),
+          totalDeductions: serializeMoney(updatedRun.totalDeductions),
+          totalStatutory: serializeMoney(updatedRun.totalStatutory),
+          totalNet: serializeMoney(updatedRun.totalNet),
+          manualLinesPreserved: manualEmployeeCodes.length,
+          manualEmployeeCodes,
+        },
+      })
+    }
+
+    // Case 2: Operating via id (may be a PayrollRun id or legacy Payroll / PayrollLine id)
+    const targetId = id!
+    const existingRun = !targetId.startsWith('line_')
       ? await db.payrollRun.findUnique({
-          where: { id: targetRunId },
+          where: { id: targetId },
           include: { lines: true },
         })
       : null
@@ -377,11 +454,11 @@ export async function PATCH(req: Request) {
       })
     }
 
-    // Case 2: Operating on single legacy Payroll or PayrollLine record
+    // Case 3: Operating on single legacy Payroll or PayrollLine record
     const updatedRec = await transitionLegacyPayroll({
       auth,
       scopedIds,
-      targetId: id!,
+      targetId,
       body,
     })
 

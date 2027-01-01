@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from '@/hooks/use-toast'
-import { PAYROLL_PAYMENT_MODES, type PayrollPaymentMode } from '@/lib/constants'
+import { PAYROLL_PAYMENT_MODES, PAYROLL_STATUS, type PayrollPaymentMode } from '@/lib/constants'
 import { Loader2, Wallet, AlertTriangle } from 'lucide-react'
 import Link from 'next/link'
 
@@ -225,19 +225,26 @@ export function PayrollRowActions({
     setRowError(null)
   }
 
+  const isDraft = status === PAYROLL_STATUS.DRAFT
+
   async function save(nextStatus?: string, password?: string) {
     setLoading(true)
     setRowError(null)
-    if (nextStatus === 'PAID') setPaidError(null)
+    if (nextStatus === PAYROLL_STATUS.PAID) setPaidError(null)
+    const includeAmounts = isDraft && !nextStatus
     const res = await fetch(`/api/payroll?id=${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        basic: Number(form.basic),
-        allowances: Number(form.allowances),
-        deductions: Number(form.deductions),
+        ...(includeAmounts
+          ? {
+              basic: form.basic.trim(),
+              allowances: form.allowances.trim(),
+              deductions: form.deductions.trim(),
+            }
+          : {}),
         ...(nextStatus ? { status: nextStatus } : {}),
-        ...(nextStatus === 'PAID'
+        ...(nextStatus === PAYROLL_STATUS.PAID
           ? {
               paymentMode: paidPaymentMode,
               paymentReference: paidPaymentReference.trim(),
@@ -375,6 +382,11 @@ export function PayrollRowActions({
           </form>
         ) : (
           <div className="space-y-3">
+            {!isDraft && (
+              <p className="text-xs text-muted-foreground">
+                Amounts can only be edited while payroll is in {PAYROLL_STATUS.DRAFT} status.
+              </p>
+            )}
             {(['basic', 'allowances', 'deductions'] as const).map((f) => (
               <div key={f} className="space-y-1.5">
                 <Label htmlFor={`row-${f}-${id}`} className="capitalize">{f}</Label>
@@ -382,7 +394,8 @@ export function PayrollRowActions({
                   id={`row-${f}-${id}`}
                   name={f}
                   type="number"
-                  autoFocus={f === 'basic'}
+                  autoFocus={isDraft && f === 'basic'}
+                  disabled={!isDraft || loading}
                   value={form[f]}
                   onChange={(e) => setForm({ ...form, [f]: e.target.value })}
                   className="min-h-11"
@@ -398,9 +411,11 @@ export function PayrollRowActions({
               <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={loading} className="min-h-11">
                 Cancel
               </Button>
-              <Button type="button" onClick={() => save()} disabled={loading} variant="outline" className="flex-1 min-h-11">
-                {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />} Save
-              </Button>
+              {isDraft && (
+                <Button type="button" onClick={() => save()} disabled={loading} variant="outline" className="flex-1 min-h-11">
+                  {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />} Save
+                </Button>
+              )}
               {status === 'DRAFT' && (
                 <Button type="button" onClick={() => save('LOCKED')} disabled={loading} className="flex-1 min-h-11">
                   {loading && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />} Lock

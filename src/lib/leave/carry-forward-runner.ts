@@ -1,8 +1,9 @@
+import { pendingEncashments } from '@/lib/leave/reservations-runner'
 import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { AUDIT_ACTIONS, LEAVE_ACCRUAL_ENTRY_TYPE, LEAVE_STATUS } from '@/lib/constants'
-import { logAudit } from '@/lib/audit'
+import { logAudit, logAuditSafe } from '@/lib/audit'
 import { getLeaveYear, getLeaveYearBoundaries, toDecimal } from './accrual'
 import {
   applyCarryForwardAllocation,
@@ -70,7 +71,7 @@ export async function runMonthlyCarryForward(
     for (const lt of leaveTypes) {
       const outcome = await db.$transaction(async (tx) => {
         if (typeof tx.$queryRaw === 'function') {
-          const lockKey = `cf_${emp.id}_${lt.id}_${leaveYear}`
+          const lockKey = `leave_emp_${emp.id}_${companyId}`
           await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))) AS _lock`
         }
 
@@ -96,7 +97,7 @@ export async function runMonthlyCarryForward(
           `
         }
 
-        const [balance, pendingReqs, carryLedgerRows] = await Promise.all([
+        const [balance, pendingReqs, reservations, carryLedgerRows] = await Promise.all([
           tx.leaveBalance.findUnique({
             where: {
               employeeId_leaveTypeId_year: {
@@ -115,6 +116,7 @@ export async function runMonthlyCarryForward(
             },
             select: { deductibleDays: true },
           }),
+          pendingEncashments(tx, emp.id, leaveYear, { companyId, leaveTypeId: lt.id }),
           tx.leaveAccrualLedger.findMany({
             where: {
               employeeId: emp.id,
@@ -153,7 +155,7 @@ export async function runMonthlyCarryForward(
           used: balance.used,
           encashed: balance.encashed,
           lapsed: balance.lapsed,
-          pending: pendingDays,
+          pending: pendingDays.add(reservations.get(lt.id) ?? 0),
           alreadyCarriedForwardThisYear: 0,
         })
 
@@ -177,7 +179,7 @@ export async function runMonthlyCarryForward(
         }
 
         if (!dryRun) {
-          await tx.leaveAccrualLedger.create({
+          const entry = await tx.leaveAccrualLedger.create({
             data: {
               companyId,
               employeeId: emp.id,
@@ -205,6 +207,13 @@ export async function runMonthlyCarryForward(
               carriedForward: allocation.carriedForward,
             },
           })
+          await logAudit(tx, actorUserId ?? '', AUDIT_ACTIONS.LEAVE_CARRY_FORWARD_CREDIT,
+            'LeaveAccrualLedger', entry.id, {
+              employeeId: emp.id, leaveTypeId: lt.id, year, month, leaveYear,
+              days: allocation.applied.toFixed(2),
+              before: { credited: balance.credited.toFixed(2), carriedForward: balance.carriedForward.toFixed(2) },
+              after: { credited: allocation.credited.toFixed(2), carriedForward: allocation.carriedForward.toFixed(2) },
+            }, { companyId })
         }
 
         return { credited: true, amount: allocation.applied }
@@ -220,7 +229,8 @@ export async function runMonthlyCarryForward(
   }
 
   if (!dryRun && actorUserId) {
-    await logAudit(db, actorUserId, AUDIT_ACTIONS.LEAVE_CARRY_FORWARD_RUN, 'Company', companyId, {
+    // Summary only. Each committed ledger entry already has its own transactional audit.
+    await logAuditSafe(db, actorUserId, AUDIT_ACTIONS.LEAVE_CARRY_FORWARD_RUN, 'Company', companyId, {
       companyId,
       year,
       month,

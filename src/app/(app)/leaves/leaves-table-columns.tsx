@@ -34,6 +34,7 @@ export interface LeaveBalanceRowViewModel {
   carriedForwardDisplay: string
   usedDisplay: string
   encashedDisplay: string
+  lapsedDisplay: string
   pendingDisplay: string
   availableDisplay: string
 }
@@ -102,6 +103,13 @@ const BALANCE_COLUMNS: DataTableColumn<LeaveBalanceRowViewModel>[] = [
     align: 'right',
     className: 'text-muted-foreground',
     cell: (row) => row.encashedDisplay,
+  },
+  {
+    id: 'lapsed',
+    header: 'Lapsed',
+    align: 'right',
+    className: 'text-muted-foreground',
+    cell: (row) => row.lapsedDisplay,
   },
   {
     id: 'pending',
@@ -345,7 +353,7 @@ export function LeaveEncashmentSection({
   encashableTypes,
   rows,
 }: {
-  encashableTypes: Array<{ id: string; name: string; available: number }>
+  encashableTypes: Array<{ id: string; name: string; available: string }>
   rows: LeaveEncashmentRowViewModel[]
 }) {
   const router = useRouter()
@@ -412,7 +420,7 @@ export function LeaveEncashmentSection({
                     <SelectContent>
                       {encashableTypes.map((lt) => (
                         <SelectItem key={lt.id} value={lt.id}>
-                          {lt.name} (Available: {lt.available.toFixed(2)})
+                          {lt.name} (Available: {lt.available})
                         </SelectItem>
                       ))}
                     </SelectContent>

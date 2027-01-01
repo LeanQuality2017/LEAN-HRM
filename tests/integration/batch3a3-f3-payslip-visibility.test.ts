@@ -5,8 +5,18 @@ const testUrl = process.env.TEST_DATABASE_URL?.trim()
 if (!testUrl) {
   throw new Error('TEST_DATABASE_URL environment variable is required for integration tests')
 }
+const originalEnvSnapshot = {
+  DATABASE_URL: process.env.DATABASE_URL,
+  ENABLE_DEMO_MODULES: process.env.ENABLE_DEMO_MODULES,
+  EMAIL_ENABLED: process.env.EMAIL_ENABLED,
+  ENABLE_COMPANY_MAIL: process.env.ENABLE_COMPANY_MAIL,
+  COMPANY_MAIL_BACKGROUND_SYNC: process.env.COMPANY_MAIL_BACKGROUND_SYNC,
+}
 process.env.DATABASE_URL = testUrl
 process.env.ENABLE_DEMO_MODULES = 'true'
+process.env.EMAIL_ENABLED = 'false'
+process.env.ENABLE_COMPANY_MAIL = 'false'
+process.env.COMPANY_MAIL_BACKGROUND_SYNC = 'false'
 
 let currentAuthUser = {
   id: '',
@@ -53,6 +63,12 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
   let emp1AugV2OnlyLineId = ''
 
   beforeAll(async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        throw new Error(`Unexpected outbound fetch in batch3a3-f3-payslip-visibility.test.ts: ${String(input)}`)
+      })
+    )
     const rows = (await db.$queryRawUnsafe(
       'SELECT current_database() AS db, current_user AS usr'
     )) as Array<{ db: string; usr: string }>
@@ -179,6 +195,11 @@ describe('Batch 3A.3 F3: Employee PAID-Only Payslip Visibility & Notifications (
     await db.company.deleteMany({ where: { id: compId } })
     await db.user.deleteMany({ where: { id: { in: [saUserId, caUserId, hrUserId, mgrUserId, emp1UserId, emp2UserId] } } })
     await db.$disconnect()
+    vi.unstubAllGlobals()
+    for (const [key, val] of Object.entries(originalEnvSnapshot)) {
+      if (val === undefined) delete process.env[key]
+      else process.env[key] = val
+    }
   })
 
   function safeStringify(val: unknown): string {

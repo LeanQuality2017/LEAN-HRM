@@ -11,13 +11,23 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     companyPayRuleVersion: { findMany: vi.fn().mockResolvedValue([]) },
     user: { findUnique: vi.fn(), count: vi.fn() },
     employee: { findMany: vi.fn(), findUnique: vi.fn() },
-    payroll: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    payroll: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     payrollRun: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-    payrollLine: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]), aggregate: vi.fn() },
+    payrollLine: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]), aggregate: vi.fn() },
     payrollAdjustment: { findMany: vi.fn().mockResolvedValue([]) },
     attendanceSummary: { findMany: vi.fn().mockResolvedValue([]) },
+    fullAndFinalCase: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
     notification: { create: vi.fn() },
-    auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_pay_1' }) },
+    auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_pay_1' }), findFirst: vi.fn().mockResolvedValue(null) },
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = Array.isArray(strings) ? strings.join('?') : String(strings)
+      if (sql.includes('"PayrollRun"') && values[0]) {
+        const run = await db.payrollRun.findUnique({ where: { id: String(values[0]) } })
+        return run ? [run] : []
+      }
+      return []
+    }),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(async (cb: (tx: typeof db) => Promise<unknown>) => cb(db)),
   }
   return {
@@ -165,7 +175,25 @@ describe('Payroll payment audit trail', () => {
       paidByUserId: 'sa_1',
     })
     mockDb.payroll.updateMany.mockResolvedValueOnce({ count: 1 })
-    mockDb.employee.findMany.mockResolvedValueOnce([])
+    mockDb.employee.findMany
+      .mockResolvedValueOnce([
+        {
+          id: 'emp_1',
+          employeeCode: 'EMP001',
+          joinedAt: new Date('2025-01-01T00:00:00Z'),
+          exitDate: null,
+          status: 'ACTIVE',
+          assignments: [
+            {
+              companyId: 'comp_1',
+              isActive: true,
+              joinedAt: new Date('2025-01-01T00:00:00Z'),
+              endedAt: null,
+            },
+          ],
+        },
+      ])
+      .mockResolvedValueOnce([])
 
     const req = new Request('http://localhost:3001/api/payroll?runId=run_1', {
       method: 'PATCH',
@@ -221,7 +249,13 @@ describe('Payroll payment audit trail', () => {
     const { PATCH } = await import('@/app/api/payroll/route')
     setAuthContext({ userId: 'sa_1', role: ROLES.SUPER_ADMIN, employeeId: null, name: 'Super Admin' })
 
-    mockDb.payrollRun.findUnique.mockResolvedValueOnce(null)
+    // Step-up resolves the period owner before the transition reads the legacy amounts.
+    mockDb.payrollRun.findUnique.mockResolvedValue(null)
+    mockDb.payroll.findUnique.mockResolvedValueOnce({
+      year: 2026, month: 10,
+      employee: { status: 'ACTIVE', joinedAt: new Date('2025-01-01'), exitDate: null,
+        assignments: [{ companyId: 'comp_1', isActive: true, endedAt: null }] },
+    })
     mockDb.payroll.findUnique.mockResolvedValueOnce({
       id: 'pay_legacy_1',
       employeeId: 'emp_1',
@@ -233,9 +267,32 @@ describe('Payroll payment audit trail', () => {
       netPay: new Prisma.Decimal('48000.00'),
       status: PAYROLL_STATUS.PROCESSED,
       paidAt: null,
-      employee: { assignments: [{ companyId: 'comp_1' }] },
+      employee: {
+        joinedAt: new Date('2025-01-01T00:00:00.000Z'),
+        exitDate: null,
+        status: 'ACTIVE',
+        assignments: [{ companyId: 'comp_1', isActive: true, joinedAt: new Date('2025-01-01T00:00:00.000Z'), endedAt: null }],
+      },
     })
-    mockDb.payroll.update.mockResolvedValueOnce({
+    mockDb.$queryRaw
+      .mockResolvedValueOnce([{ lockTimeout: '5000ms' }])
+      .mockResolvedValueOnce([{ id: 'assign_1' }])
+      .mockResolvedValueOnce([
+        {
+          id: 'pay_legacy_1',
+          employeeId: 'emp_1',
+          month: 10,
+          year: 2026,
+          basic: new Prisma.Decimal('40000.00'),
+          allowances: new Prisma.Decimal('10000.00'),
+          deductions: new Prisma.Decimal('2000.00'),
+          netPay: new Prisma.Decimal('48000.00'),
+          status: PAYROLL_STATUS.PROCESSED,
+          paidAt: null,
+        },
+      ])
+    mockDb.payroll.updateMany.mockResolvedValueOnce({ count: 1 })
+    mockDb.payroll.findUniqueOrThrow.mockResolvedValueOnce({
       id: 'pay_legacy_1',
       employeeId: 'emp_1',
       month: 10,
@@ -250,10 +307,19 @@ describe('Payroll payment audit trail', () => {
       paymentReference: 'CV-2026-0099',
       paidByUserId: 'sa_1',
     })
-    mockDb.employee.findUnique.mockResolvedValueOnce({
-      userId: 'usr_emp_1',
-      user: { email: 'emp@unihr.test', name: 'Emp' },
-    })
+    mockDb.employee.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'emp_1',
+        joinedAt: new Date('2025-01-01T00:00:00.000Z'),
+        exitDate: null,
+        status: 'ACTIVE',
+        assignments: [{ companyId: 'comp_1', isActive: true, isPrimary: true, joinedAt: new Date('2025-01-01T00:00:00.000Z'), endedAt: null }],
+      })
+      .mockResolvedValueOnce({
+        userId: 'usr_emp_1',
+        user: { email: 'emp@unihr.test', name: 'Emp' },
+      })
 
     const req = new Request('http://localhost:3001/api/payroll?id=pay_legacy_1', {
       method: 'PATCH',
@@ -269,9 +335,9 @@ describe('Payroll payment audit trail', () => {
     const res = await PATCH(req)
     expect(res.status).toBe(200)
 
-    expect(mockDb.payroll.update).toHaveBeenCalledWith(
+    expect(mockDb.payroll.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'pay_legacy_1' },
+        where: { id: 'pay_legacy_1', status: PAYROLL_STATUS.PROCESSED },
         data: expect.objectContaining({
           status: PAYROLL_STATUS.PAID,
           paymentMode: 'CASH',

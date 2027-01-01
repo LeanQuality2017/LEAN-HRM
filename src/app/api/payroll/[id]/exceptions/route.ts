@@ -1,8 +1,9 @@
+import { logAudit } from '@/lib/audit'
 import { z } from 'zod'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, assertCompanyInScope, getScopedCompanyIds } from '@/lib/api-auth'
 import { isPayrollEnabled } from '@/lib/feature-gates'
-import { ROLES, PAYROLL_STATUS } from '@/lib/constants'
+import { ROLES, PAYROLL_STATUS, AUDIT_ACTIONS } from '@/lib/constants'
 import { validateBody } from '@/lib/validation'
 import { getUnresolvedAttendanceExceptions } from '@/lib/payroll/exceptions'
 import { recalculateDraftEmployeeLine } from '@/lib/payroll/recalculate-draft'
@@ -27,7 +28,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     const run = await db.payrollRun.findUnique({
       where: { id },
-      select: { id: true, companyId: true, month: true, year: true, status: true },
+      select: { id: true, companyId: true, month: true, year: true, status: true, company: { select: { timezone: true } } },
     })
     if (!run) {
       throw new ApiError(404, 'Payroll run not found')
@@ -52,7 +53,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const run = await db.payrollRun.findUnique({
       where: { id },
-      select: { id: true, companyId: true, month: true, year: true, status: true },
+      select: { id: true, companyId: true, month: true, year: true, status: true, company: { select: { timezone: true } } },
     })
     if (!run) {
       throw new ApiError(404, 'Payroll run not found')
@@ -67,7 +68,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const body = validateBody(exceptionResolveSchema, await req.json())
 
-    const dateKey = normalizeDateKey(body.date, DEFAULT_TIMEZONE)
+    const companyTz = run.company?.timezone || undefined
+    const dateKey = normalizeDateKey(body.date, companyTz || DEFAULT_TIMEZONE)
     const normalizedDate = dateKeyToUtcDate(dateKey)
 
     const isLop = body.action === 'MARK_LOP'
@@ -87,16 +89,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         throw new ApiError(400, 'Paid payroll records are immutable')
       }
 
-      await assertAttendanceNotLocked(lockedRun.companyId, normalizedDate, tx, undefined, { allowLockedStatus: true })
+      await assertAttendanceNotLocked(lockedRun.companyId, normalizedDate, tx, companyTz, { allowLockedStatus: true })
 
-      const savedAttendance = await tx.attendance.upsert({
-        where: {
-          employeeId_companyId_date: {
-            employeeId: body.employeeId,
-            companyId: lockedRun.companyId,
-            date: normalizedDate,
-          },
+      const where = {
+        employeeId_companyId_date: {
+          employeeId: body.employeeId, companyId: lockedRun.companyId, date: normalizedDate,
         },
+      }
+      const before = lockedRun.status === PAYROLL_STATUS.LOCKED
+        ? await tx.attendance.findUnique({ where, select: { status: true, isLop: true } })
+        : null
+      const savedAttendance = await tx.attendance.upsert({
+        where,
         update: {
           status,
           isLop,
@@ -113,6 +117,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           note: notes,
         },
       })
+
+      if (lockedRun.status === PAYROLL_STATUS.LOCKED) {
+        await logAudit(tx, auth.userId, AUDIT_ACTIONS.PAYROLL_EXCEPTION_RESOLVE, 'PayrollRun', lockedRun.id, {
+          employeeId: body.employeeId, dateKey, action: body.action, runStatus: lockedRun.status,
+          before, after: { status: savedAttendance.status, isLop: savedAttendance.isLop },
+        }, { companyId: lockedRun.companyId })
+      }
 
       // Automatically recalculate affected employee ONLY while the locked PayrollRun row is DRAFT.
       // Never mutate LOCKED, PROCESSED, or PAID payroll results.

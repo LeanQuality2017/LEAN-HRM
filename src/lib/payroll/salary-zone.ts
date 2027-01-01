@@ -554,7 +554,6 @@ export async function getEmployeeSafePayslips(
         id: true,
         gross: true,
         deductions: true,
-        statutory: true,
         net: true,
         run: {
           select: {
@@ -594,9 +593,6 @@ export async function getEmployeeSafePayslips(
   for (const line of paidLines) {
     const key = `${line.run.year}-${line.run.month}`
     seenPeriod.add(key)
-    const totalDed = round(
-      add(new Prisma.Decimal(line.deductions.toString()), new Prisma.Decimal(line.statutory.toString()))
-    )
     const fy = getFinancialYearStartYear(line.run.month, line.run.year)
     payslips.push({
       id: line.id,
@@ -606,7 +602,8 @@ export async function getEmployeeSafePayslips(
       financialYear: fy,
       financialYearLabel: formatFinancialYearLabel(fy),
       grossEarnings: serializeMoney(line.gross),
-      totalDeductions: serializeMoney(totalDed),
+      // PayrollLine.deductions already includes statutory deductions (engine.ts); do not add line.statutory again.
+      totalDeductions: serializeMoney(line.deductions),
       netPay: serializeMoney(line.net),
       paidAt: line.run.paidAt ? line.run.paidAt.toISOString().slice(0, 10) : null,
       viewUrl: `/salary-zone/payslips/${encodeURIComponent(line.id)}/print`,
