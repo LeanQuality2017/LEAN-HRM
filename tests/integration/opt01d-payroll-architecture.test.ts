@@ -14,6 +14,7 @@ vi.mock('next-auth', () => ({
 }))
 
 import { db } from '@/lib/db'
+import { toZonedParts } from '@/lib/shared/timezone'
 import { hashPassword } from '@/lib/password'
 import { ROLES, PAYROLL_STATUS } from '@/lib/constants'
 import { POST as payrollPOST, PATCH as payrollPATCH } from '@/app/api/payroll/route'
@@ -229,11 +230,12 @@ describe('OPT-01D Payroll Architecture & Financial Equivalence (unihr_test)', ()
       expect(forbiddenRes.status).toBe(403)
 
       // 2. Month not yet ended rejected with 400
+      const { month, year } = toZonedParts(new Date().toISOString(), 'Asia/Kolkata')
       const notEndedRes = await payrollPOST(
         new Request('http://localhost/api/payroll', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ companyId: compAId, month: 12, year: 2026 }),
+          body: JSON.stringify({ companyId: compAId, month, year }),
         })
       )
       expect(notEndedRes.status).toBe(400)
