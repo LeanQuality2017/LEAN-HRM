@@ -31,6 +31,26 @@ function parseExpectedVersion(raw: string | FormDataEntryValue | null): number {
   return parsed
 }
 
+async function parsePhotoFormData(req: Request): Promise<FormData> {
+  const rawContentType = req.headers.get('content-type') ?? ''
+  const mediaType = rawContentType.split(';', 1)[0].trim().toLowerCase()
+  if (mediaType !== 'multipart/form-data') {
+    throw new ApiError(400, 'Content-Type must be multipart/form-data')
+  }
+  const hasBoundary = /;\s*boundary\s*=\s*(?:"[^"]+"|[^\s;]+)/i.test(rawContentType)
+  if (!hasBoundary) {
+    throw new ApiError(400, 'Invalid multipart/form-data request: missing boundary')
+  }
+  try {
+    return await req.formData()
+  } catch (err) {
+    if (err instanceof TypeError) {
+      throw new ApiError(400, 'Invalid multipart/form-data body')
+    }
+    throw err
+  }
+}
+
 function safeDeleteMock(fileKey: string | null | undefined) {
   if (!fileKey || !isMockStorageEnabled()) return
   try {
@@ -84,7 +104,7 @@ export async function POST(
     }
 
     const { id } = await context.params
-    const form = await req.formData()
+    const form = await parsePhotoFormData(req)
     const expectedVersion = parseExpectedVersion(form.get('expectedVersion'))
 
     const file = form.get('file')
