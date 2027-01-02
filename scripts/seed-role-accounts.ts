@@ -29,6 +29,7 @@ import { randomBytes, scryptSync } from 'crypto'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { LEAVE_ACCRUAL_ENTRY_TYPE } from '../src/lib/constants'
+import { getLeaveYear } from '../src/lib/leave/accrual'
 
 function hashPassword(password: string): string {
   const salt = randomBytes(16).toString('hex')
@@ -240,7 +241,7 @@ export async function seedRoleLeaveBalances(params: {
   year?: number
   env?: Record<string, string | undefined>
 }): Promise<SeedLeaveBalancesResult> {
-  const { client, assignments, year = new Date().getUTCFullYear(), env = process.env } = params
+  const { client, assignments, year = getLeaveYear(new Date()), env = process.env } = params
   assertRoleSeedTarget(env)
 
   const employeesByCompany = new Map<string, string[]>()

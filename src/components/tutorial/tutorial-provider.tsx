@@ -29,6 +29,10 @@ import {
 import {
   dispatchRevealSidebarTarget,
   hasUnsavedFormChanges,
+  INITIAL_TUTORIAL_NAV_STATE,
+  reconcileRouteArrival,
+  resolveStepNavigation,
+  type TutorialNavState,
 } from '@/lib/tutorial/navigation'
 import {
   buildModuleHintDismissedKey,
@@ -168,6 +172,7 @@ export function TutorialProvider({
   const [missionSession, setMissionSession] = useState<MissionSessionState | null>(null)
   const missionSessionRef = useRef<MissionSessionState | null>(null)
   const pathnameRef = useRef<string>(pathname)
+  const navStateRef = useRef<TutorialNavState>(INITIAL_TUTORIAL_NAV_STATE)
   const pendingTutorialIdRef = useRef<string | null>(null)
   const [preferredMode, setPreferredModeState] = useState<LearningMode>('practice')
   const [missionStatuses, setMissionStatuses] = useState<Record<string, MissionStatus>>({})
@@ -182,7 +187,18 @@ export function TutorialProvider({
 
   useEffect(() => {
     pathnameRef.current = pathname
-  }, [pathname])
+    const missionActive = missionSessionRef.current?.status === 'in_progress'
+    const { redirectTo, nextState } = reconcileRouteArrival({
+      arrivedPathname: pathname,
+      missionActive,
+      state: navStateRef.current,
+      matches: matchesRoute,
+    })
+    navStateRef.current = nextState
+    if (redirectTo) {
+      router.push(redirectTo)
+    }
+  }, [pathname, router])
 
   const featureContext = useMemo<TutorialFeatureContext>(
     () => ({ role, pathname, enabledModules, hasInstituteScope }),
@@ -589,13 +605,20 @@ export function TutorialProvider({
       if (target && target.startsWith('nav-')) {
         dispatchRevealSidebarTarget({ href: route, target })
       }
-      if (matchesRoute(pathnameRef.current, route)) return
+      const { shouldPush, nextState } = resolveStepNavigation({
+        currentPathname: pathnameRef.current,
+        targetRoute: route,
+        state: navStateRef.current,
+        matches: matchesRoute,
+      })
+      if (!shouldPush) return
       if (hasUnsavedFormChanges()) {
         const proceed = window.confirm(
           'You have unsaved form changes on this page. Leave without saving to open the next tutorial step?'
         )
         if (!proceed) return
       }
+      navStateRef.current = nextState
       router.push(route)
     },
     [router]
@@ -715,6 +738,7 @@ export function TutorialProvider({
   )
 
   const pauseMission = useCallback(() => {
+    navStateRef.current = INITIAL_TUTORIAL_NAV_STATE
     const current = missionSessionRef.current
     if (!current || current.status === 'completed') return
     const next: MissionSessionState = { ...current, status: 'paused', highlightTarget: null }
@@ -751,6 +775,7 @@ export function TutorialProvider({
   }, [applyMissionSession, pathname, persistMissionState, role])
 
   const exitMission = useCallback(() => {
+    navStateRef.current = INITIAL_TUTORIAL_NAV_STATE
     const current = missionSessionRef.current
     if (current && current.status !== 'completed') {
       const paused: MissionSessionState = { ...current, status: 'paused', highlightTarget: null }
@@ -835,6 +860,7 @@ export function TutorialProvider({
   )
 
   const restartMission = useCallback(() => {
+    navStateRef.current = INITIAL_TUTORIAL_NAV_STATE
     const current = missionSessionRef.current
     if (!current) return
     clearMissionProgress(getSafeStorage(), storageKeyFor(current.mission.id, current.mode))

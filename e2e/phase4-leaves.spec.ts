@@ -4,7 +4,8 @@
 import { test, expect } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { createIsolatedRoleContext } from './role-auth'
-import { resolveAndEnforceTestDbEnv } from './test-env'
+import { resolveAndEnforceTestDbEnv, verifyLiveIsolatedTestDb } from './test-env'
+import { pickEligibleLeaveDate } from './helpers/leave-date'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -15,18 +16,30 @@ test.describe('Phase 4 /leaves and /leaves/approvals ledger', () => {
   const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } })
   let employeeId = ''
   let targetDate = ''
+  let nextYearPaidTypeName: string | null = null
+  let createdNextYearBalanceId: string | null = null
 
-  async function pickEligibleWorkingDate(empId: string): Promise<string> {
+  async function pickEligibleWorkingDate(empId: string) {
     const assignments = await prisma.employeeCompanyAssignment.findMany({
       where: { employeeId: empId, isActive: true },
-      select: { companyId: true },
+      select: {
+        companyId: true,
+        isPrimary: true,
+        company: { select: { timezone: true, weeklyOffDays: true } },
+      },
+      orderBy: [{ isPrimary: 'desc' }],
     })
     const companyIds = assignments.map((a) => a.companyId)
+    const primaryCompany = assignments[0]?.company
 
-    const [holidays, existingLeaves] = await Promise.all([
+    const [holidays, overrides, existingLeaves] = await Promise.all([
       prisma.holiday.findMany({
         where: { companyId: { in: companyIds } },
         select: { date: true },
+      }),
+      prisma.calendarOverride.findMany({
+        where: { companyId: { in: companyIds } },
+        select: { date: true, type: true },
       }),
       prisma.leaveRequest.findMany({
         where: {
@@ -37,35 +50,33 @@ test.describe('Phase 4 /leaves and /leaves/approvals ledger', () => {
       }),
     ])
 
-    const holidaySet = new Set(holidays.map((h) => h.date.toISOString().slice(0, 10)))
-
-    const cursor = new Date()
-    cursor.setUTCHours(0, 0, 0, 0)
-    cursor.setUTCDate(cursor.getUTCDate() + 45)
-
-    for (let i = 0; i < 60; i++) {
-      const dow = cursor.getUTCDay()
-      const iso = cursor.toISOString().slice(0, 10)
-      const isWeekend = dow === 0 || dow === 6
-      const isHoliday = holidaySet.has(iso)
-      const overlapsLeave = existingLeaves.some((l) => {
-        const start = l.startDate.toISOString().slice(0, 10)
-        const end = l.endDate.toISOString().slice(0, 10)
-        return iso >= start && iso <= end
-      })
-      if (!isWeekend && !isHoliday && !overlapsLeave) {
-        return iso
-      }
-      cursor.setUTCDate(cursor.getUTCDate() + 1)
-    }
-
-    throw new Error('Could not find an eligible working date within 45-105 days ahead')
+    return pickEligibleLeaveDate({
+      referenceNow: new Date(),
+      timeZone: primaryCompany?.timezone,
+      weeklyOffDays: primaryCompany?.weeklyOffDays,
+      holidays: holidays.map((h) => h.date),
+      overrides,
+      existingLeaves,
+    })
   }
 
   test.beforeAll(async () => {
+    await verifyLiveIsolatedTestDb(prisma)
     const empUser = await prisma.user.findUnique({
       where: { email: 'employee@unihr.test' },
-      select: { employee: { select: { id: true } } },
+      select: {
+        employee: {
+          select: {
+            id: true,
+            assignments: {
+              where: { isActive: true },
+              orderBy: [{ isPrimary: 'desc' }],
+              select: { companyId: true },
+              take: 1,
+            },
+          },
+        },
+      },
     })
     if (!empUser?.employee) {
       throw new Error('Missing seeded employee employee@unihr.test in unihr_test')
@@ -77,13 +88,55 @@ test.describe('Phase 4 /leaves and /leaves/approvals ledger', () => {
       where: { employeeId, reason: E2E_LEAVE_REASON },
     })
 
-    targetDate = await pickEligibleWorkingDate(employeeId)
+    const picked = await pickEligibleWorkingDate(employeeId)
+    targetDate = picked.dateKey
+
+    if (picked.usedNextLeaveYear && empUser.employee.assignments[0]) {
+      const primaryCompanyId = empUser.employee.assignments[0].companyId
+      const paidType = await prisma.leaveType.findFirst({
+        where: { companyId: primaryCompanyId, isActive: true, isUnpaid: false },
+        select: { id: true, name: true },
+      })
+      if (paidType) {
+        nextYearPaidTypeName = paidType.name
+        const existing = await prisma.leaveBalance.findUnique({
+          where: {
+            employeeId_leaveTypeId_year: {
+              employeeId,
+              leaveTypeId: paidType.id,
+              year: picked.leaveYear,
+            },
+          },
+          select: { id: true },
+        })
+        if (!existing) {
+          const created = await prisma.leaveBalance.create({
+            data: {
+              employeeId,
+              leaveTypeId: paidType.id,
+              year: picked.leaveYear,
+              credited: 12,
+              carriedForward: 0,
+              used: 0,
+              lapsed: 0,
+            },
+            select: { id: true },
+          })
+          createdNextYearBalanceId = created.id
+        }
+      }
+    }
   })
 
   test.afterAll(async () => {
     if (employeeId) {
       await prisma.leaveRequest.deleteMany({
         where: { employeeId, reason: E2E_LEAVE_REASON },
+      })
+    }
+    if (createdNextYearBalanceId) {
+      await prisma.leaveBalance.deleteMany({
+        where: { id: createdNextYearBalanceId },
       })
     }
     await prisma.$disconnect()
@@ -116,7 +169,12 @@ test.describe('Phase 4 /leaves and /leaves/approvals ledger', () => {
       await expect(dialog.getByLabel('Reason')).toBeVisible()
 
       await dialog.locator('#apply-leave-type').click()
-      await page.getByRole('option').first().click()
+      if (nextYearPaidTypeName) {
+        const escaped = nextYearPaidTypeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        await page.getByRole('option', { name: new RegExp(escaped, 'i') }).first().click()
+      } else {
+        await page.getByRole('option', { name: /available/i }).first().click()
+      }
       await dialog.locator('#apply-leave-from').fill(targetDate)
       await dialog.locator('#apply-leave-to').fill(targetDate)
       await dialog.locator('#apply-leave-reason').fill(E2E_LEAVE_REASON)

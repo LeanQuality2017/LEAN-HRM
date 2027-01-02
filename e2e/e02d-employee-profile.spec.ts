@@ -33,6 +33,8 @@ async function login(page: Page, email: string, password: string) {
   await page.locator('#password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 60000 })
+  // Wait for post-login document & script chunks to finish loading before calling page.goto().
+  await page.waitForLoadState('load')
 }
 
 async function openDirectoryEditDialog(page: Page, empCode: string, isMobile: boolean) {
@@ -295,8 +297,19 @@ test.describe('E02D.2 employee profile, legacy edit, correction & real E02C phot
 
       await page.getByRole('tab', { name: 'Address' }).click()
       await page.getByRole('button', { name: 'Request Address Change' }).click()
-      await page.getByLabel('Address Line 1').first().fill('99 Residency Road')
-      await page.getByRole('button', { name: 'Submit Request' }).click()
+      const firstAddrDialog = page.getByRole('dialog', { name: 'Request Address Change' })
+      await expect(firstAddrDialog).toBeVisible({ timeout: 10000 })
+      await firstAddrDialog.getByLabel('Address Line 1').first().fill('99 Residency Road')
+      const [firstAddrRes] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === '/api/profile-change-requests' &&
+            r.request().method() === 'POST'
+        ),
+        firstAddrDialog.getByRole('button', { name: 'Submit Request' }).click(),
+      ])
+      expect(firstAddrRes.status()).toBe(201)
+      await expect(firstAddrDialog).toHaveCount(0, { timeout: 10000 })
       await expect(page.getByRole('tabpanel').getByText('address update', { exact: true })).toBeVisible({
         timeout: 10000,
       })
@@ -304,31 +317,73 @@ test.describe('E02D.2 employee profile, legacy edit, correction & real E02C phot
       // 4. HR reviews and rejects with mandatory reason
       await page.goto('/api/auth/clear-session')
       await login(page, hrEmail, TEST_PW)
-      await page.goto(`/employees/${empId}?tab=requests`)
+      await page.goto(`/employees/${empId}?tab=requests`, { waitUntil: 'networkidle' })
       await page.getByRole('tabpanel').getByRole('button', { name: 'Review', exact: true }).first().click()
       await page.getByRole('button', { name: 'Reject' }).click()
       await expect(page.getByText(/at least 5 characters/i)).toBeVisible()
       await page.getByLabel(/decision reason/i).fill('Address proof document required.')
-      await page.getByRole('button', { name: 'Reject' }).click()
+      const [rejectRes] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.url().includes('/api/profile-change-requests/') &&
+            r.request().method() === 'PATCH'
+        ),
+        page.getByRole('button', { name: 'Reject' }).click(),
+      ])
+      expect(rejectRes.status()).toBe(200)
       await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10000 })
       await expect(page.getByText('Address proof document required.')).toBeVisible({ timeout: 10000 })
 
       // 5. Employee resubmits address change → HR approves → persisted update + preferredName preserved
       await page.goto('/api/auth/clear-session')
       await login(page, `meera_${tag}@test.local`, TEST_PW)
-      await page.goto('/profile?tab=address')
-      await page.getByRole('button', { name: 'Request Address Change' }).click()
-      await page.getByLabel('Address Line 1').first().fill('77 Brigade Road')
-      await page.getByRole('button', { name: 'Submit Request' }).click()
+      await page.goto('/profile?tab=address', { waitUntil: 'networkidle' })
+      const requestAddrBtn = page.getByRole('button', { name: 'Request Address Change' })
+      await expect(requestAddrBtn).toBeVisible({ timeout: 10000 })
+      await requestAddrBtn.click()
+      const resubmitAddrDialog = page.getByRole('dialog', { name: 'Request Address Change' })
+      await expect(resubmitAddrDialog).toBeVisible({ timeout: 10000 })
+      await resubmitAddrDialog.getByLabel('Address Line 1').first().fill('77 Brigade Road')
+      if (vp.width < 768) {
+        await page.screenshot({ path: 'test-results/opt04n9-screenshots/e02d-mobile-address-dialog.png' })
+      }
+      const [resubmitAddrRes] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === '/api/profile-change-requests' &&
+            r.request().method() === 'POST'
+        ),
+        resubmitAddrDialog.getByRole('button', { name: 'Submit Request' }).click(),
+      ])
+      expect(resubmitAddrRes.status()).toBe(201)
+      await expect(resubmitAddrDialog).toHaveCount(0, { timeout: 10000 })
       await expect(page.getByRole('tabpanel').getByText('address update', { exact: true }).first()).toBeVisible({
         timeout: 10000,
+      })
+      // Confirm exactly 2 address requests exist (1 rejected + 1 pending — no duplicates).
+      const addrReqCounts = await prisma.employeeProfileChangeRequest.groupBy({
+        by: ['status'],
+        where: { employeeId: empId, section: 'ADDRESS' },
+        _count: true,
+      })
+      expect(Object.fromEntries(addrReqCounts.map((r) => [r.status, r._count]))).toEqual({
+        REJECTED: 1,
+        PENDING: 1,
       })
 
       await page.goto('/api/auth/clear-session')
       await login(page, hrEmail, TEST_PW)
-      await page.goto(`/employees/${empId}?tab=requests`)
+      await page.goto(`/employees/${empId}?tab=requests`, { waitUntil: 'networkidle' })
       await page.getByRole('tabpanel').getByRole('button', { name: 'Review', exact: true }).first().click()
-      await page.getByRole('button', { name: 'Approve' }).click()
+      const [approveAddrRes] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.url().includes('/api/profile-change-requests/') &&
+            r.request().method() === 'PATCH'
+        ),
+        page.getByRole('button', { name: 'Approve' }).click(),
+      ])
+      expect(approveAddrRes.status()).toBe(200)
       await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10000 })
       await page.getByRole('tab', { name: 'Address' }).click()
       await expect(page.getByText(/77 Brigade Road/).first()).toBeVisible({ timeout: 10000 })
@@ -336,17 +391,19 @@ test.describe('E02D.2 employee profile, legacy edit, correction & real E02C phot
       // 6. Employee submits PERSONAL change → Company Admin approves → preferredName preserved
       await page.goto('/api/auth/clear-session')
       await login(page, `meera_${tag}@test.local`, TEST_PW)
-      await page.goto('/profile?tab=personal')
+      await page.goto('/profile?tab=personal', { waitUntil: 'networkidle' })
       await page.getByRole('button', { name: 'Request Change' }).click()
-      await page.getByLabel('Last Name').fill('Iyer-Final')
-      await page.getByRole('button', { name: 'Submit Request' }).click()
+      const personalDialog = page.getByRole('dialog', { name: 'Request Personal Details Change' })
+      await expect(personalDialog).toBeVisible({ timeout: 10000 })
+      await personalDialog.getByLabel('Last Name').fill('Iyer-Final')
+      await personalDialog.getByRole('button', { name: 'Submit Request' }).click()
       await expect(page.getByRole('tabpanel').getByText('personal update', { exact: true }).first()).toBeVisible({
         timeout: 10000,
       })
 
       await page.goto('/api/auth/clear-session')
       await login(page, caEmail, TEST_PW)
-      await page.goto(`/employees/${empId}?tab=requests`)
+      await page.goto(`/employees/${empId}?tab=requests`, { waitUntil: 'networkidle' })
       await page.getByRole('tabpanel').getByRole('button', { name: 'Review', exact: true }).first().click()
       await page.getByRole('button', { name: 'Approve' }).click()
       await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 10000 })
