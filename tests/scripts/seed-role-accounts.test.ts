@@ -443,6 +443,41 @@ describe('scripts/seed-role-accounts production guard & leave ledger safety', ()
       }
     })
 
+    it('defaults leave balance year to the April-March leave year across Jan-Mar and Apr boundaries', async () => {
+      vi.useFakeTimers()
+      try {
+        vi.setSystemTime(new Date('2027-01-01T00:00:00.000Z'))
+        const janRun = createMockSeedClient()
+        await seedRoleLeaveBalances({
+          client: janRun.client,
+          assignments: [{ companyId: 'comp_1', employeeId: 'emp_1' }],
+          env: VALID_DEV_ENV,
+        })
+        expect(janRun.getState().balances.map((b) => b.year)).toEqual([2026, 2026, 2026])
+        expect(janRun.getState().ledgers.map((l) => l.year)).toEqual([2026, 2026, 2026])
+
+        vi.setSystemTime(new Date('2027-03-31T23:59:59.000Z'))
+        const marRun = createMockSeedClient()
+        await seedRoleLeaveBalances({
+          client: marRun.client,
+          assignments: [{ companyId: 'comp_1', employeeId: 'emp_1' }],
+          env: VALID_DEV_ENV,
+        })
+        expect(marRun.getState().balances.map((b) => b.year)).toEqual([2026, 2026, 2026])
+
+        vi.setSystemTime(new Date('2027-04-01T00:00:00.000Z'))
+        const aprRun = createMockSeedClient()
+        await seedRoleLeaveBalances({
+          client: aprRun.client,
+          assignments: [{ companyId: 'comp_1', employeeId: 'emp_1' }],
+          env: VALID_DEV_ENV,
+        })
+        expect(aprRun.getState().balances.map((b) => b.year)).toEqual([2027, 2027, 2027])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('rolls back LeaveBalance creation if OPENING_LEGACY write fails', async () => {
       const { client, getState } = createMockSeedClient({ failOnLedgerCreate: true })
 

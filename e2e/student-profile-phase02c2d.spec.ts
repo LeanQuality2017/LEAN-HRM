@@ -130,6 +130,7 @@ test.describe('Phase 02C.2D: Student Profile Fees, Assessments, History & Refine
   const batch1Id = `${E2E_PREFIX}bat_1`
   const batch2Id = `${E2E_PREFIX}bat_2`
   const sodiumId = `${E2E_PREFIX}stu_sodium`
+  const sodiumCode = `${E2E_PREFIX}SOD01`
   const bariumId = `${E2E_PREFIX}stu_barium`
   const potassiumArchivedId = `${E2E_PREFIX}stu_potassium`
   const calciumZeroPctId = `${E2E_PREFIX}stu_calcium`
@@ -317,6 +318,23 @@ test.describe('Phase 02C.2D: Student Profile Fees, Assessments, History & Refine
           status: 'ENQUIRY',
           registrationDate: new Date('2026-12-01'),
         },
+      })
+
+      // 8 minimal active synthetic rows so Sodium Chloride (2026-10-01) deterministically starts
+      // outside page 1 (10 / page, default registrationDate desc) alongside Barium (2026-10-03)
+      // and Calcium (2026-12-01) = 10 newer active students owned by this spec.
+      await prisma.student.createMany({
+        data: Array.from({ length: 8 }, (_, idx) => {
+          const seq = String(idx + 1).padStart(2, '0')
+          return {
+            id: `${E2E_PREFIX}stu_page_${seq}`,
+            companyId: ybw.id,
+            code: `${E2E_PREFIX}PAG${seq}`,
+            name: `Pagination Filler ${seq}`,
+            status: 'ENQUIRY',
+            registrationDate: new Date(Date.UTC(2026, 9, 10 + idx)),
+          }
+        }),
       })
 
       // FeePayments for Sodium Chloride:
@@ -516,11 +534,36 @@ test.describe('Phase 02C.2D: Student Profile Fees, Assessments, History & Refine
       expect(ratio50).toBeGreaterThan(0.45)
       expect(ratio50).toBeLessThan(0.55)
 
-      // 9. Legacy Directory Edit Consistency: Edit action routes to profile editing experience with returnTo state
+      // 9. Legacy Directory Edit Consistency: search finds off-page student and Edit routes to profile with returnTo state
       await page.goto('/institute/students', { waitUntil: 'networkidle' })
+      const pageSize10Response = page.waitForResponse((res) => {
+        if (!res.url().includes('/api/students/directory?') || res.status() !== 200) return false
+        const sp = new URL(res.url()).searchParams
+        return sp.get('pageSize') === '10' && !sp.has('search')
+      })
       await page.getByLabel('Rows per page').click()
       await page.getByRole('option', { name: '10 / page' }).click()
-      const sodiumRow = page.locator('tbody tr', { hasText: 'Sodium Chloride' })
+      await pageSize10Response
+      await expect(page.getByText(/Showing 1–10 of /)).toBeVisible()
+      await expect(page.locator('tbody tr')).toHaveCount(10)
+
+      // Regression precondition: target must start outside page 1 under default registrationDate desc sort
+      const sodiumRow = page.locator('tbody tr', { hasText: sodiumCode })
+      await expect(sodiumRow).toHaveCount(0)
+
+      // Search by unique seeded student code and wait for the debounced directory response + unique matching row
+      const searchResponse = page.waitForResponse((res) => {
+        if (!res.url().includes('/api/students/directory?') || res.status() !== 200) return false
+        const sp = new URL(res.url()).searchParams
+        return sp.get('search') === sodiumCode && sp.get('pageSize') === '10'
+      })
+      await page.getByLabel('Search students').fill(sodiumCode)
+      await searchResponse
+      await expect(page.getByText('Showing 1–1 of 1')).toBeVisible()
+      await expect(page.locator('tbody tr')).toHaveCount(1)
+      await expect(sodiumRow).toBeVisible()
+      await expect(sodiumRow).toContainText('Sodium Chloride')
+      await expect(sodiumRow).toContainText(sodiumCode)
       await sodiumRow.getByRole('button', { name: 'More actions for Sodium Chloride' }).click()
       await page.getByRole('menuitem', { name: 'Edit' }).click()
       await expect(page).toHaveURL(new RegExp(`/institute/students/${sodiumId}.*returnTo=`))

@@ -1,3 +1,4 @@
+import { pendingEncashments } from '@/lib/leave/reservations-runner'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getAdministeredCompanyIds } from '@/lib/api-auth'
@@ -66,10 +67,16 @@ export async function GET(req: Request) {
 
     // Resolve leave year
     const yearParam = url.searchParams.get('year')
-    const year = yearParam ? parseInt(yearParam, 10) : getLeaveYear(new Date())
+    if (yearParam !== null && (
+      url.searchParams.getAll('year').length !== 1 ||
+      !/^\d{4}$/.test(yearParam) || Number(yearParam) < 2000 || Number(yearParam) > 2100
+    )) {
+      throw new ApiError(400, 'Provide one leave year between 2000 and 2100')
+    }
+    const year = yearParam === null ? getLeaveYear(new Date()) : Number(yearParam)
     const { yearStart, yearEnd } = getLeaveYearBoundaries(year)
 
-    const [leaveTypes, balances, pendingRequests] = await Promise.all([
+    const [leaveTypes, balances, pendingRequests, reservations] = await Promise.all([
       db.leaveType.findMany({
         where: { companyId: { in: visibleCompanyIds }, isActive: true },
         orderBy: { name: 'asc' },
@@ -91,6 +98,7 @@ export async function GET(req: Request) {
           deductibleDays: true,
         },
       }),
+      pendingEncashments(db, targetEmployeeId, year, { companyId: { in: visibleCompanyIds } }),
     ])
 
     // Compute balance details per leave type
@@ -109,6 +117,7 @@ export async function GET(req: Request) {
       const encashed = bal ? bal.encashed : new Prisma.Decimal('0.00')
       const lapsed = bal ? bal.lapsed : new Prisma.Decimal('0.00')
 
+      const reserved = reservations.get(lt.id) ?? new Prisma.Decimal(0)
       const available = lt.isUnpaid
         ? new Prisma.Decimal('0.00')
         : computeAvailableBalance({
@@ -117,7 +126,7 @@ export async function GET(req: Request) {
             used,
             encashed,
             lapsed,
-            pending: pendingDec,
+            pending: pendingDec.add(reserved),
           }).available
 
       return {
@@ -130,6 +139,9 @@ export async function GET(req: Request) {
         credited: credited.toFixed(2),
         carriedForward: carriedForward.toFixed(2),
         used: used.toFixed(2),
+        encashed: encashed.toFixed(2),
+        lapsed: lapsed.toFixed(2),
+        pendingEncashment: reserved.toFixed(2),
         pending: pendingDec.toFixed(2),
         available: available.toFixed(2),
       }

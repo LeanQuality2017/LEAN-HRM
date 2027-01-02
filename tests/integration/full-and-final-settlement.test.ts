@@ -571,6 +571,11 @@ describe('Full and final settlement integration (secured workflow)', () => {
       ).status
     ).toBe(403)
 
+    const missingProof = await db.auditLog.findFirst({
+      where: { userId: saUserId, entityId: caseAId, action: 'STEP_UP_FAILURE' },
+    })
+    expect(missingProof?.companyId).toBe(compAId)
+
     const paid = await body(
       await statusPATCH(
         jsonRequest(`/api/payroll/settlement/${caseAId}/status`, 'PATCH', {

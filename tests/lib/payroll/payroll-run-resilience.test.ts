@@ -72,6 +72,8 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
     },
+    $queryRaw: vi.fn().mockResolvedValue([{ lockTimeout: '0' }]),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn(async (cb: (tx: any) => Promise<any>) => {
       return cb(db)
     }),
@@ -185,6 +187,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
       employeeCode: 'EMP-001',
       userId: 'user_001',
       user: { id: 'user_001', name: 'Valid Worker', email: 'valid@example.com' },
+      assignments: [{ companyId: 'comp_alpha', isActive: true, joinedAt: null, endedAt: null }],
       baseSalary: new Prisma.Decimal('60000.00'),
       salaryStructures: [
         {
@@ -210,6 +213,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
       employeeCode: 'EMP-002',
       userId: 'user_002',
       user: { id: 'user_002', name: 'Incomplete Worker', email: 'missing@example.com' },
+      assignments: [{ companyId: 'comp_alpha', isActive: true, joinedAt: null, endedAt: null }],
       baseSalary: new Prisma.Decimal('45000.00'),
       salaryStructures: [],
       salaryRevisions: [],
@@ -256,6 +260,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
       employeeCode: 'EMP-001',
       userId: 'user_001',
       user: { id: 'user_001', name: 'Valid Worker', email: 'valid@example.com' },
+      assignments: [{ companyId: 'comp_alpha', isActive: true, joinedAt: null, endedAt: null }],
       baseSalary: new Prisma.Decimal('50000.00'),
       salaryStructures: [],
       salaryRevisions: [],
@@ -267,6 +272,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
       employeeCode: 'EMP-003',
       userId: 'user_003',
       user: { id: 'user_003', name: 'Skipped Worker', email: 'skipped@example.com' },
+      assignments: [{ companyId: 'comp_alpha', isActive: true, joinedAt: null, endedAt: null }],
       baseSalary: new Prisma.Decimal('50000.00'),
       salaryStructures: [],
       salaryRevisions: [],
@@ -310,6 +316,7 @@ describe('Payroll Run Resilience & Per-Employee Failure Isolation (POST /api/pay
       employeeCode: 'EMP-001',
       userId: 'user_001',
       user: { id: 'user_001', name: 'Valid Worker', email: 'valid@example.com' },
+      assignments: [{ companyId: 'comp_alpha', isActive: true, joinedAt: null, endedAt: null }],
       baseSalary: new Prisma.Decimal('50000.00'),
       salaryStructures: [],
       salaryRevisions: [],

@@ -19,6 +19,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     payrollRun: {
       findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
@@ -68,6 +69,15 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     notification: {
       create: vi.fn(),
     },
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    $queryRaw: vi.fn().mockImplementation(async (strings: TemplateStringsArray) => {
+      const sql = strings.join('')
+      if (sql.includes('FROM "PayrollRun"')) {
+        const run = await db.payrollRun.findUnique({ where: { id: 'run_1' } })
+        return run ? [run] : []
+      }
+      return []
+    }),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 

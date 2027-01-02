@@ -67,3 +67,80 @@ export function hasUnsavedFormChanges(): boolean {
   )
   return inputs.some((el) => el.value !== el.defaultValue && el.value.trim().length > 0)
 }
+
+export interface TutorialNavState {
+  pendingRoute: string | null
+  supersededRoute: string | null
+}
+
+export const INITIAL_TUTORIAL_NAV_STATE: TutorialNavState = {
+  pendingRoute: null,
+  supersededRoute: null,
+}
+
+/**
+ * Decides whether a tutorial step navigation should call `router.push(targetRoute)`.
+ * If the browser is still at `targetRoute` while an older tutorial navigation to a
+ * different route is in flight, this does NOT return early — it overrides the older
+ * navigation and marks it as superseded for single-shot reconciliation.
+ */
+export function resolveStepNavigation(params: {
+  currentPathname: string
+  targetRoute: string
+  state: TutorialNavState
+  matches: (pathname: string, route: string) => boolean
+}): { shouldPush: boolean; nextState: TutorialNavState } {
+  const { currentPathname, targetRoute, state, matches } = params
+  const alreadyOnTarget = matches(currentPathname, targetRoute)
+  const conflictingPending =
+    state.pendingRoute !== null && !matches(state.pendingRoute, targetRoute)
+
+  if (alreadyOnTarget && !conflictingPending) {
+    return { shouldPush: false, nextState: state }
+  }
+
+  return {
+    shouldPush: true,
+    nextState: {
+      pendingRoute: targetRoute,
+      supersededRoute: conflictingPending ? state.pendingRoute : state.supersededRoute,
+    },
+  }
+}
+
+/**
+ * Reconciles a committed route change against any active tutorial navigation.
+ * - If the target route arrived, clears pending/superseded state.
+ * - If a superseded in-flight tutorial route arrived while the mission is still active,
+ *   requests a single reconciliation push back to `pendingRoute` (never loops).
+ * - Any unrelated manual navigation clears state without redirecting.
+ */
+export function reconcileRouteArrival(params: {
+  arrivedPathname: string
+  missionActive: boolean
+  state: TutorialNavState
+  matches: (pathname: string, route: string) => boolean
+}): { redirectTo: string | null; nextState: TutorialNavState } {
+  const { arrivedPathname, missionActive, state, matches } = params
+  if (!state.pendingRoute && !state.supersededRoute) {
+    return { redirectTo: null, nextState: state }
+  }
+  if (!missionActive) {
+    return { redirectTo: null, nextState: INITIAL_TUTORIAL_NAV_STATE }
+  }
+  if (state.pendingRoute && matches(arrivedPathname, state.pendingRoute)) {
+    return { redirectTo: null, nextState: INITIAL_TUTORIAL_NAV_STATE }
+  }
+  if (
+    state.pendingRoute &&
+    state.supersededRoute &&
+    matches(arrivedPathname, state.supersededRoute)
+  ) {
+    return {
+      redirectTo: state.pendingRoute,
+      nextState: { pendingRoute: state.pendingRoute, supersededRoute: null },
+    }
+  }
+  // Unrelated manual navigation clears tutorial nav tracking cleanly.
+  return { redirectTo: null, nextState: INITIAL_TUTORIAL_NAV_STATE }
+}

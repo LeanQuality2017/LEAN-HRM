@@ -8,7 +8,7 @@ import {
 } from '@/lib/api-auth'
 import { HR_ROLES, ROLES } from '@/lib/constants'
 import { computeMonthlyLateMarkSummary, resolveAttendanceCompanyId } from '@/lib/attendance'
-import { DEFAULT_TIMEZONE, toZonedParts } from '@/lib/shared/timezone'
+import { businessDateKey, DEFAULT_TIMEZONE, toZonedParts } from '@/lib/shared/timezone'
 import { isOwnerRole } from '@/lib/employees/owner-eligibility'
 
 // GET /api/attendance/late-marks?companyId=&year=&month=&employeeId=
@@ -111,7 +111,7 @@ export async function GET(req: Request) {
 
     const monthPrefix = `${year}-${String(month).padStart(2, '0')}-`
     const inMonthRows = rows.filter((r) => {
-      const dk = r.date.toISOString().slice(0, 10)
+      const dk = businessDateKey(r.date, tz)
       return dk.startsWith(monthPrefix)
     })
 

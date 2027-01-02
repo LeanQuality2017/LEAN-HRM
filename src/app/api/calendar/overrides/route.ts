@@ -134,6 +134,7 @@ export async function DELETE(req: Request) {
     const dateStr = url.searchParams.get('date')
 
     let override: any = null
+    let companyTz: string | undefined
     if (id) {
       override = await db.calendarOverride.findUnique({ where: { id } })
     } else if (companyId && dateStr) {
@@ -141,7 +142,8 @@ export async function DELETE(req: Request) {
       if (!company) {
         throw new ApiError(404, 'Company not found')
       }
-      const dateKey = normalizeDateKey(dateStr, company.timezone || 'Asia/Kolkata')
+      companyTz = company.timezone || 'Asia/Kolkata'
+      const dateKey = normalizeDateKey(dateStr, companyTz)
       const normalizedDate = dateKeyToUtcDate(dateKey)
       override = await db.calendarOverride.findUnique({
         where: {
@@ -159,7 +161,15 @@ export async function DELETE(req: Request) {
       throw new ApiError(404, 'Calendar override not found')
     }
 
-    await assertAttendanceNotLocked(override.companyId, override.date, db)
+    if (!companyTz) {
+      const company = await db.company.findUnique({
+        where: { id: override.companyId },
+        select: { timezone: true },
+      })
+      companyTz = company?.timezone || 'Asia/Kolkata'
+    }
+
+    await assertAttendanceNotLocked(override.companyId, override.date, db, companyTz)
 
     // L01 calendar change safety: removing an override that sits inside an
     // existing leave request must be acknowledged first.

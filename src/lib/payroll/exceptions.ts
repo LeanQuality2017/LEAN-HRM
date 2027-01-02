@@ -3,8 +3,12 @@ import { EXCLUDE_OWNER_EMPLOYEE_WHERE } from '@/lib/employees/owner-eligibility'
 import { db } from '@/lib/db'
 import { ApiError } from '@/lib/api-auth'
 import { getWorkingDaysInRange } from '@/lib/calendar'
-import { normalizeDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE } from '@/lib/shared/timezone'
-import { isEmployedDuring } from '@/lib/payroll/eligibility'
+import { businessDateKey, dateKeyToUtcDate, DEFAULT_TIMEZONE, utcDateKey } from '@/lib/shared/timezone'
+import {
+  isEmployedDuring,
+  resolveCompanyEmploymentRecord,
+  type CompanyAssignmentEligibilityRecord,
+} from '@/lib/payroll/eligibility'
 import { resolveCompanyPayRuleForPeriod } from '@/lib/payroll/policy'
 
 export interface AttendanceExceptionItem {
@@ -19,6 +23,7 @@ export interface EmployeeExceptionFilterInput {
   exitDate?: Date | string | null
   resignedAt?: Date | string | null
   status?: string | null
+  assignments?: ReadonlyArray<CompanyAssignmentEligibilityRecord> | null
 }
 
 /**
@@ -63,17 +68,43 @@ export async function getUnresolvedAttendanceExceptions(
         OR: [
           { status: 'ACTIVE' },
           { exitDate: { gte: monthStart } },
+          { assignments: { some: { companyId, endedAt: { gte: monthStart } } } },
         ],
       },
-      select: { id: true, joinedAt: true, exitDate: true, status: true },
+      select: {
+        id: true,
+        joinedAt: true,
+        exitDate: true,
+        status: true,
+        assignments: {
+          select: { companyId: true, isActive: true, joinedAt: true, endedAt: true },
+        },
+      },
     }))
 
   if (employees.length === 0) {
     return []
   }
 
-  // Filter out employees who were not employed during this month
-  const activeMonthEmployees = employees.filter((e) => isEmployedDuring(e, monthStart, monthEnd))
+  // Filter out employees who were not employed in this company during this month
+  const activeMonthEmployees = employees.flatMap((e) => {
+    if (e.assignments != null) {
+      const resolved = resolveCompanyEmploymentRecord(e, companyId)
+      if (!resolved || !isEmployedDuring(resolved, monthStart, monthEnd)) {
+        return []
+      }
+      return [
+        {
+          ...e,
+          joinedAt: resolved.joinedAt,
+          exitDate: resolved.exitDate,
+          resignedAt: null,
+          status: resolved.status,
+        },
+      ]
+    }
+    return isEmployedDuring(e, monthStart, monthEnd) ? [e] : []
+  })
 
   if (activeMonthEmployees.length === 0) {
     return []
@@ -81,41 +112,47 @@ export async function getUnresolvedAttendanceExceptions(
 
   const employeeIds = activeMonthEmployees.map((e) => e.id)
 
-  // Fetch all attendances in month
+  const paddedStart = new Date(monthStart.getTime() - 86400000)
+  const paddedEnd = new Date(monthEnd.getTime() + 86400000)
+  const monthStartKey = monthStart.toISOString().slice(0, 10)
+  const monthEndKey = monthEnd.toISOString().slice(0, 10)
+
+  // Fetch all attendances in padded window and filter strictly to business month in company timezone
   const attendances = await client.attendance.findMany({
     where: {
       companyId,
       employeeId: { in: employeeIds },
-      date: { gte: monthStart, lte: monthEnd },
+      date: { gte: paddedStart, lte: paddedEnd },
     },
     select: { employeeId: true, date: true, status: true },
   })
 
   const attendanceMap = new Map<string, Set<string>>()
   for (const a of attendances) {
-    const k = normalizeDateKey(a.date, timeZone)
+    const k = businessDateKey(a.date, timeZone)
+    if (k < monthStartKey || k > monthEndKey) continue
     if (!attendanceMap.has(a.employeeId)) {
       attendanceMap.set(a.employeeId, new Set())
     }
     attendanceMap.get(a.employeeId)!.add(k)
   }
 
-  // Fetch all approved leaves for this company in month
+  // Fetch all approved leaves for this company in padded window
   const leaves = await client.leaveRequest.findMany({
     where: {
       employeeId: { in: employeeIds },
       status: 'APPROVED',
       leaveType: { companyId },
-      startDate: { lte: monthEnd },
-      endDate: { gte: monthStart },
+      startDate: { lte: paddedEnd },
+      endDate: { gte: paddedStart },
     },
     select: { employeeId: true, startDate: true, endDate: true },
   })
 
   const leaveMap = new Map<string, Set<string>>()
   for (const l of leaves) {
-    const startK = normalizeDateKey(l.startDate, timeZone)
-    const endK = normalizeDateKey(l.endDate, timeZone)
+    const startK = businessDateKey(l.startDate, timeZone)
+    const endK = businessDateKey(l.endDate, timeZone)
     const sDate = dateKeyToUtcDate(startK)
     const eDate = dateKeyToUtcDate(endK)
 
@@ -126,8 +163,10 @@ export async function getUnresolvedAttendanceExceptions(
 
     const cur = new Date(sDate)
     while (cur.getTime() <= eDate.getTime()) {
-      const k = normalizeDateKey(cur, timeZone)
-      set.add(k)
+      const k = utcDateKey(cur)
+      if (k >= monthStartKey && k <= monthEndKey) {
+        set.add(k)
+      }
       cur.setUTCDate(cur.getUTCDate() + 1)
     }
   }
@@ -138,9 +177,9 @@ export async function getUnresolvedAttendanceExceptions(
     const empAtt = attendanceMap.get(emp.id)
     const empLeave = leaveMap.get(emp.id)
 
-    const joinKey = emp.joinedAt ? normalizeDateKey(emp.joinedAt, timeZone) : null
+    const joinKey = emp.joinedAt ? businessDateKey(emp.joinedAt, timeZone) : null
     const exitRaw = emp.exitDate || emp.resignedAt
-    const exitKey = exitRaw ? normalizeDateKey(exitRaw, timeZone) : null
+    const exitKey = exitRaw ? businessDateKey(exitRaw, timeZone) : null
 
     for (const workingDate of expectedWorkingDates) {
       // Mid-month joiner: evaluate only dates >= joinedAt

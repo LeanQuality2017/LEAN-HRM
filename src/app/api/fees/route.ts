@@ -15,6 +15,7 @@ import {
   getNetConfirmedPaid,
   isUniqueConflict,
   lockCourseRow,
+  lockFeeAccountRow,
   lockStudentRow,
   parseFeeAmount,
   parsePaidAt,
@@ -195,13 +196,18 @@ export async function POST(req: Request) {
         await lockCourseRow(tx, course.id)
 
         // Resolve configured StudentFeeAccount if present; preserve legacy fallback when absent
-        const feeAccount =
-          typeof tx.studentFeeAccount?.findUnique === 'function'
-            ? await tx.studentFeeAccount.findUnique({
-                where: { studentId_courseId: { studentId: student.id, courseId: course.id } },
-                include: { charges: { where: { isVoided: false }, select: { totalAmount: true, isVoided: true } } },
-              })
-            : null
+        const accountKey = { studentId_courseId: { studentId: student.id, courseId: course.id } }
+        const account = await tx.studentFeeAccount.findUnique({
+          where: accountKey, select: { id: true },
+        })
+        // Settlement takes this same lock. Read status and charges only after it releases.
+        if (account) await lockFeeAccountRow(tx, account.id)
+        const feeAccount = account
+          ? await tx.studentFeeAccount.findUniqueOrThrow({
+              where: { id: account.id },
+              include: { charges: { where: { isVoided: false }, select: { totalAmount: true, isVoided: true } } },
+            })
+          : null
 
         if (feeAccount && feeAccount.status === 'SETTLED') {
           throw new ApiError(409, 'This fee account has already been settled and cannot accept new payments')

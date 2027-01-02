@@ -62,7 +62,7 @@ export async function POST(req: Request) {
     const dateKey = body.date.split('T')[0]
     const holidayDate = new Date(`${dateKey}T00:00:00.000Z`)
 
-    await assertAttendanceNotLocked(body.companyId, holidayDate, db)
+    await assertAttendanceNotLocked(body.companyId, holidayDate, db, company.timezone || 'Asia/Kolkata')
 
     // L01 calendar change safety: a holiday that lands inside an existing leave
     // request must be acknowledged before it is applied.

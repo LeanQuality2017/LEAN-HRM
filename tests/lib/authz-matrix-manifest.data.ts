@@ -456,6 +456,9 @@ export const EXPECTED: Record<string, Partial<Record<HttpMethod, AuthzExpectatio
   '/api/payroll/[id]/pdf': {
     GET: 'SESSION_ONLY',
   },
+  '/api/payroll/[id]/recalculate': {
+    POST: ADMIN_ROLES,
+  },
   '/api/payroll/[id]/revert': {
     POST: ADMIN_ROLES,
   },

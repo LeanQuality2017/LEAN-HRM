@@ -7,8 +7,14 @@ import {
   ApiError,
   assertCompanyInScope,
   getScopedCompanyIds,
+  parseJsonBody,
 } from '@/lib/api-auth'
-import { AUDIT_ACTIONS, FULL_AND_FINAL_STATUSES, ROLES } from '@/lib/constants'
+import {
+  AUDIT_ACTIONS,
+  EXIT_STATUS,
+  FULL_AND_FINAL_STATUSES,
+  ROLES,
+} from '@/lib/constants'
 import { isPayrollEnabled } from '@/lib/feature-gates'
 import { logAudit } from '@/lib/audit'
 import { parsePaginationParams } from '@/lib/pagination'
@@ -16,6 +22,15 @@ import { validateBody, fullAndFinalCaseCreateSchema } from '@/lib/validation'
 import { dateKeyToUtcDate, zonedDateKey } from '@/lib/shared/timezone'
 import { serializeFullAndFinalCase } from '@/lib/settlement/view'
 import { fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
+import { ACTIVE_SETTLEMENT_STATUSES } from '@/lib/settlement/case-service'
+import { resolveCompanySettlementExitPolicy } from '@/lib/settlement/case-options'
+import { lockPayrollPeriod } from '@/lib/attendance/lock'
+import { exitMonthPayrollPeriod } from '@/lib/settlement/period'
+import {
+  lockEmployeeLifecycle,
+  resolveLatestExitDate,
+} from '@/lib/employees/lifecycle-service'
+import { handleBackdatedExitPayrollImpact } from '@/lib/payroll/backdated-exit'
 
 // GET /api/payroll/settlement - list settlement cases in scope
 export async function GET(req: Request) {
@@ -76,15 +91,30 @@ export async function POST(req: Request) {
     if (!isPayrollEnabled()) {
       throw new ApiError(403, 'Payroll module is not enabled in this environment')
     }
-    const body = validateBody(fullAndFinalCaseCreateSchema, await req.json())
+    const body = validateBody(fullAndFinalCaseCreateSchema, await parseJsonBody(req))
     const scopedIds = await getScopedCompanyIds(auth)
 
     const created = await db.$transaction(async (tx) => {
+      await lockEmployeeLifecycle(tx, body.employeeId)
+
       const employee = await tx.employee.findUnique({
         where: { id: body.employeeId },
         include: {
           user: { select: { role: true } },
-          assignments: { select: { companyId: true } },
+          assignments: {
+            select: {
+              id: true,
+              companyId: true,
+              isActive: true,
+              isPrimary: true,
+              joinedAt: true,
+              endedAt: true,
+            },
+          },
+          exitRecords: {
+            where: { status: EXIT_STATUS.COMPLETED },
+            select: { companyIds: true },
+          },
         },
       })
       if (!employee) {
@@ -92,6 +122,13 @@ export async function POST(req: Request) {
       }
       if (isOwnerRole(employee.user.role)) {
         throw new ApiError(403, 'Forbidden: business owner accounts are excluded from Full & Final settlements')
+      }
+      // FIN-22: HR cannot create a settlement case for themselves (including shared-company assignments).
+      if (
+        auth.role === ROLES.HR &&
+        (auth.userId === employee.userId || auth.employeeId === employee.id)
+      ) {
+        throw new ApiError(403, 'Forbidden: HR cannot create a settlement case for themselves')
       }
 
       const assignedCompanyIds = employee.assignments.map((a) => a.companyId)
@@ -126,19 +163,59 @@ export async function POST(req: Request) {
         throw new ApiError(404, 'Company not found')
       }
 
+      const targetAssignment = employee.assignments.find((a) => a.companyId === companyId)!
+      const otherActiveUnended = employee.assignments.filter(
+        (a) => a.companyId !== companyId && a.isActive && a.endedAt === null
+      )
+
       const timeZone = company.timezone || 'Asia/Kolkata'
-      if (body.exitDate < zonedDateKey(employee.joinedAt, timeZone)) {
+      const effectiveJoinedAt = targetAssignment.joinedAt ?? employee.joinedAt
+      if (body.exitDate < zonedDateKey(effectiveJoinedAt, timeZone)) {
         throw new ApiError(400, 'exitDate cannot be before the employee joining date')
       }
 
-      if (employee.exitDate !== null) {
-        const recordedExitDate = zonedDateKey(employee.exitDate, timeZone)
-        if (recordedExitDate !== body.exitDate) {
-          throw new ApiError(
-            409,
-            `Employee already has a recorded exit date of ${recordedExitDate}. It cannot be overwritten from a settlement case.`
-          )
-        }
+      const exitPolicy = resolveCompanySettlementExitPolicy({
+        companyId,
+        employeeStatus: employee.status,
+        globalExitDate: employee.exitDate,
+        assignments: employee.assignments,
+        timeZone,
+        completedExitRecords: employee.exitRecords,
+      })
+
+      if (exitPolicy.kind === 'LOCKED_ASSIGNMENT' && exitPolicy.recordedExitDate !== body.exitDate) {
+        throw new ApiError(
+          409,
+          `Employee already has a recorded exit date of ${exitPolicy.recordedExitDate} for this company. It cannot be overwritten from a settlement case.`
+        )
+      }
+      if (
+        exitPolicy.kind === 'LOCKED_GLOBAL_LEGACY' &&
+        exitPolicy.recordedExitDate !== body.exitDate
+      ) {
+        throw new ApiError(
+          409,
+          `Employee already has a recorded exit date of ${exitPolicy.recordedExitDate}. It cannot be overwritten from a settlement case.`
+        )
+      }
+      if (exitPolicy.kind === 'CONFLICT_REQUIRES_REVIEW') {
+        throw new ApiError(409, exitPolicy.conflictMessage)
+      }
+
+      // FIN-20: At most one active settlement case (DRAFT/PREPARED/APPROVED) per (employeeId, companyId)
+      const activeExisting = await tx.fullAndFinalCase.findFirst({
+        where: {
+          employeeId: employee.id,
+          companyId,
+          status: { in: [...ACTIVE_SETTLEMENT_STATUSES] },
+        },
+        select: { id: true, status: true },
+      })
+      if (activeExisting) {
+        throw new ApiError(
+          409,
+          `An active settlement case (${activeExisting.status}) already exists for this employee in this company`
+        )
       }
 
       const exitDate = dateKeyToUtcDate(body.exitDate)
@@ -166,25 +243,74 @@ export async function POST(req: Request) {
         },
       })
 
-      // Record the last working date on the employment record so later payroll
-      // months exclude this employee. Status and login are deliberately untouched.
-      if (employee.exitDate === null) {
-        await tx.employee.update({
-          where: { id: employee.id },
-          data: { exitDate },
-        })
-        await logAudit(tx, auth.userId, AUDIT_ACTIONS.FULL_AND_FINAL_EXIT_DATE_RECORDED, 'Employee', employee.id, {
-          exitDate: body.exitDate,
-          companyId,
-          caseId: caseRow.id,
+      // Record the company-specific last working date on the assignment without touching
+      // isActive/isPrimary. Derive global Employee.exitDate as the latest endedAt across all
+      // employment periods only when no other active, un-ended assignment remains and global
+      // Employee.exitDate is not already established. Status and login remain untouched.
+      const shouldWriteAssignmentEnd = targetAssignment.endedAt === null
+      const shouldWriteGlobalExit =
+        otherActiveUnended.length === 0 && employee.exitDate === null
+      const derivedGlobalExitDate = shouldWriteGlobalExit
+        ? (resolveLatestExitDate(
+            employee.assignments.map((a) => (a.id === targetAssignment.id ? exitDate : a.endedAt))
+          ) ?? exitDate)
+        : null
+
+      if (shouldWriteAssignmentEnd || shouldWriteGlobalExit) {
+        const exitPeriod = exitMonthPayrollPeriod(exitDate, timeZone)
+        await lockPayrollPeriod(tx, companyId, exitPeriod.year, exitPeriod.month)
+      }
+      if (shouldWriteAssignmentEnd) {
+        await tx.employeeCompanyAssignment.update({
+          where: { id: targetAssignment.id },
+          data: { endedAt: exitDate },
         })
       }
+      if (shouldWriteGlobalExit && derivedGlobalExitDate) {
+        await tx.employee.update({
+          where: { id: employee.id },
+          data: { exitDate: derivedGlobalExitDate },
+        })
+      }
+      if (shouldWriteAssignmentEnd || shouldWriteGlobalExit) {
+        await handleBackdatedExitPayrollImpact(tx, {
+          employeeId: employee.id,
+          companyIds: [companyId],
+          exitDate,
+          actorUserId: auth.userId,
+          trigger: 'SETTLEMENT_CASE_CREATE',
+        })
+        await logAudit(
+          tx,
+          auth.userId,
+          AUDIT_ACTIONS.FULL_AND_FINAL_EXIT_DATE_RECORDED,
+          'Employee',
+          employee.id,
+          {
+            exitDate: body.exitDate,
+            companyId,
+            caseId: caseRow.id,
+            scope: shouldWriteGlobalExit ? 'EMPLOYEE_AND_ASSIGNMENT' : 'COMPANY_ASSIGNMENT',
+            ...(derivedGlobalExitDate
+              ? { globalExitDate: zonedDateKey(derivedGlobalExitDate, timeZone) }
+              : {}),
+          }
+        )
+      }
 
-      await logAudit(tx, auth.userId, AUDIT_ACTIONS.FULL_AND_FINAL_CASE_CREATE, 'FullAndFinalCase', caseRow.id, {
-        companyId,
-        employeeId: employee.id,
-        exitDate: body.exitDate,
-      })
+      await logAudit(
+        tx,
+        auth.userId,
+        AUDIT_ACTIONS.FULL_AND_FINAL_CASE_CREATE,
+        'FullAndFinalCase',
+        caseRow.id,
+        {
+          companyId,
+          employeeId: employee.id,
+          exitDate: body.exitDate,
+        },
+        { companyId }
+      )
 
       return tx.fullAndFinalCase.findUniqueOrThrow({
         where: { id: caseRow.id },

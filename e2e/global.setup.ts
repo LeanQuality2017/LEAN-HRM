@@ -30,6 +30,9 @@ function verifyScryptPassword(password: string, stored: string): boolean {
 }
 
 function runCommand(command: string, env: NodeJS.ProcessEnv): void {
+  if (process.env.E2E_REQUIRE_EXISTING_FIXTURES === '1') {
+    throw new Error('E2E requires existing migrations and fixtures. Automatic setup writes disabled.')
+  }
   execSync(command, {
     stdio: 'inherit',
     env,

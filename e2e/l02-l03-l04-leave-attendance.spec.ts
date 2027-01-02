@@ -297,6 +297,9 @@ for (const viewport of [
         const encashDialog2 = empPage.getByRole('dialog')
         await expect(encashDialog2).toBeVisible()
         await encashDialog2.getByLabel('Leave type').click()
+        // 5 earned - 1 used - 1 pending encashment. Carry-forward only reclassifies credit.
+        await expect(empPage.getByRole('option', { name: new RegExp(`E2E Earn ${suffix}`) }))
+          .toContainText('Available: 3.00')
         await empPage.getByRole('option', { name: new RegExp(`E2E Earn ${suffix}`) }).click()
         await encashDialog2.getByLabel('Days to encash').fill('1')
         await encashDialog2.getByLabel('Reason').fill(`E2E Encash Rej ${suffix}`)

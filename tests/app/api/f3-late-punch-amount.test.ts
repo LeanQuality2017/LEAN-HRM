@@ -11,6 +11,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     company: {
       findUnique: vi.fn().mockResolvedValue({ id: 'c1', timezone: 'Asia/Kolkata', weeklyOffDays: [0] }),
     },
+    auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit' }) },
     latePunchQueue: {
       findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'lp_1' }),

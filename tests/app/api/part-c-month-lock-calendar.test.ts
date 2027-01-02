@@ -41,6 +41,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       update: vi.fn(),
       updateMany: vi.fn(),
     },
+    leaveEncashmentRequest: { groupBy: vi.fn().mockResolvedValue([]) },
     leaveBalance: {
       findUnique: vi.fn(),
       create: vi.fn(),

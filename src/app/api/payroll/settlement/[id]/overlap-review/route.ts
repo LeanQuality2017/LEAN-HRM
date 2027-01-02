@@ -1,12 +1,17 @@
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError } from '@/lib/api-auth'
+import { requireAuth, handle, ApiError, parseJsonBody } from '@/lib/api-auth'
 import { AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { isPayrollEnabled } from '@/lib/feature-gates'
 import { logAudit } from '@/lib/audit'
 import { validateBody, fullAndFinalOverlapReviewSchema } from '@/lib/validation'
+import { lockPayrollPeriod } from '@/lib/attendance/lock'
+import { lockEmployeeLifecycle } from '@/lib/employees/lifecycle-service'
+import { exitMonthPayrollPeriod } from '@/lib/settlement/period'
 import { loadFullAndFinalCaseForAuth, fullAndFinalCaseViewInclude } from '@/lib/settlement/case-access'
 import {
+  EDITABLE_SETTLEMENT_STATUSES,
   assertCaseFinanciallyEditable,
+  lockFullAndFinalCaseRow,
   recalculateCaseTotals,
   refreshOverlapState,
 } from '@/lib/settlement/case-service'
@@ -22,19 +27,32 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       throw new ApiError(403, 'Payroll module is not enabled in this environment')
     }
     const { id } = await props.params
-    const body = validateBody(fullAndFinalOverlapReviewSchema, await req.json())
+    const body = validateBody(fullAndFinalOverlapReviewSchema, await parseJsonBody(req))
     const scoped = await loadFullAndFinalCaseForAuth(auth, id)
 
     const updated = await db.$transaction(async (tx) => {
+      // Global lock order: lockEmployeeLifecycle(employeeId) -> FullAndFinalCase FOR UPDATE
+      await lockEmployeeLifecycle(tx, scoped.employeeId)
+      const locked = await lockFullAndFinalCaseRow(tx, scoped.id)
+      if (!locked) {
+        throw new ApiError(404, 'Settlement case not found')
+      }
+      if (locked.companyId !== scoped.companyId || locked.employeeId !== scoped.employeeId) {
+        throw new ApiError(409, 'Settlement case ownership changed concurrently. Refresh and try again.')
+      }
+
       const row = await tx.fullAndFinalCase.findUniqueOrThrow({
-        where: { id: scoped.id },
+        where: { id: locked.id },
         include: { company: { select: { timezone: true } } },
       })
+      const period = exitMonthPayrollPeriod(row.exitDate, row.company.timezone || 'Asia/Kolkata')
+      await lockPayrollPeriod(tx, row.companyId, period.year, period.month)
       assertCaseFinanciallyEditable(row.status)
 
       const overlap = await refreshOverlapState(tx, {
         id: row.id,
         companyId: row.companyId,
+        employeeId: row.employeeId,
         exitDate: row.exitDate,
         overlapPayrollRunId: row.overlapPayrollRunId,
         overlapReviewNote: row.overlapReviewNote,
@@ -42,34 +60,45 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
         overlapReviewedById: row.overlapReviewedById,
         company: row.company,
       })
-      if (!overlap.run) {
-        throw new ApiError(400, 'No exit-month payroll run exists, so an overlap review is not applicable')
+      if (!overlap.run && !overlap.legacyPayroll) {
+        throw new ApiError(
+          400,
+          'No exit-month payroll run or legacy payroll record exists, so an overlap review is not applicable'
+        )
       }
 
-      await recalculateCaseTotals(tx, {
-        id: row.id,
-        companyId: row.companyId,
-        exitDate: row.exitDate,
-        overlapPayrollRunId: row.overlapPayrollRunId,
-        overlapReviewNote: row.overlapReviewNote,
-        overlapReviewedAt: row.overlapReviewedAt,
-        overlapReviewedById: row.overlapReviewedById,
-        company: row.company,
-        finalNet: row.finalNet,
-        salaryComputedAt: row.salaryComputedAt,
-      })
+      await recalculateCaseTotals(
+        tx,
+        {
+          id: row.id,
+          companyId: row.companyId,
+          employeeId: row.employeeId,
+          exitDate: row.exitDate,
+          overlapPayrollRunId: row.overlapPayrollRunId,
+          overlapReviewNote: row.overlapReviewNote,
+          overlapReviewedAt: row.overlapReviewedAt,
+          overlapReviewedById: row.overlapReviewedById,
+          company: row.company,
+          finalNet: row.finalNet,
+          salaryComputedAt: row.salaryComputedAt,
+        },
+        { allowedStatuses: EDITABLE_SETTLEMENT_STATUSES }
+      )
 
       const reviewedAt = new Date()
-      await tx.fullAndFinalCase.update({
-        where: { id: row.id },
+      const revUpd = await tx.fullAndFinalCase.updateMany({
+        where: { id: row.id, status: { in: [...EDITABLE_SETTLEMENT_STATUSES] } },
         data: {
           overlapReviewRequired: true,
-          overlapPayrollRunId: overlap.run.id,
+          overlapPayrollRunId: overlap.run ? overlap.run.id : null,
           overlapReviewNote: body.note,
           overlapReviewedAt: reviewedAt,
           overlapReviewedById: auth.userId,
         },
       })
+      if (revUpd.count === 0) {
+        throw new ApiError(409, 'Settlement case status changed concurrently. Refresh and try again.')
+      }
 
       await logAudit(
         tx,
@@ -79,12 +108,22 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
         row.id,
         {
           companyId: row.companyId,
-          payrollRunId: overlap.run.id,
-          payrollRunStatus: overlap.run.status,
-          payrollRunMonth: overlap.run.month,
-          payrollRunYear: overlap.run.year,
+          ...(overlap.run
+            ? {
+                payrollRunId: overlap.run.id,
+                payrollRunStatus: overlap.run.status,
+                payrollRunMonth: overlap.run.month,
+                payrollRunYear: overlap.run.year,
+              }
+            : {
+                legacyPayrollId: overlap.legacyPayroll!.id,
+                legacyPayrollStatus: overlap.legacyPayroll!.status,
+                legacyPayrollMonth: overlap.legacyPayroll!.month,
+                legacyPayrollYear: overlap.legacyPayroll!.year,
+              }),
           note: body.note,
-        }
+        },
+        { companyId: row.companyId }
       )
 
       return tx.fullAndFinalCase.findUniqueOrThrow({

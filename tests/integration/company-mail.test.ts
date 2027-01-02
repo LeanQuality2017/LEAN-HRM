@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 let currentSessionUserId = ''
 
@@ -47,11 +47,36 @@ describe('Company Mail (Zoho OAuth, Metadata-Only, RBAC & Isolation)', () => {
   let studentUserId = ''
 
   const originalEnv = { ...process.env }
+  const unexpectedFetchCalls: string[] = []
+
+  function sanitizeFetchTarget(input: RequestInfo | URL): string {
+    try {
+      const raw =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url
+      const parsed = new URL(raw)
+      return `${parsed.origin}${parsed.pathname}`
+    } catch {
+      return '<invalid-url>'
+    }
+  }
+
+  const failClosedFetch = async (input: RequestInfo | URL): Promise<Response> => {
+    const target = sanitizeFetchTarget(input)
+    unexpectedFetchCalls.push(target)
+    throw new Error(`Unexpected outbound fetch in company-mail.test.ts: ${target}`)
+  }
 
   beforeAll(async () => {
     if (!process.env.DATABASE_URL?.includes(':5433/unihr_test')) {
       throw new Error('Company Mail test must run against TEST_DATABASE_URL (:5433/unihr_test)')
     }
+    vi.stubGlobal('fetch', vi.fn(failClosedFetch))
+    process.env.EMAIL_ENABLED = 'false'
+    process.env.COMPANY_MAIL_BACKGROUND_SYNC = 'false'
     process.env.ENABLE_COMPANY_MAIL = 'true'
     process.env.COMPANY_MAIL_ENCRYPTION_KEY = testEncryptionKey
     process.env.ZOHO_REGION = 'in'
@@ -154,41 +179,55 @@ describe('Company Mail (Zoho OAuth, Metadata-Only, RBAC & Isolation)', () => {
     studentUserId = stU.id
   })
 
-  afterAll(async () => {
+  afterEach(() => {
+    const calls = [...unexpectedFetchCalls]
+    unexpectedFetchCalls.length = 0
     vi.unstubAllGlobals()
-    process.env = originalEnv
+    expect(calls, `Unexpected outbound fetch calls: ${calls.join(', ')}`).toEqual([])
+  })
 
-    await db.companyMailMessage.deleteMany({
-      where: { companyId: { in: [companyAId, companyBId] } },
-    })
-    await db.companyMailOAuthState.deleteMany({
-      where: { companyId: { in: [companyAId, companyBId] } },
-    })
-    await db.companyMailAccount.deleteMany({
-      where: { companyId: { in: [companyAId, companyBId] } },
-    })
-    await db.auditLog.deleteMany({
-      where: { userId: { in: [superAdminUserId, hrUserId, emp1UserId, emp2UserId, studentUserId] } },
-    })
-    await db.employeeCompanyAssignment.deleteMany({
-      where: { companyId: { in: [companyAId, companyBId] } },
-    })
-    await db.userCompanyScope.deleteMany({
-      where: { companyId: { in: [companyAId, companyBId] } },
-    })
-    await db.employee.deleteMany({
-      where: { id: { in: [hrEmployeeId, emp1Id, emp2Id] } },
-    })
-    await db.user.deleteMany({
-      where: { id: { in: [superAdminUserId, hrUserId, emp1UserId, emp2UserId, studentUserId] } },
-    })
-    await db.company.deleteMany({
-      where: { id: { in: [companyAId, companyBId] } },
-    })
+  afterAll(async () => {
+    try {
+      await db.companyMailMessage.deleteMany({
+        where: { companyId: { in: [companyAId, companyBId] } },
+      })
+      await db.companyMailOAuthState.deleteMany({
+        where: { companyId: { in: [companyAId, companyBId] } },
+      })
+      await db.companyMailAccount.deleteMany({
+        where: { companyId: { in: [companyAId, companyBId] } },
+      })
+      await db.auditLog.deleteMany({
+        where: { userId: { in: [superAdminUserId, hrUserId, emp1UserId, emp2UserId, studentUserId] } },
+      })
+      await db.employeeCompanyAssignment.deleteMany({
+        where: { companyId: { in: [companyAId, companyBId] } },
+      })
+      await db.userCompanyScope.deleteMany({
+        where: { companyId: { in: [companyAId, companyBId] } },
+      })
+      await db.employee.deleteMany({
+        where: { id: { in: [hrEmployeeId, emp1Id, emp2Id] } },
+      })
+      await db.user.deleteMany({
+        where: { id: { in: [superAdminUserId, hrUserId, emp1UserId, emp2UserId, studentUserId] } },
+      })
+      await db.company.deleteMany({
+        where: { id: { in: [companyAId, companyBId] } },
+      })
+    } finally {
+      vi.unstubAllGlobals()
+      process.env = originalEnv
+      expect(unexpectedFetchCalls, `Unexpected outbound fetch calls: ${unexpectedFetchCalls.join(', ')}`).toEqual([])
+    }
   })
 
   beforeEach(() => {
+    unexpectedFetchCalls.length = 0
     vi.unstubAllGlobals()
+    vi.stubGlobal('fetch', vi.fn(failClosedFetch))
+    process.env.EMAIL_ENABLED = 'false'
+    process.env.COMPANY_MAIL_BACKGROUND_SYNC = 'false'
     process.env.ENABLE_COMPANY_MAIL = 'true'
     process.env.COMPANY_MAIL_ENCRYPTION_KEY = testEncryptionKey
     process.env.ZOHO_REGION = 'in'

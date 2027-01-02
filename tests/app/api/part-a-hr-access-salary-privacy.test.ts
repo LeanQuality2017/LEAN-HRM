@@ -63,6 +63,27 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     notification: {
       create: vi.fn(),
     },
+    $executeRaw: vi.fn(async (strings: TemplateStringsArray) => {
+      const sql = strings.join(' ')
+      if (sql.includes('pg_advisory_xact_lock')) return 0
+      if (sql.includes('set_config')) return 1
+      throw new Error(`Unexpected $executeRaw SQL in part-a-hr-access-salary-privacy.test.ts: ${sql}`)
+    }),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join(' ')
+      if (sql.includes("current_setting('lock_timeout')")) {
+        return [{ lockTimeout: '5000ms' }]
+      }
+      if (sql.includes('FROM "EmployeeCompanyAssignment"')) {
+        return []
+      }
+      if (sql.includes('FROM "PayrollRun"') && sql.includes('FOR UPDATE')) {
+        const runId = values[0] as string
+        const run = await db.payrollRun.findUnique({ where: { id: runId } })
+        return run ? [run] : []
+      }
+      throw new Error(`Unexpected $queryRaw SQL in part-a-hr-access-salary-privacy.test.ts: ${sql}`)
+    }),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 

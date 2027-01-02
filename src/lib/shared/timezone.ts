@@ -138,3 +138,40 @@ export function dateKeyToUtcDate(dateKey: string): Date {
 export function utcDateKey(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
+
+const ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
+const ISO_UTC_MIDNIGHT_RE = /^\d{4}-\d{2}-\d{2}T00:00:00(?:\.000)?Z$/
+
+/**
+ * Resolves a logical business calendar date key ("YYYY-MM-DD") in `timeZone`
+ * without shifting UTC-midnight date-only values backward in negative-offset zones.
+ *
+ * - "YYYY-MM-DD" strings are returned verbatim.
+ * - "YYYY-MM-DDT00:00:00(.000)?Z" strings and UTC-midnight Date objects are treated
+ *   as canonical stored business dates and keep their UTC calendar day.
+ * - Non-midnight instants and explicit non-Z offset strings are projected into `timeZone`.
+ */
+export function businessDateKey(
+  date: Date | string,
+  timeZone: string = DEFAULT_TIMEZONE
+): string {
+  if (typeof date === 'string') {
+    if (ISO_DATE_ONLY_RE.test(date)) {
+      return date
+    }
+    if (ISO_UTC_MIDNIGHT_RE.test(date)) {
+      return date.slice(0, 10)
+    }
+    const iso = date.includes('T') ? date : `${date}T00:00:00.000Z`
+    return zonedDateKey(iso, timeZone)
+  }
+  if (
+    date.getUTCHours() === 0 &&
+    date.getUTCMinutes() === 0 &&
+    date.getUTCSeconds() === 0 &&
+    date.getUTCMilliseconds() === 0
+  ) {
+    return utcDateKey(date)
+  }
+  return zonedDateKey(date.toISOString(), timeZone)
+}

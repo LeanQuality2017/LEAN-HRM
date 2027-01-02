@@ -1,7 +1,7 @@
 import fs from 'node:fs'
-import { createIsolatedRoleContext } from './role-auth'
+import { createFreshRoleSession, deleteOwnedTestSessions } from './role-auth'
 import path from 'node:path'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type BrowserContext, type Page } from '@playwright/test'
 
 const EVIDENCE_DIR = path.resolve(process.cwd(), 'local-backup', 'sa05-evidence')
 
@@ -113,25 +113,46 @@ test.describe('SA-05 Company Mail owner support and monitoring UI', () => {
       messageIds: ['msg-inbox-1', 'msg-inbox-2', 'msg-sent-1'] as string[],
     }
 
-    for (const viewport of VIEWPORTS) {
-      state.unreadCleared = false
-      state.disconnected = false
-      state.syncCalls = 0
-      state.sendCalls = 0
-      state.disconnectCalls = 0
-      state.connectCalls = 0
-      state.lastSendBody = ''
+    const ownedSessionIds: string[] = []
+    try {
+      for (const viewport of VIEWPORTS) {
+        state.unreadCleared = false
+        state.disconnected = false
+        state.syncCalls = 0
+        state.sendCalls = 0
+        state.disconnectCalls = 0
+        state.connectCalls = 0
+        state.lastSendBody = ''
 
-      const context = await createIsolatedRoleContext(browser, 'superadmin', {
-        viewport: { width: viewport.width, height: viewport.height },
-      })
-      const page = await context.newPage()
-      const consoleErrors: string[] = []
-      page.on('console', (msg) => {
-        if (msg.type() === 'error') consoleErrors.push(msg.text())
-      })
+        const { storageState, sessionId } = await createFreshRoleSession(undefined, 'superadmin')
+        expect(sessionId, `owner ${viewport.label} owned sessionId`).toBeTruthy()
+        if (sessionId) ownedSessionIds.push(sessionId)
 
-      await page.route('**/api/company-mail/**', async (route) => {
+        let context: BrowserContext | null = null
+        try {
+          context = await browser.newContext({
+            viewport: { width: viewport.width, height: viewport.height },
+            storageState,
+          })
+          const page = await context.newPage()
+          const consoleErrors: string[] = []
+          const unexpectedExternalRequests: string[] = []
+          page.on('console', (msg) => {
+            if (msg.type() === 'error') consoleErrors.push(msg.text())
+          })
+
+          // Block any accidental external provider navigation/request in the browser context.
+          await page.route('**/*', async (route) => {
+            const reqUrl = new URL(route.request().url())
+            if (reqUrl.hostname !== 'localhost' && reqUrl.hostname !== '127.0.0.1') {
+              unexpectedExternalRequests.push(`${reqUrl.origin}${reqUrl.pathname}`)
+              await route.abort()
+              return
+            }
+            await route.continue()
+          })
+
+          await page.route('**/api/company-mail/**', async (route) => {
         const request = route.request()
         const url = new URL(request.url())
         const pathname = url.pathname
@@ -411,13 +432,49 @@ test.describe('SA-05 Company Mail owner support and monitoring UI', () => {
       await expect(page.getByRole('button', { name: 'Compose Email' })).toHaveCount(0)
       await expect(page.locator('tr', { hasText: 'Owner Unread Inquiry' })).toBeVisible()
 
-      await assertNoOverflow(page, `owner ${viewport.label}`)
-      await page.screenshot({
-        path: path.join(EVIDENCE_DIR, `sa05-owner-${viewport.width}.png`),
-        fullPage: true,
-      })
-      expect(consoleErrors, `owner ${viewport.label} console errors`).toEqual([])
-      await context.close()
+          await assertNoOverflow(page, `owner ${viewport.label}`)
+          const mailboxesRegion = page.getByRole('region', { name: 'Connected mailboxes' })
+          const messagesRegion = page.getByRole('region', { name: 'Company mail messages' })
+          await expect(mailboxesRegion).toHaveAttribute('tabindex', '0')
+          await expect(messagesRegion).toHaveAttribute('tabindex', '0')
+
+          await page.screenshot({
+            path: path.join(EVIDENCE_DIR, `sa05-owner-${viewport.width}.png`),
+            fullPage: true,
+          })
+
+          if (viewport.width === 390) {
+            await expect(page.getByText('Scroll horizontally to view all columns and actions.').first()).toBeVisible()
+            const scrollResult = await Promise.all([
+              mailboxesRegion.evaluate((el) => {
+                const max = el.scrollWidth - el.clientWidth
+                el.scrollLeft = max
+                return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollLeft: el.scrollLeft }
+              }),
+              messagesRegion.evaluate((el) => {
+                const max = el.scrollWidth - el.clientWidth
+                el.scrollLeft = max
+                return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollLeft: el.scrollLeft }
+              }),
+            ])
+            expect(scrollResult[0].scrollLeft).toBeGreaterThan(0)
+            expect(scrollResult[1].scrollLeft).toBeGreaterThan(0)
+            await expect(mailboxesRegion.getByText('DISCONNECTED', { exact: true })).toBeVisible()
+            await expect(messagesRegion.getByText('Owner Unread Inquiry')).toBeVisible()
+            await page.screenshot({
+              path: path.join(EVIDENCE_DIR, `sa05-owner-390-scrolled.png`),
+              fullPage: true,
+            })
+          }
+
+          expect(unexpectedExternalRequests, `owner ${viewport.label} external requests`).toEqual([])
+          expect(consoleErrors, `owner ${viewport.label} console errors`).toEqual([])
+        } finally {
+          await context?.close().catch(() => {})
+        }
+      }
+    } finally {
+      await deleteOwnedTestSessions(ownedSessionIds)
     }
   })
 
@@ -428,19 +485,39 @@ test.describe('SA-05 Company Mail owner support and monitoring UI', () => {
     const accountId = 'cmmock-staff-1'
     const mailboxEmail = 'staff@lke.example'
     const state = { unreadCleared: false }
+    const ownedSessionIds: string[] = []
 
-    for (const viewport of VIEWPORTS) {
-      state.unreadCleared = false
-      const context = await createIsolatedRoleContext(browser, 'employee', {
-        viewport: { width: viewport.width, height: viewport.height },
-      })
-      const page = await context.newPage()
-      const consoleErrors: string[] = []
-      page.on('console', (msg) => {
-        if (msg.type() === 'error') consoleErrors.push(msg.text())
-      })
+    try {
+      for (const viewport of VIEWPORTS) {
+        state.unreadCleared = false
+        const { storageState, sessionId } = await createFreshRoleSession(undefined, 'employee')
+        expect(sessionId, `staff ${viewport.label} owned sessionId`).toBeTruthy()
+        if (sessionId) ownedSessionIds.push(sessionId)
 
-      await page.route('**/api/company-mail/**', async (route) => {
+        let context: BrowserContext | null = null
+        try {
+          context = await browser.newContext({
+            viewport: { width: viewport.width, height: viewport.height },
+            storageState,
+          })
+          const page = await context.newPage()
+          const consoleErrors: string[] = []
+          const unexpectedExternalRequests: string[] = []
+          page.on('console', (msg) => {
+            if (msg.type() === 'error') consoleErrors.push(msg.text())
+          })
+
+          await page.route('**/*', async (route) => {
+            const reqUrl = new URL(route.request().url())
+            if (reqUrl.hostname !== 'localhost' && reqUrl.hostname !== '127.0.0.1') {
+              unexpectedExternalRequests.push(`${reqUrl.origin}${reqUrl.pathname}`)
+              await route.abort()
+              return
+            }
+            await route.continue()
+          })
+
+          await page.route('**/api/company-mail/**', async (route) => {
         const request = route.request()
         const url = new URL(request.url())
         const pathname = url.pathname
@@ -573,9 +650,19 @@ test.describe('SA-05 Company Mail owner support and monitoring UI', () => {
       await expect(dialog).toBeHidden()
       await expect(page.getByText('1 unread')).toHaveCount(0)
 
-      await assertNoOverflow(page, `staff ${viewport.label}`)
-      expect(consoleErrors, `staff ${viewport.label} console errors`).toEqual([])
-      await context.close()
+          await assertNoOverflow(page, `staff ${viewport.label}`)
+          await page.screenshot({
+            path: path.join(EVIDENCE_DIR, `sa05-staff-${viewport.width}.png`),
+            fullPage: true,
+          })
+          expect(unexpectedExternalRequests, `staff ${viewport.label} external requests`).toEqual([])
+          expect(consoleErrors, `staff ${viewport.label} console errors`).toEqual([])
+        } finally {
+          await context?.close().catch(() => {})
+        }
+      }
+    } finally {
+      await deleteOwnedTestSessions(ownedSessionIds)
     }
   })
 })

@@ -283,6 +283,15 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
       })
     )
     expect(headerOnlyRes.status).toBe(403)
+    const failures = await db.auditLog.findMany({
+      where: { action: 'STEP_UP_FAILURE', entityId: runAId },
+    })
+    expect(failures.filter(r => r.userId === saUserId)).toHaveLength(2)
+    for (const entry of failures) {
+      expect(entry.companyId).toBe(compAId)
+      expect(entry.meta).not.toContain(saPassword)
+      expect(entry.meta).not.toContain('UTR-F1')
+    }
   })
 
   it('7. Rejects SUPER_ADMIN marking PROCESSED -> PAID with wrong password (403) and logs STEP_UP_FAILURE', async () => {
@@ -300,7 +309,8 @@ describe('Batch 3A.3 F1: Payroll Authz & PAID Step-Up Integration Tests (unihr-t
       where: { userId: saUserId, action: 'STEP_UP_FAILURE' },
       orderBy: { createdAt: 'desc' },
     })
-    expect(failLog).not.toBeNull()
+    expect(failLog).toMatchObject({ companyId: compAId, entity: 'Security' })
+    expect(failLog?.meta).not.toContain('WrongPassword!123')
   })
 
   it('8. Allows SUPER_ADMIN marking PROCESSED -> PAID with right step-up password (200)', async () => {

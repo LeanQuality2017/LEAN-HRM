@@ -33,13 +33,15 @@ const PAYROLL_HEADER = [
   'paidByName',
 ]
 
-function parseBreakdownExtras(cb: string | null | undefined) {
-  if (!cb) return { lopDeduction: '', overtime: '', adjustments: '' }
+function parseBreakdownExtras(cb: string | null | undefined, isManual?: boolean | null) {
+  if (!cb || isManual === true) return { lopDeduction: '', overtime: '', adjustments: '' }
   try {
     const parsed = JSON.parse(cb) as {
+      isManual?: boolean
       attendance?: { lopDeduction?: string | number; otAmount?: string | number }
       adjustments?: Array<{ type?: string; amount?: string | number }>
     }
+    if (parsed.isManual === true) return { lopDeduction: '', overtime: '', adjustments: '' }
     const lopDeduction = parsed.attendance?.lopDeduction != null ? serializeMoney(parsed.attendance.lopDeduction) : ''
     const overtime = parsed.attendance?.otAmount != null ? serializeMoney(parsed.attendance.otAmount) : ''
     let adjTotal = new Prisma.Decimal('0.00')
@@ -136,8 +138,11 @@ export const payrollExporter: DomainExporter = {
     const v2Keys = new Set<string>()
     const v2DataLines = v2Lines.map((l) => {
       v2Keys.add(`${l.employeeId}:${l.run.year}:${l.run.month}`)
-      const earnings = parseEarningsBreakdown(l.componentBreakdown)
-      const extras = parseBreakdownExtras(l.componentBreakdown)
+      const earnings = parseEarningsBreakdown(l.componentBreakdown, {
+        isManual: l.isManual,
+        gross: l.gross,
+      })
+      const extras = parseBreakdownExtras(l.componentBreakdown, l.isManual)
       return [
         formatCsvCell(l.run.company.code),
         formatCsvCell(l.run.id),

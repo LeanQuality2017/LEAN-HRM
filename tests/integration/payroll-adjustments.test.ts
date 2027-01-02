@@ -1,3 +1,5 @@
+import { contend } from './opt04j-contention'
+import { lockPayrollPeriod } from '@/lib/attendance/lock'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { Prisma } from '@prisma/client'
 
@@ -19,6 +21,7 @@ import { GET as adjustmentsGET, POST as adjustmentsPOST } from '@/app/api/payrol
 import { DELETE as adjustmentDELETE } from '@/app/api/payroll/adjustments/[id]/route'
 import { POST as payrollPOST, PATCH as payrollPATCH } from '@/app/api/payroll/route'
 import { POST as payrollRevertPOST } from '@/app/api/payroll/[id]/revert/route'
+import { POST as payrollRecalcPOST } from '@/app/api/payroll/[id]/recalculate/route'
 
 describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
   const suffix = Date.now().toString().slice(-6)
@@ -476,21 +479,42 @@ describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
       expect(releasedAdd?.status).toBe('PENDING')
       expect(releasedAdd?.appliedRunId).toBeNull()
 
-      // Re-lock and re-process runA (recalculates from scratch) -> applies once, no double-counting
-      await payrollPATCH(
+      // Locking directly while released adjustments are unapplied must fail closed (409)
+      const staleLockRes = await payrollPATCH(
         new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: 'LOCKED' }),
         })
       )
-      await payrollPATCH(
+      expect(staleLockRes.status).toBe(409)
+
+      // Recalculate DRAFT, then re-lock and re-process runA -> applies once, no double-counting
+      const recalcRes = await payrollRecalcPOST(
+        new Request(`http://localhost:3001/api/payroll/${runAId}/recalculate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        }),
+        { params: Promise.resolve({ id: runAId }) }
+      )
+      expect(recalcRes.status).toBe(200)
+
+      const relockRes = await payrollPATCH(
+        new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'LOCKED' }),
+        })
+      )
+      expect(relockRes.status).toBe(200)
+      const reprocessRes = await payrollPATCH(
         new Request(`http://localhost:3001/api/payroll?runId=${runAId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: 'PROCESSED' }),
         })
       )
+      expect(reprocessRes.status).toBe(200)
 
       const lineAAfterRerun = await db.payrollLine.findUnique({
         where: { runId_employeeId: { runId: runAId, employeeId: empAId } },
@@ -501,6 +525,28 @@ describe('Payroll Manual Adjustments Integration Tests (#42)', () => {
 
       const reappliedDed = await db.payrollAdjustment.findUnique({ where: { id: dedId } })
       expect(reappliedDed?.status).toBe('APPLIED')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('FIN-42 waits for payroll lock and FIN-26 enforces the Decimal(12,2) limit', async () => {
+    currentAuthUser = { id: adminAUserId, role: 'COMPANY_ADMIN', employeeId: null }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2028-12-05T10:00:00Z'))
+    try {
+      const create = (amount: string) => adjustmentsPOST(new Request('http://localhost/api/payroll/adjustments', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId: compAId, employeeId: empAId, type: 'ADDITION', amount, reason: 'Limit test' }),
+      }))
+      const { blocked, response } = await contend(async tx => {
+        await lockPayrollPeriod(tx, compAId, 2028, 12)
+        await tx.payrollRun.create({ data: { companyId: compAId, month: 12, year: 2028, status: 'LOCKED' } })
+      }, () => create('9999999999.99'))
+      expect(response.status).toBe(201)
+      expect((await response.json()).data).toMatchObject({ targetMonth: 1, targetYear: 2029, amount: '9999999999.99' })
+      expect(blocked).toBe(true)
+      expect((await create('10000000000.00')).status).toBe(400)
     } finally {
       vi.useRealTimers()
     }

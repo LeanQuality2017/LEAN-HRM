@@ -33,6 +33,8 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     payroll: { upsert: vi.fn(), findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null), create: vi.fn(), createMany: vi.fn().mockResolvedValue({ count: 0 }), update: vi.fn() },
     notification: { create: vi.fn() },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_id' }) },
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
   return {
@@ -196,7 +198,7 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
     expect(json.ok).toBe(true)
     expect(mockDb.latePunchQueue.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'lp_1', status: 'PENDING' },
+        where: { id: 'lp_1', companyId: 'comp_1', employeeId: 'emp_1', status: 'PENDING' },
         data: expect.objectContaining({
           status: 'REJECTED',
           rejectReason: 'Not valid punch',
@@ -253,7 +255,7 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
 
     expect(mockDb.latePunchQueue.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'lp_1', status: 'PENDING' },
+        where: { id: 'lp_1', companyId: 'comp_1', employeeId: 'emp_1', status: 'PENDING' },
         data: expect.objectContaining({
           status: 'APPROVED',
           resolvedById: 'hr_user',
@@ -285,6 +287,7 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
     mockDb.company.findFirst.mockResolvedValue({ id: 'comp_1' })
     mockDb.companyPayRule.findUnique.mockResolvedValue({
       companyId: 'comp_1',
+      workingDaysBasis: 'CALENDAR',
       standardDays: 30,
       otMultiplier: new Prisma.Decimal('1.5'),
       pfRate: new Prisma.Decimal('0.12'),
@@ -294,6 +297,12 @@ describe('2.5 Late Biometric Punch Queue & Payroll Adjustments', () => {
     mockDb.employee.findMany.mockResolvedValue([
       {
         id: 'emp_1',
+        status: 'ACTIVE',
+        joinedAt: new Date('2025-01-01T00:00:00Z'),
+        exitDate: null,
+        assignments: [{ companyId: 'comp_1', isActive: true, endedAt: null }],
+        salaryStructures: [],
+        salaryRevisions: [],
         employeeCode: 'EMP001',
         userId: 'user_1',
         departmentId: 'dept_1',

@@ -9,7 +9,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { fmtDate, fmtMoney, PAYROLL_STATUS } from '@/lib/constants'
 import { ArrowLeft, Download } from 'lucide-react'
 import { PrintButton } from './print-button'
-import { loadPayslipRecord } from '@/lib/payroll/payslip-doc'
+import { loadPayslipRecord, mapPayslipData } from '@/lib/payroll/payslip-doc'
 
 const MONTH_NAMES = [
   'January',
@@ -58,9 +58,23 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
   if (role === 'SUPER_ADMIN') {
     isAuthorized = true
   } else if (role === 'COMPANY_ADMIN') {
-    const empCompanyIds = payslip.employee.assignments.map((a) => a.companyId)
-    if (administeredCompanyIds && empCompanyIds.some((cid: string) => administeredCompanyIds.includes(cid))) {
-      isAuthorized = true
+    const runCompanyId =
+      'run' in payslip &&
+      payslip.run &&
+      typeof payslip.run === 'object' &&
+      'companyId' in payslip.run &&
+      typeof payslip.run.companyId === 'string'
+        ? payslip.run.companyId
+        : null
+    if (runCompanyId) {
+      if (administeredCompanyIds && administeredCompanyIds.includes(runCompanyId)) {
+        isAuthorized = true
+      }
+    } else {
+      const empCompanyIds = payslip.employee.assignments.map((a) => a.companyId)
+      if (administeredCompanyIds && empCompanyIds.some((cid: string) => administeredCompanyIds.includes(cid))) {
+        isAuthorized = true
+      }
     }
   } else if (isOwner) {
     isAuthorized = true
@@ -77,17 +91,12 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
     }
   }
 
-  const basic = payslip.basic != null ? Number(payslip.basic) : null
-  const allowances = payslip.allowances != null ? Number(payslip.allowances) : null
-  const grossEarnings = 'gross' in payslip ? Number(payslip.gross) : (basic ?? 0) + (allowances ?? 0)
-  const deductions = Number(payslip.deductions)
-  const netPay = Number(payslip.netPay)
-  const daysPaid = 'daysPaid' in payslip ? Number(payslip.daysPaid ?? 30) : 30
-  const lopDays = 'lopDays' in payslip ? Number(payslip.lopDays ?? 0) : 0
-
-  const primaryAssignment =
-    payslip.employee.assignments.find((a) => a.isPrimary) || payslip.employee.assignments[0]
-  const company = primaryAssignment?.company
+  const data = mapPayslipData(payslip)
+  const earnings = data.items.filter((i) => i.type === 'EARNING')
+  const deductions = data.items.filter((i) => i.type === 'DEDUCTION')
+  const isLegacySingleDeduction =
+    deductions.length === 1 && deductions[0].name === 'Deductions' && deductions[0].category === 'OTHER'
+  const company = data.company
 
   return (
     <div className="space-y-4 max-w-3xl mx-auto">
@@ -167,7 +176,7 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Designation</p>
-              <p className="font-medium text-foreground">{primaryAssignment?.designation || 'Staff'}</p>
+              <p className="font-medium text-foreground">{data.employee.designation || 'Staff'}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Company</p>
@@ -175,16 +184,16 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Days Paid</p>
-              <p className="font-medium text-foreground tabular-nums">{daysPaid} Days</p>
+              <p className="font-medium text-foreground tabular-nums">{data.attendance.daysPaid} Days</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Loss of Pay (LOP)</p>
-              <p className="font-medium text-foreground tabular-nums">{lopDays} Days</p>
+              <p className="font-medium text-foreground tabular-nums">{data.attendance.lopDays} Days</p>
             </div>
           </div>
 
           {/* Financial Breakdown Table */}
-          <div className="border rounded-md overflow-hidden">
+          <div className="border rounded-md overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-muted text-left font-medium">
                 <tr>
@@ -193,25 +202,62 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
                 </tr>
               </thead>
               <tbody className="divide-y">
-                <tr>
-                  <td className="p-3 font-medium">Basic Salary</td>
-                  <td className="p-3 text-right font-medium tabular-nums">{fmtMoney(basic)}</td>
-                </tr>
-                <tr>
-                  <td className="p-3">Allowances</td>
-                  <td className="p-3 text-right tabular-nums">{allowances != null ? fmtMoney(allowances) : '-'}</td>
-                </tr>
-                <tr className="bg-muted/10 font-medium">
+                {earnings.map((item, idx) => (
+                  <tr key={`earn-${idx}`} className="break-inside-avoid">
+                    <td className={`p-3 break-words${item.category === 'BASIC' ? ' font-medium' : ''}`}>
+                      <span>{item.name}</span>
+                      {item.category === 'ADJUSTMENT' && (
+                        <span className="ml-2 inline-block text-xs text-muted-foreground">
+                          (Adjustment · Addition)
+                        </span>
+                      )}
+                    </td>
+                    <td className={`p-3 text-right whitespace-nowrap tabular-nums${item.category === 'BASIC' ? ' font-medium' : ''}`}>
+                      {fmtMoney(item.amount)}
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-muted/10 font-medium break-inside-avoid">
                   <td className="p-3">Gross Earnings</td>
-                  <td className="p-3 text-right tabular-nums">{fmtMoney(grossEarnings)}</td>
+                  <td className="p-3 text-right whitespace-nowrap tabular-nums">{fmtMoney(data.gross)}</td>
                 </tr>
-                <tr>
-                  <td className="p-3 text-destructive">Deductions</td>
-                  <td className="p-3 text-right text-destructive tabular-nums">{fmtMoney(deductions)}</td>
-                </tr>
-                <tr className="bg-muted/40 font-bold text-base border-t-2">
+                {isLegacySingleDeduction ? (
+                  <tr className="break-inside-avoid">
+                    <td className="p-3 text-destructive">Deductions</td>
+                    <td className="p-3 text-right whitespace-nowrap text-destructive tabular-nums">
+                      {fmtMoney(data.totalDeductions)}
+                    </td>
+                  </tr>
+                ) : (
+                  <>
+                    {deductions.map((item, idx) => (
+                      <tr key={`ded-${idx}`} className="break-inside-avoid">
+                        <td className="p-3 text-destructive break-words">
+                          <span>{item.name}</span>
+                          {item.category === 'ADJUSTMENT' && (
+                            <span className="ml-2 inline-block text-xs text-muted-foreground">
+                              (Adjustment · Deduction)
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3 text-right whitespace-nowrap text-destructive tabular-nums">
+                          {fmtMoney(item.amount)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-muted/10 font-medium break-inside-avoid">
+                      <td className="p-3 text-destructive">Total Deductions</td>
+                      <td className="p-3 text-right whitespace-nowrap text-destructive tabular-nums">
+                        {fmtMoney(data.totalDeductions)}
+                      </td>
+                    </tr>
+                  </>
+                )}
+                <tr className="bg-muted/40 font-bold text-base border-t-2 break-inside-avoid">
                   <td className="p-3">Net Pay</td>
-                  <td className="p-3 text-right text-foreground tabular-nums">{fmtMoney(netPay)}</td>
+                  <td className="p-3 text-right whitespace-nowrap text-foreground tabular-nums">
+                    {fmtMoney(data.netPay)}
+                  </td>
                 </tr>
               </tbody>
             </table>

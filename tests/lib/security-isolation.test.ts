@@ -31,14 +31,40 @@ const { mockDb, mockRateMap, getAuthContext, setAuthContext } = vi.hoisted(() =>
         return { count: 0 }
       }),
     },
-    $executeRaw: vi.fn(async (_strings: TemplateStringsArray, key: string, resetAt: Date, now: Date) => {
-      const existing = rateMap.get(key)
-      if (!existing || existing.resetAt <= now) {
-        rateMap.set(key, { count: 1, resetAt })
-      } else {
-        existing.count += 1
+    $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join(' ')
+      if (sql.includes('pg_advisory_xact_lock')) {
+        return 0
       }
-      return 1
+      if (sql.includes('set_config')) {
+        return 1
+      }
+      if (sql.includes('LoginRateLimit')) {
+        const [key, resetAt, now] = values as [string, Date, Date]
+        const existing = rateMap.get(key)
+        if (!existing || existing.resetAt <= now) {
+          rateMap.set(key, { count: 1, resetAt })
+        } else {
+          existing.count += 1
+        }
+        return 1
+      }
+      throw new Error(`Unexpected $executeRaw SQL in security-isolation.test.ts: ${sql}`)
+    }),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join(' ')
+      if (sql.includes("current_setting('lock_timeout')")) {
+        return [{ lockTimeout: '5000ms' }]
+      }
+      if (sql.includes('FROM "EmployeeCompanyAssignment"')) {
+        return []
+      }
+      if (sql.includes('FROM "PayrollRun"') && sql.includes('FOR UPDATE')) {
+        const runId = values[0] as string
+        const run = await db.payrollRun.findUnique({ where: { id: runId } })
+        return run ? [run] : []
+      }
+      throw new Error(`Unexpected $queryRaw SQL in security-isolation.test.ts: ${sql}`)
     }),
     user: {
       findUnique: vi.fn(),

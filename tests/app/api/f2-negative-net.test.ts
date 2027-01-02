@@ -66,6 +66,22 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
     },
+    $executeRaw: vi.fn(async (strings: TemplateStringsArray) => {
+      const sql = strings.join(' ')
+      if (sql.includes('pg_advisory_xact_lock')) return 0
+      if (sql.includes('set_config')) return 1
+      throw new Error(`Unexpected $executeRaw SQL in f2-negative-net.test.ts: ${sql}`)
+    }),
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+      const sql = strings.join(' ')
+      if (sql.includes("current_setting('lock_timeout')")) {
+        return [{ lockTimeout: '5000ms' }]
+      }
+      if (sql.includes('FROM "EmployeeCompanyAssignment"')) {
+        return []
+      }
+      throw new Error(`Unexpected $queryRaw SQL in f2-negative-net.test.ts: ${sql}`)
+    }),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 

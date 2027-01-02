@@ -1,3 +1,6 @@
+import * as audit from '@/lib/audit'
+import { POST as previewLeave } from '@/app/api/leaves/preview/route'
+import { contend } from './opt04j-contention'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Prisma, PrismaClient } from '@prisma/client'
 
@@ -669,5 +672,184 @@ describe.skipIf(!hasIsolatedTestDb)('L02 + L03 + L04 Integration (unihr_test)', 
     const recon = await reconcileLeaveBalanceLedger({ companyId: cfComp.id, year: 2026 })
     expect(recon.mismatches).toEqual([])
     expect(recon.matched).toBe(1)
+  })
+
+  const asEmployee = () => {
+    authState.current = { userId: empUserId, role: 'EMPLOYEE', employeeId: empId, email: '', name: '' }
+  }
+  async function makeReservedType(label: string) {
+    const lt = await prisma.leaveType.create({ data: {
+      companyId: compId, name: label + suffix, daysPerYear: 12,
+      isEncashable: true, isCarryForwardEligible: true,
+    } })
+    await prisma.leaveBalance.create({ data: {
+      employeeId: empId, leaveTypeId: lt.id, year: 2026, credited: '3.00', encashed: '0.50', lapsed: '0.50',
+    } })
+    return lt.id
+  }
+
+  it('FIN-29 rejects malformed, empty, duplicate and outside-range years', async () => {
+    asEmployee()
+    for (const year of ['2026abc', '', '2026.1', '2026&year=2027', '1999', '2101']) {
+      expect((await getLeaveBalance(makeReq('http://localhost/api/leaves/balance?year=' + year, 'GET'))).status).toBe(400)
+    }
+  })
+
+  it('FIN-45 denies inactive employees with an active assignment', async () => {
+    asEmployee()
+    const leaveTypeId = await makeReservedType('Inactive')
+    await prisma.employee.update({ where: { id: empId }, data: { status: 'INACTIVE' } })
+    try {
+      const res = await postEncashment(makeReq('http://localhost/api/leave/encashment', 'POST', {
+        leaveTypeId, days: 1, reason: 'Inactive employee',
+      }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toMatch(/active employee/i)
+      expect(await prisma.leaveEncashmentRequest.count({ where: { leaveTypeId } })).toBe(0)
+    } finally {
+      await prisma.employee.update({ where: { id: empId }, data: { status: 'ACTIVE' } })
+    }
+  })
+
+  it('FIN-13 reserves pending days in preview, apply, approval and balance until rejection', async () => {
+    asEmployee()
+    const leaveTypeId = await makeReservedType('Reserved')
+    const dates = { leaveTypeId, startDate: '2027-02-09', endDate: '2027-02-09' }
+    const reservation = await postEncashment(makeReq('http://localhost/api/leave/encashment', 'POST', {
+      leaveTypeId, days: 1.5, reason: 'Reserve fractional days',
+    }))
+    expect(reservation.status).toBe(201)
+    const { id } = (await reservation.json()).data
+    const balance = async () => {
+      const res = await getLeaveBalance(makeReq('http://localhost/api/leaves/balance?year=2026', 'GET'))
+      return (await res.json()).data.find((r: { leaveTypeId: string }) => r.leaveTypeId === leaveTypeId)
+    }
+    expect(await balance()).toMatchObject({ encashed: '0.50', lapsed: '0.50', available: '0.50' })
+    const preview = await previewLeave(makeReq('http://localhost/api/leaves/preview', 'POST', dates))
+    expect((await preview.json()).data).toMatchObject({ availableBalance: '0.50', isOverdrawn: true })
+    const apply = await postLeave(makeReq('http://localhost/api/leaves', 'POST', { ...dates, reason: 'Reserved' }))
+    expect(apply.status).toBe(400)
+    const legacy = await prisma.leaveRequest.create({ data: {
+      leaveTypeId, employeeId: empId, startDate: new Date(dates.startDate), endDate: new Date(dates.endDate),
+      deductibleDays: 1, status: 'PENDING', reason: 'Pre-existing request',
+    } })
+    authState.current = { userId: saUserId, role: 'SUPER_ADMIN', employeeId: null, email: '', name: '' }
+    const approve = () => patchLeave(makeReq('http://localhost/api/leaves/' + legacy.id, 'PATCH', {
+      status: 'APPROVED',
+    }), { params: Promise.resolve({ id: legacy.id }) })
+    expect((await approve()).status).toBe(400)
+    expect((await prisma.leaveRequest.findUniqueOrThrow({ where: { id: legacy.id } })).status).toBe('PENDING')
+    const reject = await patchEncashment(makeReq('http://localhost/api/leave/encashment/' + id, 'PATCH', {
+      action: 'REJECT', comment: 'Release reservation',
+    }), { params: Promise.resolve({ id }) })
+    expect(reject.status).toBe(200)
+    expect((await approve()).status).toBe(200)
+    asEmployee()
+    expect(await balance()).toMatchObject({ used: '1.00', available: '1.00' })
+  })
+
+  it('FIN-13 carry-forward waits for a reservation and only moves unreserved days', async () => {
+    const leaveTypeId = await makeReservedType('Carry')
+    authState.current = { userId: saUserId, role: 'SUPER_ADMIN', employeeId: null, email: '', name: '' }
+    const { blocked, response } = await contend(async tx => {
+      const key = 'leave_emp_' + empId + '_' + compId
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`
+      await tx.leaveEncashmentRequest.create({ data: {
+        employeeId: empId, companyId: compId, leaveTypeId, year: 2026, days: '1.50', reason: 'CF reservation',
+      } })
+    }, () => runCarryForward(makeReq('http://localhost/api/leave/carry-forward', 'POST', {
+      companyId: compId, year: 2026, month: 8,
+    })))
+    expect(response.status).toBe(200)
+    expect(blocked).toBe(true)
+    const bal = await prisma.leaveBalance.findFirstOrThrow({ where: { employeeId: empId, leaveTypeId } })
+    expect(bal.carriedForward.toFixed(2)).toBe('0.50')
+    expect(bal.credited.toFixed(2)).toBe('2.50')
+  })
+
+  it('FIN-13 encashment waits for concurrent leave and cannot spend the same day', async () => {
+    asEmployee()
+    const leaveTypeId = await makeReservedType('Wait')
+    const { blocked, response } = await contend(async tx => {
+      const key = 'leave_emp_' + empId + '_' + compId
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`
+      await tx.leaveRequest.create({ data: {
+        employeeId: empId, leaveTypeId, startDate: new Date('2027-02-17'), endDate: new Date('2027-02-17'),
+        status: 'PENDING', deductibleDays: 1, reason: 'Concurrent application',
+      } })
+    }, () => postEncashment(makeReq('http://localhost/api/leave/encashment', 'POST', {
+      leaveTypeId, days: 1.5, reason: 'Racing reservation',
+    })))
+    expect(blocked).toBe(true)
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toMatch(/Available: 1.00/)
+    expect(await prisma.leaveEncashmentRequest.count({ where: { leaveTypeId } })).toBe(0)
+  })
+
+  it('FIN-13 approval converts only its own reservation and isolates other years', async () => {
+    asEmployee()
+    const leaveTypeId = await makeReservedType('Convert')
+    await prisma.leaveEncashmentRequest.create({ data: {
+      employeeId: empId, companyId: compId, leaveTypeId, year: 2025, days: '2.00', reason: 'Earlier year',
+    } })
+    const submit = (days: number) => postEncashment(makeReq('http://localhost/api/leave/encashment', 'POST', {
+      leaveTypeId, days, reason: 'Two concurrent reservations',
+    }))
+    const first = await submit(1.5)
+    expect(first.status).toBe(201)
+    expect((await submit(0.5)).status).toBe(201)
+    const { id } = (await first.json()).data
+    authState.current = { userId: saUserId, role: 'SUPER_ADMIN', employeeId: null, email: '', name: '' }
+    const approved = await patchEncashment(makeReq('http://localhost/api/leave/encashment/' + id, 'PATCH', {
+      action: 'APPROVE',
+    }), { params: Promise.resolve({ id }) })
+    expect(approved.status).toBe(200)
+    asEmployee()
+    const result = await getLeaveBalance(makeReq('http://localhost/api/leaves/balance?year=2026', 'GET'))
+    const row = (await result.json()).data.find((r: { leaveTypeId: string }) => r.leaveTypeId === leaveTypeId)
+    expect(row).toMatchObject({ encashed: '2.00', pendingEncashment: '0.50', pending: '0.00', available: '0.00' })
+  })
+
+  it('FIN-39 rollback on second pair audit failure, retry and dry-run preserve one audit per credit', async () => {
+    authState.current = { userId: saUserId, role: 'SUPER_ADMIN', employeeId: null, email: '', name: '' }
+    const ids = [await makeReservedType('AuditA'), await makeReservedType('AuditB')]
+    const run = (dryRun = false) => runCarryForward(makeReq('http://localhost/api/leave/carry-forward', 'POST', {
+      companyId: compId, year: 2026, month: 9, dryRun,
+    }))
+    const ledger = () => prisma.leaveAccrualLedger.findMany({ where: {
+      companyId: compId, leaveTypeId: { in: ids }, year: 2026, month: 9, entryType: 'CARRY_FORWARD',
+    } })
+    expect((await run(true)).status).toBe(200)
+    expect(await ledger()).toHaveLength(0)
+    const original = audit.logAudit
+    let attempts = 0
+    const spy = vi.spyOn(audit, 'logAudit').mockImplementation(async (...args) => {
+      const result = await original(...args)
+      const meta = args[5] as { leaveTypeId?: string }
+      if (args[2] === 'LEAVE_CARRY_FORWARD_CREDIT' && ids.includes(meta.leaveTypeId ?? '') && ++attempts === 2) {
+        throw new Error('FIN39_INJECTED_ROLLBACK')
+      }
+      return result
+    })
+    try {
+      expect((await run()).status).toBe(500)
+    } finally {
+      spy.mockRestore()
+    }
+    const first = await ledger()
+    expect(first).toHaveLength(1)
+    const failedId = ids.find(id => id !== first[0].leaveTypeId)!
+    const untouched = await prisma.leaveBalance.findFirstOrThrow({ where: { leaveTypeId: failedId } })
+    expect(untouched.credited.toFixed(2)).toBe('3.00')
+    expect(untouched.carriedForward.toFixed(2)).toBe('0.00')
+    const logs = async () => (await prisma.auditLog.findMany({ where: {
+      companyId: compId, userId: saUserId, action: 'LEAVE_CARRY_FORWARD_CREDIT',
+    } })).filter(row => ids.includes(JSON.parse(row.meta!).leaveTypeId))
+    expect((await logs()).map(row => row.entityId)).toEqual([first[0].id])
+    expect((await run()).status).toBe(200)
+    expect((await run()).status).toBe(200)
+    const committed = await ledger()
+    expect(committed).toHaveLength(2)
+    expect((await logs()).map(row => row.entityId).sort()).toEqual(committed.map(row => row.id).sort())
   })
 })

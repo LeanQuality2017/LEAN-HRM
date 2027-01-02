@@ -113,11 +113,10 @@ describe.skipIf(!TEST_DB_URL)(
     const pastStart = new Date('2025-01-01T00:00:00.000Z')
     const pastEnd = new Date('2025-12-31T00:00:00.000Z')
     const activeStart = new Date('2026-01-01T00:00:00.000Z')
-    const activeEndBeforeFuture = new Date('2026-12-31T00:00:00.000Z')
-    const futureStart = (() => {
-      const d = new Date()
-      return new Date(Date.UTC(d.getUTCFullYear() + 1, 0, 1))
-    })()
+    // Keep the scheduled version safely in the future across timezone and year boundaries.
+    const now = new Date()
+    const futureStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 12, 1))
+    const activeEndBeforeFuture = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 12, 0))
 
     beforeAll(async () => {
       compACode = `EA_${suffix}`.slice(0, 16)

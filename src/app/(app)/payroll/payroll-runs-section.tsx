@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dialog'
 import { toast } from '@/hooks/use-toast'
 import { fmtMoney, PAYROLL_PAYMENT_MODES, PAYROLL_REASON_MIN, type PayrollPaymentMode } from '@/lib/constants'
-import { AlertTriangle, RotateCcw, CheckCircle2, Loader2, Play } from 'lucide-react'
+import { AlertTriangle, RotateCcw, CheckCircle2, Loader2, Play, RefreshCw } from 'lucide-react'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -81,6 +81,9 @@ export function PayrollRunsSection({
   const router = useRouter()
   const [resolvedExceptionKeys, setResolvedExceptionKeys] = useState<Record<string, boolean>>({})
   const [loadingRunId, setLoadingRunId] = useState<string | null>(null)
+  const [recalcDialogOpen, setRecalcDialogOpen] = useState<Record<string, boolean>>({})
+  const [recalcError, setRecalcError] = useState<Record<string, string | null>>({})
+  const recalcInFlightRef = useRef<string | null>(null)
   const [revertDialogOpen, setRevertDialogOpen] = useState<Record<string, boolean>>({})
   const [revertReasons, setRevertReasons] = useState<Record<string, string>>({})
   const [resolvingKey, setResolvingKey] = useState<string | null>(null)
@@ -193,6 +196,54 @@ export function PayrollRunsSection({
     }
   }
 
+  // Recalculate a DRAFT run atomically from authoritative current inputs
+  async function handleRecalculate(runId: string) {
+    if (recalcInFlightRef.current) return
+    recalcInFlightRef.current = runId
+    setRecalcError((prev) => ({ ...prev, [runId]: null }))
+    setLoadingRunId(runId)
+    try {
+      const res = await fetch(`/api/payroll/${runId}/recalculate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      })
+      const json = (await res.json()) as {
+        error?: string
+        data?: {
+          recalculatedCount?: number
+          createdCount?: number
+          removedCount?: number
+          manualLinesPreserved?: number
+        }
+      }
+      if (!res.ok) {
+        const msg = json.error || 'Recalculation failed'
+        setRecalcError((prev) => ({ ...prev, [runId]: msg }))
+        toast({ title: 'Recalculation failed', description: msg, variant: 'destructive' })
+      } else {
+        const d = json.data
+        const parts: string[] = []
+        if (d?.recalculatedCount) parts.push(`${d.recalculatedCount} updated`)
+        if (d?.createdCount) parts.push(`${d.createdCount} added`)
+        if (d?.removedCount) parts.push(`${d.removedCount} removed`)
+        if (d?.manualLinesPreserved) parts.push(`${d.manualLinesPreserved} manual preserved`)
+        toast({
+          title: 'Draft payroll recalculated',
+          description: parts.length > 0 ? parts.join(', ') + '.' : 'Totals refreshed from current inputs.',
+        })
+        setRecalcDialogOpen((prev) => ({ ...prev, [runId]: false }))
+        router.refresh()
+      }
+    } catch {
+      const msg = 'Network error recalculating draft payroll'
+      setRecalcError((prev) => ({ ...prev, [runId]: msg }))
+      toast({ title: 'Error', description: msg, variant: 'destructive' })
+    } finally {
+      recalcInFlightRef.current = null
+      setLoadingRunId(null)
+    }
+  }
+
   // F2: Revert a processed run
   async function handleRevert(runId: string) {
     const reason = revertReasons[runId] || ''
@@ -279,6 +330,7 @@ export function PayrollRunsSection({
           const isDraft = run.status === 'DRAFT'
           const isLocked = run.status === 'LOCKED'
           const isProcessed = run.status === 'PROCESSED'
+          const canRecalculate = (isSuperAdmin || isCompanyAdmin) && isDraft
           const canRevert = (isSuperAdmin || isCompanyAdmin) && (isLocked || isProcessed)
 
           return (
@@ -309,6 +361,66 @@ export function PayrollRunsSection({
 
                   {/* Actions for Run */}
                   <div className="flex items-center gap-2 flex-wrap">
+                    {canRecalculate && (
+                      <Dialog
+                        open={recalcDialogOpen[run.id] || false}
+                        onOpenChange={(open) => {
+                          setRecalcDialogOpen((prev) => ({ ...prev, [run.id]: open }))
+                          if (!open) setRecalcError((prev) => ({ ...prev, [run.id]: null }))
+                        }}
+                      >
+                        <DialogTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={loadingRunId === run.id}
+                            className="min-h-11 text-xs"
+                          >
+                            {loadingRunId === run.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                            ) : (
+                              <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                            )}
+                            Recalculate
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent className="sm:max-w-sm">
+                          <DialogHeader>
+                            <DialogTitle>Recalculate Draft Payroll</DialogTitle>
+                            <DialogDescription>
+                              Recalculate {run.companyName} ({MONTHS[run.month - 1]} {run.year}) from current attendance, leave, salary, and pending adjustments. Authorized manual line overrides will be preserved.
+                            </DialogDescription>
+                          </DialogHeader>
+                          {recalcError[run.id] && (
+                            <p role="alert" aria-live="polite" className="text-xs font-medium text-destructive">
+                              {recalcError[run.id]}
+                            </p>
+                          )}
+                          <DialogFooter className="gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => setRecalcDialogOpen((prev) => ({ ...prev, [run.id]: false }))}
+                              disabled={loadingRunId === run.id}
+                              className="min-h-11 text-xs"
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              type="button"
+                              disabled={loadingRunId === run.id}
+                              onClick={() => void handleRecalculate(run.id)}
+                              className="min-h-11 text-xs"
+                            >
+                              {loadingRunId === run.id && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />}
+                              Confirm Recalculate
+                            </Button>
+                          </DialogFooter>
+                        </DialogContent>
+                      </Dialog>
+                    )}
+
                     {(isDraft || isLocked) && (
                       <Button
                         type="button"

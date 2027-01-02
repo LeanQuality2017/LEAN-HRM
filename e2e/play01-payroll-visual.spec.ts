@@ -540,9 +540,9 @@ test.describe.serial('PLAY-01 Complete Payroll Visual Walkthrough', () => {
       await expect(sDrawer).toBeVisible()
       await pauseToObserve(page, 1000)
 
-      // 24 (partial): inline BASIC validation error
-      await sDrawer.getByRole('button', { name: 'Save Draft' }).click()
-      await expect(sDrawer.getByText(/positive Basic Salary/i).first()).toBeVisible()
+      // 24 (partial): inline BASIC validation error (triggered on Submit for Approval; Save Draft allows incomplete drafts)
+      await sDrawer.getByRole('button', { name: 'Submit for Approval' }).click()
+      await expect(sDrawer.getByRole('alert').filter({ hasText: /positive Basic Salary/i }).first()).toBeVisible()
       await pauseToObserve(page, 1200)
       await saveShot(page, '24-basic-validation-error')
 

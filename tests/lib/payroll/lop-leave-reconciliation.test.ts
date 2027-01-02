@@ -608,8 +608,11 @@ describe('Phase 08B.1 — Cross-company leave isolation', () => {
       })
     )
     const callArg = mockTx.leaveRequest.findMany.mock.calls[0][0]
-    expect(callArg.where.startDate.lte.getTime()).toBeGreaterThan(periodEnd.getTime())
-    expect(callArg.where.endDate.gte.getTime()).toBeLessThan(periodStart.getTime())
+    expect(callArg.where.OR[0].startDate.lte.getTime()).toBeGreaterThan(periodEnd.getTime())
+    expect(callArg.where.OR[0].endDate.gte.getTime()).toBeLessThan(periodStart.getTime())
+    expect(callArg.where.OR[1].sandwichAttributedDates.hasSome).toEqual(
+      expect.arrayContaining(['2026-01-01', '2026-01-31'])
+    )
   })
 
   it('getUnresolvedAttendanceExceptions scopes approved leaves by leaveType.companyId', async () => {
@@ -675,6 +678,10 @@ describe('Phase 08B.1 — Cross-company leave isolation', () => {
       joinedAt: utc('2025-01-01T00:00:00.000Z'),
       exitDate,
       status: 'ACTIVE',
+      assignments: [
+        { companyId: 'comp_lqs', joinedAt: null, endedAt: exitDate, isActive: false },
+        { companyId: 'comp_lke', joinedAt: null, endedAt: null, isActive: true },
+      ],
       baseSalary: new Prisma.Decimal('31000.00'),
       salaryStructures: [],
       salaryRevisions: [],

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { businessDateKey, DEFAULT_TIMEZONE, toZonedParts } from '@/lib/shared/timezone'
 import { add, div, max, min, round, sub, toDecimal, ZERO } from './money'
 import { getLopDivisor } from './rate'
 
@@ -47,6 +48,8 @@ export interface ComputeLopOptions {
   month?: number
   year?: number
   totalWorkingDays?: Prisma.Decimal | number
+  /** Authoritative IANA company timezone used for date/period resolution (defaults to Asia/Kolkata). */
+  timeZone?: string
 }
 
 /**
@@ -59,9 +62,10 @@ export function computeLop(
   payRule: CompanyPayRuleInput,
   options?: ComputeLopOptions
 ): LopResult {
-  const now = new Date()
-  const month = options?.month ?? now.getUTCMonth() + 1
-  const year = options?.year ?? now.getUTCFullYear()
+  const timeZone = options?.timeZone || DEFAULT_TIMEZONE
+  const nowParts = toZonedParts(new Date().toISOString(), timeZone)
+  const month = options?.month ?? nowParts.month
+  const year = options?.year ?? nowParts.year
 
   // Calendar days in the payroll month (e.g., 28 in Feb, 30 in Apr, 31 in May)
   const calendarDaysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
@@ -82,34 +86,38 @@ export function computeLop(
   // Divisor for per-day calculations
   const lopDivisor = getLopDivisor(payRule, month, year)
 
-  // Calculate unworked calendar days due to mid-month join or exit
-  const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0))
-  const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
+  // Calculate unworked calendar days due to mid-month join or exit in company timezone
+  const mm = String(month).padStart(2, '0')
+  const dd = String(calendarDaysInMonth).padStart(2, '0')
+  const monthStartKey = `${year}-${mm}-01`
+  const monthEndKey = `${year}-${mm}-${dd}`
 
   let unworkedCalendarDays = ZERO
 
   const joinDateRaw = options?.employee?.joinedAt ?? options?.employee?.startDate
   if (joinDateRaw) {
-    const start = new Date(joinDateRaw)
-    if (start > monthEnd) {
+    const joinKey = businessDateKey(joinDateRaw, timeZone)
+    if (joinKey > monthEndKey) {
       // Not yet joined in this month
       unworkedCalendarDays = calendarDaysDecimal
-    } else if (start > monthStart) {
-      // Joined mid-month on day start.getUTCDate()
-      const daysBeforeJoin = start.getUTCDate() - 1
+    } else if (joinKey > monthStartKey) {
+      // Joined mid-month on local calendar day
+      const joinDay = Number(joinKey.slice(8, 10))
+      const daysBeforeJoin = joinDay - 1
       unworkedCalendarDays = add(unworkedCalendarDays, new Prisma.Decimal(daysBeforeJoin))
     }
   }
 
   const exitDateRaw = options?.employee?.exitDate ?? options?.employee?.resignedAt ?? options?.employee?.endDate
   if (exitDateRaw) {
-    const end = new Date(exitDateRaw)
-    if (end < monthStart) {
+    const exitKey = businessDateKey(exitDateRaw, timeZone)
+    if (exitKey < monthStartKey) {
       // Already exited before this month
       unworkedCalendarDays = calendarDaysDecimal
-    } else if (end < monthEnd) {
-      // Exited mid-month on day end.getUTCDate()
-      const daysAfterExit = calendarDaysInMonth - end.getUTCDate()
+    } else if (exitKey < monthEndKey) {
+      // Exited mid-month on local calendar day
+      const exitDay = Number(exitKey.slice(8, 10))
+      const daysAfterExit = calendarDaysInMonth - exitDay
       unworkedCalendarDays = add(unworkedCalendarDays, new Prisma.Decimal(daysAfterExit))
     }
   }

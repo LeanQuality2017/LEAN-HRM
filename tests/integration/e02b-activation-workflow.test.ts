@@ -4,7 +4,17 @@ const testUrl = process.env.TEST_DATABASE_URL?.trim()
 if (!testUrl) {
   throw new Error('TEST_DATABASE_URL environment variable is required for integration tests')
 }
+const originalEnvSnapshot = {
+  DATABASE_URL: process.env.DATABASE_URL,
+  EMAIL_ENABLED: process.env.EMAIL_ENABLED,
+  ENABLE_COMPANY_MAIL: process.env.ENABLE_COMPANY_MAIL,
+  COMPANY_MAIL_BACKGROUND_SYNC: process.env.COMPANY_MAIL_BACKGROUND_SYNC,
+  NEXTAUTH_URL: process.env.NEXTAUTH_URL,
+}
 process.env.DATABASE_URL = testUrl
+process.env.EMAIL_ENABLED = 'false'
+process.env.ENABLE_COMPANY_MAIL = 'false'
+process.env.COMPANY_MAIL_BACKGROUND_SYNC = 'false'
 
 let currentSession: { user: { id: string } } | null = null
 
@@ -49,6 +59,12 @@ describe('E02B Employee Account Activation & Approval Workflow (unihr_test)', ()
   const allEmpIds = [empActiveId, emp1Id, emp2Id, empBId]
 
   beforeAll(async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        throw new Error(`Unexpected outbound fetch in e02b-activation-workflow.test.ts: ${String(input)}`)
+      })
+    )
     const rows = (await db.$queryRawUnsafe(
       'SELECT current_database() AS db, current_user AS usr'
     )) as Array<{ db: string; usr: string }>
@@ -118,6 +134,11 @@ describe('E02B Employee Account Activation & Approval Workflow (unihr_test)', ()
     await resetLoginRateLimitDb(buildRateLimitKey('activate_get', '127.0.0.1'))
     await resetLoginRateLimitDb(buildRateLimitKey('activate_post', '127.0.0.1'))
     await db.$disconnect()
+    vi.unstubAllGlobals()
+    for (const [key, val] of Object.entries(originalEnvSnapshot)) {
+      if (val === undefined) delete process.env[key]
+      else process.env[key] = val
+    }
   })
 
   it('supports HR submission, blocks cross-company/active/duplicate requests, and enforces SUPER_ADMIN-only review with mandatory reason', async () => {
@@ -376,8 +397,10 @@ describe('E02B Employee Account Activation & Approval Workflow (unihr_test)', ()
       expect(row?.status).toBe('FAILED')
       expect(row?.tokenHash).toBe(hashInvitationToken(row?.tokenHash ?? '') ? row?.tokenHash : row?.tokenHash)
     } finally {
-      process.env.EMAIL_ENABLED = prevEnabled
+      if (prevEnabled === undefined) delete process.env.EMAIL_ENABLED
+      else process.env.EMAIL_ENABLED = prevEnabled
       if (prevKey !== undefined) process.env.RESEND_API_KEY = prevKey
+      else delete process.env.RESEND_API_KEY
     }
   })
 

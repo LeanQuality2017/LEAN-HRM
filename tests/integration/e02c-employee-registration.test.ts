@@ -1,6 +1,9 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
 import { PrismaClient } from '@prisma/client'
 import { ApiError } from '@/lib/api-auth'
+import { mockStorageRoot } from '@/lib/documents/mock-storage'
 
 const authState = vi.hoisted(() => ({
   current: {
@@ -405,6 +408,236 @@ describe.skipIf(!hasIsolatedTestDb)('E02C employee registration integration (uni
       { params: Promise.resolve({ id: created.data.id }) }
     )
     expect(delRes.status).toBe(200)
+  })
+
+  it('validates photo upload Content-Type, multipart boundary, and storage/auth guards with zero side effects', async () => {
+    const draftCode = `E2C-PH-${suffix}`.toUpperCase()
+    const draftEmail = `photo.guard.${suffix}@unihr.test`
+    const createRes = await createDraft(
+      new Request('http://localhost/api/employee-drafts', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentStep: 1,
+          data: { firstName: 'Photo', lastName: 'Guard', employeeCode: draftCode, officialEmail: draftEmail },
+        }),
+      })
+    )
+    expect(createRes.status).toBe(201)
+    const created = (await createRes.json()) as { data: { id: string; version: number } }
+    const draftId = created.data.id
+    createdDraftIds.push(draftId)
+    const photoUrl = `http://localhost/api/employee-drafts/${draftId}/photo`
+    const draftStorageDir = path.join(mockStorageRoot(), 'employee-photos', `draft-${draftId}`)
+    const initialAuditCount = await prisma.auditLog.count({
+      where: { OR: [{ entityId: draftId }, { userId: superAdminId }] },
+    })
+
+    // 1. Auth & storage guard order preserved before body parsing (even for JSON POST)
+    authState.current = { ...authState.current, role: 'HR' }
+    const deniedJsonRes = await uploadPhoto(
+      new Request(photoUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }),
+      { params: Promise.resolve({ id: draftId }) }
+    )
+    expect(deniedJsonRes.status).toBe(403)
+    authState.current = { ...authState.current, role: 'SUPER_ADMIN' }
+
+    const prevDisableMock = process.env.DISABLE_MOCK_STORAGE
+    process.env.DISABLE_MOCK_STORAGE = 'true'
+    try {
+      const storageOffRes = await uploadPhoto(
+        new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        }),
+        { params: Promise.resolve({ id: draftId }) }
+      )
+      expect(storageOffRes.status).toBe(503)
+    } finally {
+      if (prevDisableMock === undefined) {
+        delete process.env.DISABLE_MOCK_STORAGE
+      } else {
+        process.env.DISABLE_MOCK_STORAGE = prevDisableMock
+      }
+    }
+
+    // 2. Invalid Content-Type and malformed multipart bodies must return 400 (never 500 or leaked parser details)
+    const missingCtReq = new Request(photoUrl, { method: 'POST' })
+    expect(missingCtReq.headers.get('content-type')).toBeNull()
+
+    const missingFileFd = new FormData()
+    missingFileFd.set('expectedVersion', '1')
+
+    const invalidCases: Array<{ label: string; req: Request }> = [
+      {
+        label: 'JSON POST',
+        req: new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        }),
+      },
+      { label: 'Missing Content-Type', req: missingCtReq },
+      {
+        label: 'Unsupported text/plain',
+        req: new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'text/plain' },
+          body: 'hello',
+        }),
+      },
+      {
+        label: 'Unsupported application/x-www-form-urlencoded',
+        req: new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: 'expectedVersion=1',
+        }),
+      },
+      {
+        label: 'Spoofed media type multipart/form-data-evil',
+        req: new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'multipart/form-data-evil; boundary=abc' },
+          body: '--abc--\r\n',
+        }),
+      },
+      {
+        label: 'Malformed multipart missing boundary',
+        req: new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'multipart/form-data' },
+          body: '--x',
+        }),
+      },
+      {
+        label: 'Malformed multipart empty boundary',
+        req: new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'multipart/form-data; boundary=' },
+          body: '--x',
+        }),
+      },
+      {
+        label: 'Malformed multipart quoted empty boundary',
+        req: new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'multipart/form-data; boundary=""' },
+          body: '--x',
+        }),
+      },
+      {
+        label: 'Malformed multipart invalid boundary/body',
+        req: new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'multipart/form-data; boundary=invalid' },
+          body: 'not valid multipart',
+        }),
+      },
+      {
+        label: 'Malformed multipart xboundary lookalike',
+        req: new Request(photoUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'multipart/form-data; xboundary=abc' },
+          body: '--abc--\r\n',
+        }),
+      },
+      {
+        label: 'Valid multipart missing file',
+        req: new Request(photoUrl, { method: 'POST', body: missingFileFd }),
+      },
+    ]
+
+    for (const c of invalidCases) {
+      const res = await uploadPhoto(c.req, { params: Promise.resolve({ id: draftId }) })
+      const body = (await res.json()) as { error?: string }
+      expect(res.status, `${c.label} returned ${res.status} (${body.error ?? ''})`).toBe(400)
+      expect(body.error, `${c.label} missing error string`).toBeTruthy()
+      expect(body.error?.toLowerCase()).not.toContain('typeerror')
+      expect(body.error?.toLowerCase()).not.toContain('undici')
+      expect(body.error?.toLowerCase()).not.toContain('failed to parse')
+      expect(body.error?.toLowerCase()).not.toContain('content-type was not one of')
+    }
+
+    // Rejected payloads must leave DB, audits, and mock storage untouched
+    const unchanged = await prisma.employeeRegistrationDraft.findUnique({
+      where: { id: draftId },
+      select: { version: true, photoFileKey: true, photoMime: true, photoSize: true },
+    })
+    expect(unchanged).toEqual({
+      version: 1,
+      photoFileKey: null,
+      photoMime: null,
+      photoSize: null,
+    })
+    expect(
+      await prisma.auditLog.count({
+        where: { OR: [{ entityId: draftId }, { userId: superAdminId }] },
+      })
+    ).toBe(initialAuditCount)
+    expect(fs.existsSync(draftStorageDir)).toBe(false)
+
+    // 3. Non-parser exceptions from req.formData() must NOT be swallowed as 400
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const nonParserReq = new Request(photoUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'multipart/form-data; boundary=abc' },
+        body: '--abc--\r\n',
+      })
+      vi.spyOn(nonParserReq, 'formData').mockRejectedValue(new Error('boom-non-parser'))
+      const errRes = await uploadPhoto(nonParserReq, { params: Promise.resolve({ id: draftId }) })
+      const errJson = (await errRes.json()) as { error?: string }
+      expect(errRes.status).toBe(500)
+      expect(errJson.error).toBe('Internal server error')
+    } finally {
+      errSpy.mockRestore()
+    }
+
+    // 4. Valid multipart with quoted boundary + extra parameter and case-insensitive media type
+    const validPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 1, 2])
+    const boundary = '---opt04n4-quoted'
+    const head = Buffer.from(
+      `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="expectedVersion"\r\n\r\n1\r\n` +
+        `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="file"; filename="test.png"\r\n` +
+        `Content-Type: image/png\r\n\r\n`,
+      'utf8'
+    )
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8')
+    const rawMultipart = Buffer.concat([head, Buffer.from(validPng), tail])
+
+    const quotedRes = await uploadPhoto(
+      new Request(photoUrl, {
+        method: 'POST',
+        headers: { 'content-type': `MULTIPART/FORM-DATA; charset=utf-8; boundary="${boundary}"` },
+        body: rawMultipart,
+      }),
+      { params: Promise.resolve({ id: draftId }) }
+    )
+    expect(quotedRes.status).toBe(200)
+    const quotedJson = (await quotedRes.json()) as { data: { version: number; hasPhoto: boolean } }
+    expect(quotedJson.data.hasPhoto).toBe(true)
+    expect(quotedJson.data.version).toBe(2)
+
+    const previewRes = await previewPhoto(new Request(photoUrl), {
+      params: Promise.resolve({ id: draftId }),
+    })
+    expect(previewRes.status).toBe(200)
+    expect(previewRes.headers.get('content-type')).toBe('image/png')
+    const previewBytes = new Uint8Array(await previewRes.arrayBuffer())
+    expect(previewBytes).toEqual(validPng)
+
+    // Cleanup uploaded draft photo
+    const cleanupRes = await removePhoto(new Request(`${photoUrl}?expectedVersion=2`, { method: 'DELETE' }), {
+      params: Promise.resolve({ id: draftId }),
+    })
+    expect(cleanupRes.status).toBe(200)
   })
 
   it('atomically submits registration as inactive unprovisioned EMPLOYEE with no invitation and redacts audit values', async () => {

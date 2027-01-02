@@ -5,11 +5,24 @@
 export class PdfDocument {
   private width: number = 595.28
   private height: number = 841.89
-  private contentStream: string[] = []
+  private pages: string[][] = [[]]
 
   constructor(width = 595.28, height = 841.89) {
     this.width = width
     this.height = height
+  }
+
+  private get contentStream(): string[] {
+    return this.pages[this.pages.length - 1]
+  }
+
+  addPage(): this {
+    this.pages.push([])
+    return this
+  }
+
+  getPageCount(): number {
+    return this.pages.length
   }
 
   save(): this {
@@ -95,9 +108,6 @@ export class PdfDocument {
   }
 
   build(): Buffer {
-    const streamContent = this.contentStream.join('\n')
-    const streamBytes = Buffer.from(streamContent, 'utf-8')
-
     let body = '%PDF-1.4\n'
     const offsets: number[] = []
 
@@ -106,20 +116,34 @@ export class PdfDocument {
       body += str + '\n'
     }
 
+    // Object IDs: 1 = Catalog, 2 = Pages, 3 = Font F1, 4 = Font F2, then pairs of (Page, Contents)
+    const pageObjectIds: number[] = []
+    for (let i = 0; i < this.pages.length; i++) {
+      pageObjectIds.push(5 + i * 2)
+    }
+
     // 1: Catalog
     addObj('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj')
     // 2: Pages
-    addObj('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj')
-    // 3: Page definition
     addObj(
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.width} ${this.height}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj`
+      `2 0 obj\n<< /Type /Pages /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${this.pages.length} >>\nendobj`
     )
-    // 4: Contents stream
-    addObj(`4 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n${streamContent}\nendstream\nendobj`)
-    // 5: Font F1 (Helvetica)
-    addObj('5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj')
-    // 6: Font F2 (Helvetica-Bold)
-    addObj('6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj')
+    // 3: Font F1 (Helvetica)
+    addObj('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj')
+    // 4: Font F2 (Helvetica-Bold)
+    addObj('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj')
+
+    for (let i = 0; i < this.pages.length; i++) {
+      const pageObjId = 5 + i * 2
+      const contentObjId = pageObjId + 1
+      const streamContent = this.pages[i].join('\n')
+      const streamBytes = Buffer.from(streamContent, 'utf-8')
+
+      addObj(
+        `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.width} ${this.height}] /Contents ${contentObjId} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>\nendobj`
+      )
+      addObj(`${contentObjId} 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n${streamContent}\nendstream\nendobj`)
+    }
 
     const xrefOffset = Buffer.byteLength(body, 'utf-8')
     body += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`

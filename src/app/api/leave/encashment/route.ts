@@ -147,10 +147,17 @@ export async function POST(req: Request) {
         assertCompanyInScope(leaveType.companyId, administeredIds)
       }
 
-      if (typeof tx.$queryRaw === 'function') {
-        const lockKey = `encash_${targetEmployeeId}_${leaveType.companyId}`
-        await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))) AS _lock`
-      }
+      const lockKey = `leave_emp_${targetEmployeeId}_${leaveType.companyId}`
+      await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${lockKey}))) AS _lock`
+      // Recheck after waiting. Keep deactivation from racing the reservation.
+      const active = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT e.id FROM "Employee" e
+        JOIN "EmployeeCompanyAssignment" a ON a."employeeId" = e.id
+        WHERE e.id = ${targetEmployeeId} AND e.status = 'ACTIVE'
+          AND a."companyId" = ${leaveType.companyId} AND a."isActive"
+        FOR SHARE OF e, a
+      `
+      if (!active.length) throw new ApiError(400, 'Encashment requires an active employee and assignment')
 
       const [balance, pendingLeaves, pendingEncashments] = await Promise.all([
         tx.leaveBalance.findUnique({

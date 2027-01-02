@@ -1,3 +1,4 @@
+import { lockPayrollPeriod } from '@/lib/attendance/lock'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
@@ -110,29 +111,25 @@ export async function POST(req: Request) {
 
     const tz = company.timezone || DEFAULT_TIMEZONE
     const nowParts = toZonedParts(new Date().toISOString(), tz)
-    let targetMonth = nowParts.month
-    let targetYear = nowParts.year
-
-    const nonDraftRuns = await db.payrollRun.findMany({
-      where: {
-        companyId: body.companyId,
-        status: { in: [PAYROLL_STATUS.LOCKED, PAYROLL_STATUS.PROCESSED, PAYROLL_STATUS.PAID] },
-        OR: [
-          { year: { gt: nowParts.year } },
-          { year: nowParts.year, month: { gte: nowParts.month } },
-        ],
-      },
-      select: { month: true, year: true },
-    })
-    const lockedKeys = new Set(nonDraftRuns.map((r) => `${r.year}-${r.month}`))
-    while (lockedKeys.has(`${targetYear}-${targetMonth}`)) {
-      targetMonth = (targetMonth % 12) + 1
-      if (targetMonth === 1) targetYear += 1
-    }
-
     const amountDec = new Prisma.Decimal(body.amount)
 
     const created = await db.$transaction(async (tx) => {
+      let targetMonth = nowParts.month
+      let targetYear = nowParts.year
+      // Lock in calendar order, including months without a run yet.
+      for (;;) {
+        await lockPayrollPeriod(tx, body.companyId, targetYear, targetMonth)
+        const run = await tx.payrollRun.findUnique({
+          where: {
+            companyId_month_year: { companyId: body.companyId, month: targetMonth, year: targetYear },
+          },
+          select: { status: true },
+        })
+        if (!run || run.status === PAYROLL_STATUS.DRAFT) break
+        targetMonth = (targetMonth % 12) + 1
+        if (targetMonth === 1) targetYear += 1
+      }
+
       const adj = await tx.payrollAdjustment.create({
         data: {
           companyId: body.companyId,

@@ -2,7 +2,7 @@ import { db } from '@/lib/db'
 import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
 import { HR_ROLES, STAFF_ROLES, AUDIT_ACTIONS, ROLES } from '@/lib/constants'
 import { logAudit } from '@/lib/audit'
-import { utcDateKey } from '@/lib/shared/timezone'
+import { DEFAULT_TIMEZONE, utcDateKey } from '@/lib/shared/timezone'
 import { validateBody, holidayUpdateSchema } from '@/lib/validation'
 import { assertAttendanceNotLocked } from '@/lib/attendance/lock'
 import { evaluateCalendarChange } from '@/lib/calendar/safety'
@@ -46,8 +46,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(existing.companyId, scopedIds)
 
+    const company = await db.company.findUnique({
+      where: { id: existing.companyId },
+      select: { timezone: true },
+    })
+    const tz = company?.timezone || DEFAULT_TIMEZONE
+
     // Lock coverage: cannot edit holiday inside a locked month
-    await assertAttendanceNotLocked(existing.companyId, existing.date, db)
+    await assertAttendanceNotLocked(existing.companyId, existing.date, db, tz)
 
     const body = validateBody(holidayUpdateSchema, await req.json())
 
@@ -56,7 +62,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const dateKey = body.date.split('T')[0]
       newDate = new Date(`${dateKey}T00:00:00.000Z`)
 
-      await assertAttendanceNotLocked(existing.companyId, newDate, db)
+      await assertAttendanceNotLocked(existing.companyId, newDate, db, tz)
 
       const conflict = await db.holiday.findUnique({
         where: {
@@ -125,8 +131,14 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(existing.companyId, scopedIds)
 
+    const company = await db.company.findUnique({
+      where: { id: existing.companyId },
+      select: { timezone: true },
+    })
+    const tz = company?.timezone || DEFAULT_TIMEZONE
+
     // Lock coverage: cannot delete holiday inside a locked month
-    await assertAttendanceNotLocked(existing.companyId, existing.date, db)
+    await assertAttendanceNotLocked(existing.companyId, existing.date, db, tz)
 
     // L01 calendar change safety: removing a holiday inside an existing leave
     // request must be acknowledged first.

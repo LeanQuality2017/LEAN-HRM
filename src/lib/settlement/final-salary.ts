@@ -22,7 +22,9 @@ export class SettlementBlockedError extends Error {
 
 export type FinalSalaryEmployee = Prisma.EmployeeGetPayload<{
   include: {
-    assignments: { select: { companyId: true } }
+    assignments: {
+      select: { companyId: true; isActive: true; joinedAt: true; endedAt: true }
+    }
     salaryStructures: { include: { components: true } }
     salaryRevisions: true
     statutoryProfile: true
@@ -57,9 +59,17 @@ export async function computeFinalPeriodSalary(
   const monthEnd = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999))
   const monthEndDay = new Date(Date.UTC(year, month, 0, 0, 0, 0, 0))
 
+  const targetAssignment = employee.assignments.find((a) => a.companyId === company.id)
+  const effectiveJoinedAt = targetAssignment?.joinedAt ?? employee.joinedAt
+  const effectiveStatus =
+    targetAssignment?.endedAt != null ||
+    (employee.assignments.length > 1 && targetAssignment?.isActive && employee.status === 'INACTIVE')
+      ? 'ACTIVE'
+      : employee.status
+
   if (
     !isEmployedDuring(
-      { joinedAt: employee.joinedAt, exitDate, status: employee.status },
+      { joinedAt: effectiveJoinedAt, exitDate, status: effectiveStatus },
       monthStart,
       monthEnd
     )
@@ -92,13 +102,15 @@ export async function computeFinalPeriodSalary(
     )
   }
 
+  const timeZone = resolvedPayRule.timezone || company.timezone || 'Asia/Kolkata'
+
   const summary = await loadAttendanceSummary(tx, {
     employeeId: employee.id,
     companyId: company.id,
     monthStart,
     monthEnd,
-    timeZone: company.timezone || 'Asia/Kolkata',
-    joinedAt: employee.joinedAt,
+    timeZone,
+    joinedAt: effectiveJoinedAt,
     exitDate,
   })
 
@@ -118,8 +130,10 @@ export async function computeFinalPeriodSalary(
       companyId: company.id,
       month,
       year,
+      timeZone,
       employee: {
         ...employee,
+        joinedAt: effectiveJoinedAt,
         // The exit month is prorated from the settlement's last working date.
         exitDate,
       },

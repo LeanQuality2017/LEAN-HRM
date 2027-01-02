@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
-import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope } from '@/lib/api-auth'
+import { requireAuth, handle, ApiError, getScopedCompanyIds, assertCompanyInScope, parseJsonBody } from '@/lib/api-auth'
 import { AUDIT_ACTIONS, ROLES, STAFF_ROLES } from '@/lib/constants'
 import { validateBody, leaveTypeCreateSchema } from '@/lib/validation'
 import { logAudit } from '@/lib/audit'
@@ -53,7 +53,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   return handle(async () => {
     const auth = await requireAuth([ROLES.SUPER_ADMIN, ROLES.COMPANY_ADMIN])
-    const body = validateBody(leaveTypeCreateSchema, await req.json())
+    const body = validateBody(leaveTypeCreateSchema, await parseJsonBody(req))
 
     const scopedIds = await getScopedCompanyIds(auth)
     assertCompanyInScope(body.companyId, scopedIds)

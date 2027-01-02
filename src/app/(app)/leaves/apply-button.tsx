@@ -55,7 +55,7 @@ export interface LeaveTypeOption {
   id: string
   name: string
   isUnpaid?: boolean
-  available?: number
+  available?: string
 }
 
 export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[] }) {
@@ -73,7 +73,7 @@ export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[]
   const [previewLoading, setPreviewLoading] = useState(false)
 
   const selectedType = leaveTypes.find((lt) => lt.id === leaveTypeId)
-  const available = selectedType?.available ?? 0
+  const available = selectedType?.available ?? '0.00'
   const isUnpaid = selectedType?.isUnpaid ?? false
 
   // Calendar-aware preview. The same engine powers submission and approval, so
@@ -112,9 +112,7 @@ export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[]
   }, [leaveTypeId, startDate, endDate])
 
   let requestedDays = 0
-  if (preview) {
-    requestedDays = Number(preview.totalDeductibleDays)
-  } else if (startDate && endDate) {
+  if (!preview && startDate && endDate) {
     const s = new Date(startDate)
     const e = new Date(endDate)
     s.setHours(0, 0, 0, 0)
@@ -124,8 +122,10 @@ export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[]
     }
   }
 
-  const previewOverdrawn = preview ? preview.isOverdrawn : false
-  const isOverdrawn = Boolean(!isUnpaid && leaveTypeId && (preview ? previewOverdrawn : requestedDays > available))
+  // Until the server preview arrives the calendar estimate is always whole days.
+  const isOverdrawn = Boolean(!isUnpaid && leaveTypeId && (
+    preview ? preview.isOverdrawn : requestedDays > BigInt(available.split('.')[0])
+  ))
   const noWorkingDay = Boolean(preview && !preview.hasWorkingDay)
   const mixedBlocked = Boolean(preview?.mixedPolicyBlocked)
 
@@ -231,7 +231,7 @@ export function ApplyLeaveButton({ leaveTypes }: { leaveTypes: LeaveTypeOption[]
                 <SelectContent>
                   {leaveTypes.map((lt) => (
                     <SelectItem key={lt.id} value={lt.id}>
-                      {lt.name} {lt.isUnpaid ? '(Unpaid)' : `(${lt.available ?? 0} available)`}
+                      {lt.name} {lt.isUnpaid ? '(Unpaid)' : `(${lt.available ?? '0.00'} available)`}
                     </SelectItem>
                   ))}
                 </SelectContent>

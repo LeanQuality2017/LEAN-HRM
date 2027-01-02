@@ -28,6 +28,7 @@ import {
   lockEmployeeLifecycle,
   notifyLifecycleUsers,
 } from '@/lib/employees/lifecycle-service'
+import { handleBackdatedExitPayrollImpact } from '@/lib/payroll/backdated-exit'
 
 // PATCH /api/employees/[id]/lifecycle/resignations/[requestId]
 export async function PATCH(
@@ -65,7 +66,7 @@ export async function PATCH(
             },
           },
           exitRecord: {
-            select: { id: true, status: true, appliedAt: true },
+            select: { id: true, status: true, appliedAt: true, companyIds: true },
           },
         },
       })
@@ -379,6 +380,16 @@ export async function PATCH(
           where: { id: request.exitRecord.id },
           data: { actualLastWorkingDate: actualLwdObj },
         })
+        if (request.exitRecord.status === EXIT_STATUS.COMPLETED) {
+          const exitCompanyIds = extractCompanyIds(request.exitRecord.companyIds)
+          await handleBackdatedExitPayrollImpact(tx, {
+            employeeId: request.employee.id,
+            companyIds: exitCompanyIds.length > 0 ? exitCompanyIds : reqCompanyIds,
+            exitDate: actualLwdObj,
+            actorUserId: auth.userId,
+            trigger: 'RECORD_ACTUAL_LWD',
+          })
+        }
       }
 
       await logAudit(

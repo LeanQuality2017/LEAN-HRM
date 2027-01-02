@@ -113,7 +113,7 @@ export function assertFullAndFinalTransition(
   ) {
     throw new ApiError(
       400,
-      'Exit-month payroll run overlaps this settlement. SUPER_ADMIN overlap review is required before approval or payment.'
+      'Exit-month payroll overlaps this settlement. SUPER_ADMIN overlap review is required before approval or payment.'
     )
   }
 }

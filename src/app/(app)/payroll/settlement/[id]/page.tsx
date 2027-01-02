@@ -16,7 +16,7 @@ import {
   serializeFullAndFinalCase,
 } from '@/lib/settlement/view'
 import { computeFullAndFinalTotals } from '@/lib/settlement/totals'
-import { exitMonthPayrollPeriod } from '@/lib/settlement/period'
+import { refreshOverlapState } from '@/lib/settlement/case-service'
 import {
   fullAndFinalStatusClass,
   fullAndFinalStatusLabel,
@@ -142,23 +142,43 @@ export default async function SettlementDetailPage({
   const view = serializeFullAndFinalCase(row, auth.role)
   const status = row.status
 
-  const period = exitMonthPayrollPeriod(row.exitDate, row.company.timezone || 'Asia/Kolkata')
-  const overlapRun = await db.payrollRun.findUnique({
-    where: {
-      companyId_month_year: {
-        companyId: row.companyId,
-        month: period.month,
-        year: period.year,
-      },
-    },
-    select: { id: true, month: true, year: true, status: true },
-  })
+  let overlapRun: { id: string; month: number; year: number; status: string } | null = null
+  let isLegacyOverlap = false
+  let overlapOwnershipConflict: string | null = null
+  try {
+    const overlapState = await refreshOverlapState(db, {
+      id: row.id,
+      companyId: row.companyId,
+      employeeId: row.employeeId,
+      exitDate: row.exitDate,
+      overlapPayrollRunId: row.overlapPayrollRunId,
+      overlapReviewNote: row.overlapReviewNote,
+      overlapReviewedAt: row.overlapReviewedAt,
+      overlapReviewedById: row.overlapReviewedById,
+      company: row.company,
+    })
+    overlapRun = overlapState.run ?? overlapState.legacyPayroll
+    isLegacyOverlap = overlapState.run === null && overlapState.legacyPayroll !== null
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409) {
+      overlapOwnershipConflict = err.message
+    } else {
+      throw err
+    }
+  }
 
   const overlapReviewSatisfied =
-    overlapRun === null ||
-    (row.overlapPayrollRunId === overlapRun.id && row.overlapReviewedAt !== null)
-  const finalSalaryIncluded = row.salaryComputedAt !== null && overlapRun === null
-  const overlapPeriodLabel = `${MONTHS[period.month - 1]} ${period.year}`
+    overlapOwnershipConflict !== null
+      ? false
+      : overlapRun === null
+        ? true
+        : isLegacyOverlap
+          ? row.overlapPayrollRunId === null && row.overlapReviewedAt !== null
+          : row.overlapPayrollRunId === overlapRun.id && row.overlapReviewedAt !== null
+  const finalSalaryIncluded =
+    row.status === FULL_AND_FINAL_STATUS.APPROVED && row.finalSalaryIncluded === false
+      ? false
+      : row.salaryComputedAt !== null && overlapRun === null && overlapOwnershipConflict === null
 
   const totals = canViewAmounts
     ? computeFullAndFinalTotals(finalSalaryIncluded ? row.finalNet : null, row.lineItems)
@@ -265,6 +285,19 @@ export default async function SettlementDetailPage({
         </div>
       )}
 
+      {overlapOwnershipConflict && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
+          <div>
+            <p className="font-medium">Ambiguous legacy payroll ownership</p>
+            <p className="text-xs mt-0.5">{overlapOwnershipConflict}</p>
+          </div>
+        </div>
+      )}
+
       {overlapRun && (
         <div
           role={overlapReviewSatisfied ? 'status' : 'alert'}
@@ -281,7 +314,11 @@ export default async function SettlementDetailPage({
               <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
             )}
             <div>
-              <p className="font-medium">Exit-month payroll run detected</p>
+              <p className="font-medium">
+                {isLegacyOverlap
+                  ? 'Exit-month legacy payroll record detected'
+                  : 'Exit-month payroll run detected'}
+              </p>
               <p className="text-xs mt-0.5">
                 {MONTHS[overlapRun.month - 1]} {overlapRun.year} payroll is {overlapRun.status}.
                 The final-period salary is excluded from settlement totals so the same month is
@@ -301,12 +338,15 @@ export default async function SettlementDetailPage({
               {isSuperAdmin && view.overlapReviewNote && (
                 <p className="text-xs mt-1">Note: {view.overlapReviewNote}</p>
               )}
-              {row.overlapReviewedAt && view.overlapPayrollRunId !== overlapRun.id && (
-                <p className="text-xs mt-1 font-medium">
-                  The previously reviewed payroll run changed, so the earlier review no longer
-                  applies.
-                </p>
-              )}
+              {row.overlapReviewedAt &&
+                (isLegacyOverlap
+                  ? view.overlapPayrollRunId !== null
+                  : view.overlapPayrollRunId !== overlapRun.id) && (
+                  <p className="text-xs mt-1 font-medium">
+                    The previously reviewed payroll run changed, so the earlier review no longer
+                    applies.
+                  </p>
+                )}
             </div>
           </div>
         </div>
@@ -412,7 +452,7 @@ export default async function SettlementDetailPage({
                 {!finalSalaryIncluded && (
                   <p className="text-xs text-muted-foreground mt-2 flex items-start gap-1.5">
                     <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                    Final-period salary is not included because an exit-month payroll run exists.
+                    Final-period salary is not included because an exit-month payroll record exists.
                   </p>
                 )}
               </CardContent>
@@ -436,7 +476,13 @@ export default async function SettlementDetailPage({
               />
               <DetailRow
                 label="Exit-month payroll"
-                value={overlapRun ? 'Overlap review in progress' : 'No overlap'}
+                value={
+                  overlapOwnershipConflict
+                    ? 'Ownership review required'
+                    : overlapRun
+                      ? 'Overlap review in progress'
+                      : 'No overlap'
+                }
               />
               <DetailRow label="Settlement amounts" value="Visible to Super Admin only" />
               <p className="text-xs text-muted-foreground border-t border-border pt-2">

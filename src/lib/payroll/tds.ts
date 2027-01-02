@@ -1,3 +1,4 @@
+import { PayrollCalculationError } from './errors'
 import { Prisma } from '@prisma/client'
 import { TDS_CONFIG, TaxSlab } from './statutory-config'
 import { toDecimal, round, add, sub, mul, div, min, max, ZERO } from './money'
@@ -33,7 +34,7 @@ export interface ResolveFinancialYearInput {
  */
 export function resolveFinancialYear({ year, month }: ResolveFinancialYearInput): FinancialYear {
   if (month < 1 || month > 12) {
-    throw new Error(`Invalid month: ${month}. Month must be between 1 and 12.`)
+    throw new PayrollCalculationError(`Invalid month: ${month}. Month must be between 1 and 12.`)
   }
 
   const startYear = month >= 4 ? year : year - 1
@@ -41,7 +42,7 @@ export function resolveFinancialYear({ year, month }: ResolveFinancialYearInput)
   const fyKey = `FY${startYear}_${endYearShort.toString().padStart(2, '0')}` as FinancialYear
 
   if (!TDS_CONFIG.NEW_REGIME[fyKey as keyof typeof TDS_CONFIG.NEW_REGIME]) {
-    throw new Error(`Tax configuration not found for financial year: ${fyKey}`)
+    throw new PayrollCalculationError(`Tax configuration not found for financial year: ${fyKey}`)
   }
 
   return fyKey
@@ -116,12 +117,12 @@ function computeSlabTax(taxableIncome: Prisma.Decimal, slabs: TaxSlab[]): Prisma
  */
 export function calculateAnnualTax(input: AnnualTaxCalculationInput): AnnualTaxResult {
   if (!input || !input.regime || typeof input.regime !== 'string' || input.regime.trim() === '') {
-    throw new Error('TDS not configured')
+    throw new PayrollCalculationError('TDS not configured')
   }
 
   const normalizedRegime = input.regime.trim().toUpperCase() as TaxRegime
   if (normalizedRegime !== 'NEW' && normalizedRegime !== 'OLD') {
-    throw new Error(`Unsupported TDS regime: ${input.regime}. Allowed: 'NEW', 'OLD'.`)
+    throw new PayrollCalculationError(`Unsupported TDS regime: ${input.regime}. Allowed: 'NEW', 'OLD'.`)
   }
 
   const fy: FinancialYear = input.financialYear || 'FY2024_25'
@@ -154,7 +155,7 @@ export function calculateAnnualTax(input: AnnualTaxCalculationInput): AnnualTaxR
   if (normalizedRegime === 'NEW') {
     const config = TDS_CONFIG.NEW_REGIME[fy as keyof typeof TDS_CONFIG.NEW_REGIME]
     if (!config) {
-      throw new Error(`Tax configuration not found for financial year: ${fy}`)
+      throw new PayrollCalculationError(`Tax configuration not found for financial year: ${fy}`)
     }
     standardDeduction = min(gross, config.standardDeduction.value)
     slabs = config.slabs

@@ -21,6 +21,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     employee: {
       findUnique: vi.fn(),
     },
+    leaveEncashmentRequest: { groupBy: vi.fn().mockResolvedValue([]) },
     leaveBalance: {
       findUnique: vi.fn(),
       update: vi.fn(),

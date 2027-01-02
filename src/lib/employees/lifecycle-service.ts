@@ -8,6 +8,23 @@ import { extractCompanyIds } from '@/lib/employees/lifecycle-policy'
 type TxClient = Prisma.TransactionClient
 
 /**
+ * Returns the chronologically latest non-null exit date across employment periods.
+ * Deterministic and independent of exit or settlement submission order.
+ */
+export function resolveLatestExitDate(
+  dates: ReadonlyArray<Date | null | undefined>
+): Date | null {
+  let latest: Date | null = null
+  for (const candidate of dates) {
+    if (!candidate) continue
+    if (!latest || candidate.getTime() > latest.getTime()) {
+      latest = candidate
+    }
+  }
+  return latest
+}
+
+/**
  * Transaction-scoped advisory lock per employee to serialize lifecycle
  * approvals, withdrawals, exit completions, and rejoining transitions.
  */
@@ -131,6 +148,15 @@ export async function applyExitAssignmentEndings(
     return { endedCount: 0, remainingActiveCount: 0 }
   }
 
+  // Match payroll's per-employee lock order before a multi-company update.
+  if (targetCompanyIds.length > 1) {
+    await tx.$queryRaw`
+      SELECT "id" FROM "EmployeeCompanyAssignment"
+      WHERE "employeeId" = ${exit.employeeId} AND "companyId" = ANY(${targetCompanyIds}::text[])
+        AND "isActive" = true
+      ORDER BY "companyId", "id" FOR UPDATE
+    `
+  }
   const ended = await tx.employeeCompanyAssignment.updateMany({
     where: {
       employeeId: exit.employeeId,
@@ -159,12 +185,21 @@ export async function applyExitAssignmentEndings(
     }
     await syncLegacyPrimaryFields(tx, exit.employeeId)
   } else {
-    // All assignments ended: mark employment INACTIVE (NEVER touch User.isActive login!)
+    // All assignments ended: derive global exitDate as the latest endedAt across all
+    // completed employment periods so earlier exits completed later never move it backwards.
+    // NEVER touch User.isActive login (owner decision: manual SA action only).
+    const allAssignments = await tx.employeeCompanyAssignment.findMany({
+      where: { employeeId: exit.employeeId },
+      select: { endedAt: true },
+    })
+    const globalExitDate =
+      resolveLatestExitDate([...allAssignments.map((a) => a.endedAt), input.endedAt]) ??
+      input.endedAt
     await tx.employee.update({
       where: { id: exit.employeeId },
       data: {
         status: 'INACTIVE',
-        exitDate: input.endedAt,
+        exitDate: globalExitDate,
         managerId: null,
       },
     })

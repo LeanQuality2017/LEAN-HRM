@@ -7,7 +7,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import { createIsolatedRoleContext } from './role-auth'
-import { resolveAndEnforceTestDbEnv } from './test-env'
+import { resolveAndEnforceTestDbEnv, verifyLiveIsolatedTestDb } from './test-env'
 import { hashPassword } from '../src/lib/password'
 
 const HOLIDAY_NAME = 'L01 E2E Holiday'
@@ -42,9 +42,26 @@ function pickFreeDateInCurrentMonth(): string {
 }
 
 async function selectCompany(page: Page, code: string) {
-  await page.locator('#calendar-company').click()
+  const trigger = page.locator('#calendar-company')
+  const currentText = (await trigger.textContent()) ?? ''
+  if (currentText.includes(code)) {
+    await expect(page.getByTestId('calendar-month-label')).toBeVisible()
+    await expect(page.getByLabel('Loading')).toHaveCount(0)
+    return
+  }
+  await trigger.click()
+  const responsePromise = page.waitForResponse(async (res) => {
+    if (!res.url().includes('/api/calendar/month') || res.request().method() !== 'GET' || !res.ok()) {
+      return false
+    }
+    const body = (await res.json().catch(() => null)) as { data?: { company?: { code?: string } } } | null
+    return body?.data?.company?.code === code
+  })
   await page.getByRole('option', { name: new RegExp(code) }).click()
+  await responsePromise
+  await expect(trigger).toContainText(code)
   await expect(page.getByTestId('calendar-month-label')).toBeVisible()
+  await expect(page.getByLabel('Loading')).toHaveCount(0)
 }
 
 async function noHorizontalOverflow(page: Page) {
@@ -71,10 +88,17 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('L01 working calendar, Saturday configuration and calendar-aware leave', () => {
   test('1. SUPER_ADMIN configures a Saturday, saves it and restores the unconfigured state', async ({ browser }) => {
+    const dbUrl = resolveAndEnforceTestDbEnv().url
+    const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } })
     const context = await createIsolatedRoleContext(browser, 'superadmin')
     const page = await context.newPage()
     const consoleErrors = collectConsoleErrors(page)
+    let modifiedCompanyId: string | null = null
+    let modifiedDate: Date | null = null
+    let previousOverride: { type: string; description: string | null } | null = null
+    let restoredViaUi = false
     try {
+      await verifyLiveIsolatedTestDb(prisma)
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.goto('/calendar', { waitUntil: 'networkidle' })
 
@@ -87,13 +111,48 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
       const firstSaturday = page.getByRole('button', { name: /^Holiday on \d+$/ }).first()
       await expect(firstSaturday).toBeVisible()
       const holidayLabel = await firstSaturday.getAttribute('aria-label')
-      await firstSaturday.click()
+      const dayMatch = /^Holiday on (\d+)$/.exec(holidayLabel ?? '')
+      if (!holidayLabel || !dayMatch) {
+        throw new Error(`Unexpected Saturday button aria-label: "${holidayLabel ?? ''}"`)
+      }
+      const saturdayDay = dayMatch[1]
+      const holidayButton = page.getByRole('button', { name: holidayLabel, exact: true })
+      const clearButton = page.getByRole('button', { name: `Clear decision for ${saturdayDay}`, exact: true })
+      await expect(holidayButton).toBeVisible()
+      const lqsCompany = await prisma.company.findUnique({ where: { code: 'LQS' }, select: { id: true } })
+      const monthLabel = (await page.getByTestId('calendar-month-label').textContent())?.trim() ?? ''
+      const monthMatch = /^([A-Za-z]+)\s+(\d{4})$/.exec(monthLabel)
+      const monthNames = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December',
+      ]
+      const monthIndex = monthMatch ? monthNames.indexOf(monthMatch[1]) + 1 : 0
+      if (lqsCompany && monthMatch && monthIndex >= 1) {
+        modifiedCompanyId = lqsCompany.id
+        modifiedDate = new Date(Date.UTC(Number(monthMatch[2]), monthIndex - 1, Number(saturdayDay)))
+        previousOverride = await prisma.calendarOverride.findUnique({
+          where: { companyId_date: { companyId: modifiedCompanyId, date: modifiedDate } },
+          select: { type: true, description: true },
+        })
+      }
+
+      await holidayButton.click()
+      await expect(holidayButton).toHaveAttribute('aria-pressed', 'true')
 
       const savePromise = page.waitForResponse(
         (res) => res.url().includes('/api/calendar/saturdays') && res.request().method() === 'PATCH',
       )
       await page.getByRole('button', { name: 'Save Saturday setup' }).click()
       const saveRes = await savePromise
+      const savedPayload = saveRes.request().postDataJSON() as {
+        companyId?: string
+        entries?: Array<{ date: string; type: string }>
+      } | null
+      const savedEntry = savedPayload?.entries?.[0]
+      if (!modifiedCompanyId && savedPayload?.companyId && savedEntry?.date) {
+        modifiedCompanyId = savedPayload.companyId
+        modifiedDate = new Date(`${savedEntry.date}T00:00:00.000Z`)
+      }
       if (saveRes.status() === 409) {
         const retryPromise = page.waitForResponse(
           (res) => res.url().includes('/api/calendar/saturdays') && res.request().method() === 'PATCH',
@@ -105,14 +164,10 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
         expect(saveRes.status()).toBe(200)
       }
 
-      // The panel now reports the saved decision.
-      await expect(page.getByRole('button', { name: holidayLabel ?? 'Holiday on 1' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      )
+      // The panel now reports the saved decision (exact match avoids "2" matching "23").
+      await expect(holidayButton).toHaveAttribute('aria-pressed', 'true')
 
-      // Restore the Saturday to "not configured" so the shared fixture stays neutral.
-      const clearButton = page.getByRole('button', { name: /^Clear decision for \d+$/ }).first()
+      // Restore the exact same Saturday to "not configured" so the shared fixture stays neutral.
       await clearButton.click()
       const restorePromise = page.waitForResponse(
         (res) => res.url().includes('/api/calendar/saturdays') && res.request().method() === 'PATCH',
@@ -120,6 +175,7 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
       await page.getByRole('button', { name: 'Save Saturday setup' }).click()
       const restoreRes = await restorePromise
       expect(restoreRes.status()).toBe(200)
+      restoredViaUi = true
 
       await page.setViewportSize({ width: 390, height: 780 })
       await expect(page.getByRole('heading', { name: 'Saturday configuration' })).toBeVisible()
@@ -128,6 +184,25 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
       expect(consoleErrors).toEqual([])
     } finally {
       await context.close()
+      if (!restoredViaUi && modifiedCompanyId && modifiedDate) {
+        if (previousOverride) {
+          await prisma.calendarOverride.upsert({
+            where: { companyId_date: { companyId: modifiedCompanyId, date: modifiedDate } },
+            update: { type: previousOverride.type, description: previousOverride.description },
+            create: {
+              companyId: modifiedCompanyId,
+              date: modifiedDate,
+              type: previousOverride.type,
+              description: previousOverride.description,
+            },
+          })
+        } else {
+          await prisma.calendarOverride.deleteMany({
+            where: { companyId: modifiedCompanyId, date: modifiedDate },
+          })
+        }
+      }
+      await prisma.$disconnect()
     }
   })
 
@@ -143,7 +218,7 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
       await page.getByRole('button', { name: 'Public holidays' }).click()
       await expect(page.getByRole('heading', { name: 'Public holidays' })).toBeVisible()
 
-      const existing = page.getByRole('button', { name: `Edit ${HOLIDAY_NAME}` })
+      const existing = page.getByRole('button', { name: `Edit ${HOLIDAY_NAME}`, exact: true })
       if ((await existing.count()) > 0) {
         await existing.click()
       } else {
@@ -170,7 +245,7 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
       await expect(page.getByText(HOLIDAY_NAME, { exact: true })).toBeVisible({ timeout: 15_000 })
 
       // Edit the holiday name through the drawer.
-      await page.getByRole('button', { name: `Edit ${HOLIDAY_NAME}` }).click()
+      await page.getByRole('button', { name: `Edit ${HOLIDAY_NAME}`, exact: true }).click()
       await page.locator('#holiday-drawer-name').fill(`${HOLIDAY_NAME} v2`)
       const editPromise = page.waitForResponse(
         (res) => res.url().includes('/api/holidays/') && res.request().method() === 'PATCH',
@@ -184,7 +259,7 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
       const deletePromise = page.waitForResponse(
         (res) => res.url().includes('/api/holidays/') && res.request().method() === 'DELETE',
       )
-      await page.getByRole('button', { name: `Delete ${HOLIDAY_NAME} v2` }).click()
+      await page.getByRole('button', { name: `Delete ${HOLIDAY_NAME} v2`, exact: true }).click()
       const deleteRes = await deletePromise
       if (deleteRes.status() === 409) {
         const retryPromise = page.waitForResponse(
@@ -422,6 +497,113 @@ test.describe('L01 working calendar, Saturday configuration and calendar-aware l
       await prisma.employee.deleteMany({ where: { id: emp.id } })
       await prisma.user.deleteMany({ where: { id: user.id } })
       await prisma.company.deleteMany({ where: { id: comp.id } })
+      await prisma.$disconnect()
+    }
+  })
+
+  test('6. Rapid company/month switches and failures never expose stale editable calendar controls', async ({ browser }) => {
+    const dbUrl = resolveAndEnforceTestDbEnv().url
+    const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } })
+    const context = await createIsolatedRoleContext(browser, 'superadmin')
+    const page = await context.newPage()
+    const requestLog: string[] = []
+    let heldLqs = false
+    const staleLqsGateRef: { release: (() => void) | null; settle: (() => void) | null } = {
+      release: null,
+      settle: null,
+    }
+    let failNextMonthOnce = true
+
+    try {
+      await verifyLiveIsolatedTestDb(prisma)
+      const [lke, lqs] = await Promise.all([
+        prisma.company.findUnique({ where: { code: 'LKE' }, select: { id: true } }),
+        prisma.company.findUnique({ where: { code: 'LQS' }, select: { id: true } }),
+      ])
+      if (!lke || !lqs) {
+        throw new Error('Missing seeded companies LKE/LQS in unihr_test')
+      }
+
+      const staleLqsGate = new Promise<void>((resolve) => {
+        staleLqsGateRef.release = resolve
+      })
+      const staleLqsSettled = new Promise<void>((resolve) => {
+        staleLqsGateRef.settle = resolve
+      })
+
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto('/calendar', { waitUntil: 'networkidle' })
+      await expect(page.locator('#calendar-company')).toContainText('LKE')
+      await expect(page.getByRole('button', { name: 'Save Saturday setup' })).toBeVisible()
+
+      await page.route('**/api/calendar/month**', async (route) => {
+        const url = new URL(route.request().url())
+        const cid = url.searchParams.get('companyId') ?? ''
+        const m = url.searchParams.get('month') ?? ''
+        const y = url.searchParams.get('year') ?? ''
+        requestLog.push(`${cid === lqs.id ? 'LQS' : cid === lke.id ? 'LKE' : 'OTHER'}:${y}-${m}`)
+
+        if (cid === lqs.id && !heldLqs) {
+          heldLqs = true
+          try {
+            const response = await route.fetch()
+            await staleLqsGate
+            try {
+              await route.fulfill({ response })
+            } catch {
+              // Request may have been aborted by client switch back to LKE.
+            }
+          } finally {
+            staleLqsGateRef.settle?.()
+          }
+          return
+        }
+
+        if (failNextMonthOnce && cid === lke.id && requestLog.length >= 3) {
+          failNextMonthOnce = false
+          await route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'Simulated calendar load error' }),
+          })
+          return
+        }
+
+        await route.continue()
+      })
+
+      // Rapid A (LKE) -> B (LQS, held in flight) -> verify stale LKE controls are hidden immediately.
+      await page.locator('#calendar-company').click()
+      await page.getByRole('option', { name: /LQS/ }).click()
+      await expect(page.locator('#calendar-company')).toContainText('LQS')
+      await expect(page.getByRole('button', { name: 'Save Saturday setup' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Public holidays' })).toHaveCount(0)
+      await page.screenshot({ path: 'test-results/opt04n9-screenshots/l01-calendar-loading-no-stale-controls.png' })
+
+      // Switch rapidly back B (LQS) -> A (LKE), then release the stale LQS response.
+      await page.locator('#calendar-company').click()
+      await page.getByRole('option', { name: /LKE/ }).click()
+      await expect(page.locator('#calendar-company')).toContainText('LKE')
+      await expect(page.getByRole('button', { name: 'Save Saturday setup' })).toBeVisible({ timeout: 15_000 })
+
+      staleLqsGateRef.release?.()
+      staleLqsGateRef.release = null
+      await staleLqsSettled
+      await expect(page.locator('#calendar-company')).toContainText('LKE')
+      await expect(page.getByRole('heading', { name: 'Saturday configuration' })).toBeVisible()
+
+      // Switch month where next request fails 500 -> stale controls stay hidden and Retry recovers cleanly.
+      await page.getByRole('button', { name: 'Next month' }).click()
+      await expect(page.getByRole('alert').filter({ hasText: 'Simulated calendar load error' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Save Saturday setup' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Public holidays' })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Retry' }).click()
+      await expect(page.getByRole('heading', { name: 'Saturday configuration' })).toBeVisible({ timeout: 15_000 })
+      await expect(page.getByRole('alert').filter({ hasText: 'Simulated calendar load error' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Save Saturday setup' })).toBeVisible()
+    } finally {
+      staleLqsGateRef.release?.()
+      await context.close()
       await prisma.$disconnect()
     }
   })

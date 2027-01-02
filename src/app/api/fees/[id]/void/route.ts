@@ -41,6 +41,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         throw new ApiError(409, 'Only active refunds, pending cheques, or confirmed payments can be voided')
       }
 
+      if (canVoidPayment) {
+        const activeRefund = await tx.feePayment.findFirst({
+          where: {
+            refundOfId: row.id,
+            kind: FEE_KIND.REFUND,
+            status: { in: [FEE_STATUS.PENDING, FEE_STATUS.CONFIRMED] },
+          },
+          select: { id: true },
+        })
+        if (activeRefund) throw new ApiError(409, 'Cannot void a payment with an active refund')
+      }
+
       const updated = await tx.feePayment.update({
         where: { id },
         data: {

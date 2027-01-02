@@ -55,8 +55,12 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
     },
     payrollLine: {
       findMany: vi.fn().mockResolvedValue([]),
+      update: vi.fn(),
+      aggregate: vi.fn().mockResolvedValue({ _sum: { gross: null, deductions: null, statutory: null, net: null } }),
     },
     payroll: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      update: vi.fn(),
       updateMany: vi.fn(),
     },
     company: {
@@ -69,6 +73,7 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
       create: vi.fn().mockResolvedValue({ id: 'aud_1' }),
     },
     $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
 
@@ -210,17 +215,53 @@ describe('PART E - Late Punch Queue & Payroll Adjustments', () => {
 
   // E4: Revert releases adjustments back to PENDING (appliedRunId = null)
   it('E4: POST /api/payroll/[id]/revert releases applied PayrollAdjustments back to PENDING', async () => {
-    mockDb.payrollRun.findUnique.mockResolvedValue({
+    const procRun = {
       id: 'run_proc_1',
       companyId: 'comp_alpha',
       month: 10,
       year: 2026,
       status: PAYROLL_STATUS.PROCESSED,
-    })
+      totalGross: new Prisma.Decimal('32000.00'),
+      totalDeductions: new Prisma.Decimal('0.00'),
+      totalStatutory: new Prisma.Decimal('0.00'),
+      totalNet: new Prisma.Decimal('32000.00'),
+    }
+    mockDb.payrollRun.findUnique.mockResolvedValue(procRun)
     mockDb.payrollRun.update.mockResolvedValue({
-      id: 'run_proc_1',
+      ...procRun,
       status: PAYROLL_STATUS.DRAFT,
+      totalGross: new Prisma.Decimal('30000.00'),
+      totalNet: new Prisma.Decimal('30000.00'),
     })
+    mockDb.payrollAdjustment.findMany.mockResolvedValueOnce([
+      { id: 'adj_rel_1', employeeId: 'emp_1', type: 'ADDITION', amount: new Prisma.Decimal('2000.00'), sourceLatePunchId: null },
+    ])
+    mockDb.payrollAdjustment.updateMany.mockResolvedValueOnce({ count: 1 })
+    mockDb.payrollLine.findMany.mockResolvedValueOnce([
+      {
+        id: 'line_1',
+        employeeId: 'emp_1',
+        gross: new Prisma.Decimal('32000.00'),
+        deductions: new Prisma.Decimal('0.00'),
+        statutory: new Prisma.Decimal('0.00'),
+        net: new Prisma.Decimal('32000.00'),
+        isManual: false,
+        componentBreakdown: JSON.stringify({ adjustments: [{ id: 'adj_rel_1', type: 'ADDITION', amount: '2000.00', reason: 'Bonus' }] }),
+      },
+    ])
+    mockDb.payrollLine.aggregate.mockResolvedValueOnce({
+      _sum: {
+        gross: new Prisma.Decimal('30000.00'),
+        deductions: new Prisma.Decimal('0.00'),
+        statutory: new Prisma.Decimal('0.00'),
+        net: new Prisma.Decimal('30000.00'),
+      },
+    })
+    mockDb.$queryRaw
+      .mockResolvedValueOnce([{ lockTimeout: '5000ms' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([procRun])
+      .mockResolvedValueOnce([{ id: 'adj_rel_1' }])
 
     const req = new Request('http://localhost:3000/api/payroll/run_proc_1/revert', {
       method: 'POST',
@@ -232,16 +273,22 @@ describe('PART E - Late Punch Queue & Payroll Adjustments', () => {
 
     const res = await revertPayroll(req, { params: Promise.resolve({ id: 'run_proc_1' }) })
     expect(res.status).toBe(200)
+    const json = await res.json()
+    expect(json.data.totalGross).toBe('30000.00')
+    expect(json.data.totalNet).toBe('30000.00')
 
-    // Verify payrollAdjustment.updateMany was called to release adjustments back to PENDING
+    // Verify payrollAdjustment.updateMany was called to release APPLIED adjustments back to PENDING
     expect(mockDb.payrollAdjustment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
+          companyId: 'comp_alpha',
           appliedRunId: 'run_proc_1',
+          status: 'APPLIED',
         }),
         data: expect.objectContaining({
           status: 'PENDING',
           appliedRunId: null,
+          appliedAt: null,
         }),
       })
     )

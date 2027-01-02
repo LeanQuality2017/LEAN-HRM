@@ -133,32 +133,46 @@ export default async function SalaryZonePayslipPrintPage({
                 </td>
               </tr>
               {earnings.map((item, idx) => (
-                <tr key={`earn-${idx}`}>
-                  <td className="px-2 py-2.5 text-foreground">{item.name}</td>
+                <tr key={`earn-${idx}`} className="break-inside-avoid">
+                  <td className="px-2 py-2.5 text-foreground break-words">
+                    <span>{item.name}</span>
+                    {item.category === 'ADJUSTMENT' && (
+                      <span className="ml-2 inline-block text-xs text-muted-foreground">
+                        (Adjustment · Addition)
+                      </span>
+                    )}
+                  </td>
                   <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono tabular-nums text-foreground">
                     {fmtMoney(item.amount)}
                   </td>
                 </tr>
               ))}
-              <tr className="bg-muted/10 font-medium">
+              <tr className="bg-muted/10 font-medium break-inside-avoid">
                 <td className="px-2 py-2.5">Gross Earnings</td>
                 <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono tabular-nums">
                   {fmtMoney(data.gross)}
                 </td>
               </tr>
-              <tr className="bg-muted/20">
+              <tr className="bg-muted/20 break-inside-avoid">
                 <td colSpan={2} className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Deductions
                 </td>
               </tr>
               {deductions.length === 0 ? (
-                <tr>
+                <tr className="break-inside-avoid">
                   <td colSpan={2} className="px-2 py-2.5 text-muted-foreground">No deductions</td>
                 </tr>
               ) : (
                 deductions.map((item, idx) => (
-                  <tr key={`ded-${idx}`}>
-                    <td className="px-2 py-2.5 text-foreground">{item.name}</td>
+                  <tr key={`ded-${idx}`} className="break-inside-avoid">
+                    <td className="px-2 py-2.5 text-foreground break-words">
+                      <span>{item.name}</span>
+                      {item.category === 'ADJUSTMENT' && (
+                        <span className="ml-2 inline-block text-xs text-muted-foreground">
+                          (Adjustment · Deduction)
+                        </span>
+                      )}
+                    </td>
                     <td className="whitespace-nowrap px-2 py-2.5 text-right font-mono tabular-nums text-foreground">
                       {fmtMoney(item.amount)}
                     </td>

@@ -7,13 +7,14 @@ const { mockDb, getAuthContext, setAuthContext } = vi.hoisted(() => {
   const db = {
     company: { findUnique: vi.fn().mockResolvedValue({ id: 'comp_1', timezone: 'Asia/Kolkata' }) },
     payrollRun: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-    payrollLine: { findMany: vi.fn().mockResolvedValue([]) },
-    payroll: { updateMany: vi.fn() },
-    payrollAdjustment: { updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
-    latePunchQueue: { updateMany: vi.fn(), update: vi.fn() },
+    payrollLine: { findMany: vi.fn().mockResolvedValue([]), update: vi.fn(), aggregate: vi.fn().mockResolvedValue({ _sum: { gross: null, deductions: null, statutory: null, net: null } }) },
+    payroll: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn(), updateMany: vi.fn() },
+    payrollAdjustment: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), findMany: vi.fn().mockResolvedValue([]) },
+    latePunchQueue: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), update: vi.fn() },
     attendance: { findUnique: vi.fn(), update: vi.fn() },
     auditLog: { create: vi.fn().mockResolvedValue({ id: 'audit_id' }) },
     $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   }
   return {
@@ -127,16 +128,26 @@ describe('2.4 Attendance Lock at PROCESSED + Super Admin Revert (Spec 4.e)', () 
       month: 11,
       year: 2026,
       status: PAYROLL_STATUS.PROCESSED,
+      totalGross: '30000',
+      totalDeductions: '0',
+      totalStatutory: '0',
+      totalNet: '30000',
     }
     mockDb.payrollRun.findUnique
       .mockResolvedValueOnce(existingRun)
-      .mockResolvedValueOnce({
-        ...existingRun,
-        status: PAYROLL_STATUS.DRAFT,
-        processedAt: null,
-      })
+      .mockResolvedValueOnce(existingRun)
+    mockDb.payrollRun.update.mockResolvedValueOnce({
+      ...existingRun,
+      status: PAYROLL_STATUS.DRAFT,
+      processedAt: null,
+    })
     mockDb.payrollRun.updateMany.mockResolvedValueOnce({ count: 1 })
     mockDb.payrollLine.findMany.mockResolvedValueOnce([])
+    mockDb.$queryRaw
+      .mockResolvedValueOnce([{ lockTimeout: '5000ms' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([existingRun])
+      .mockResolvedValueOnce([])
 
     const req = new Request('http://localhost:3001/api/payroll/run_nov/revert', {
       method: 'POST',
@@ -149,6 +160,8 @@ describe('2.4 Attendance Lock at PROCESSED + Super Admin Revert (Spec 4.e)', () 
     const json = await res.json()
     expect(json.ok).toBe(true)
     expect(json.data.status).toBe(PAYROLL_STATUS.DRAFT)
+    expect(json.data.totalGross).toBe('30000.00')
+    expect(json.data.totalNet).toBe('30000.00')
 
     expect(mockDb.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -220,22 +233,32 @@ describe('2.4 Attendance Lock at PROCESSED + Super Admin Revert (Spec 4.e)', () 
     expect(resHr.status).toBe(403)
 
     setAuthContext({ userId: 'usr_cadmin', role: ROLES.COMPANY_ADMIN, employeeId: null, name: 'Admin' })
-    mockDb.payrollRun.findUnique.mockResolvedValue({
+    const procRun = {
       id: 'run_proc',
       companyId: 'comp_1',
       month: 11,
       year: 2026,
       status: PAYROLL_STATUS.PROCESSED,
-    })
-    mockDb.payrollRun.update.mockResolvedValue({
-      id: 'run_proc',
-      companyId: 'comp_1',
-      month: 11,
-      year: 2026,
+      totalGross: '30000',
+      totalDeductions: '0',
+      totalStatutory: '0',
+      totalNet: '30000',
+    }
+    mockDb.payrollRun.findUnique
+      .mockResolvedValueOnce(procRun)
+      .mockResolvedValueOnce(procRun)
+    mockDb.payrollRun.update.mockResolvedValueOnce({
+      ...procRun,
       status: PAYROLL_STATUS.DRAFT,
       processedAt: null,
     })
-    mockDb.payrollAdjustment.findMany.mockResolvedValue([])
+    mockDb.payrollLine.findMany.mockResolvedValueOnce([])
+    mockDb.payrollAdjustment.findMany.mockResolvedValueOnce([])
+    mockDb.$queryRaw
+      .mockResolvedValueOnce([{ lockTimeout: '5000ms' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([procRun])
+      .mockResolvedValueOnce([])
 
     const reqAdmin = new Request('http://localhost:3001/api/payroll/run_proc/revert', {
       method: 'POST',

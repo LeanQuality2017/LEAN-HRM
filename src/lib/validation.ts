@@ -738,13 +738,12 @@ export const payrollAdjustmentCreateSchema = z
       .union([z.string(), z.number()])
       .transform((v) => String(v).trim())
       .refine((v) => /^\d+(\.\d{1,2})?$/.test(v), 'Amount must be a positive number with up to 2 decimal places')
-      .refine((v) => {
-        try {
-          return new Prisma.Decimal(v).gt(0)
-        } catch {
-          return false
-        }
-      }, 'Amount must be greater than 0'),
+      .superRefine((v, ctx) => {
+        if (!/^\d+(?:\.\d{1,2})?$/.test(v)) return
+        const amount = new Prisma.Decimal(v)
+        if (!amount.gt(0)) ctx.addIssue({ code: 'custom', message: 'Amount must be greater than 0' })
+        if (amount.gt('9999999999.99')) ctx.addIssue({ code: 'custom', message: 'Amount cannot exceed 9999999999.99' })
+      }),
     reason: z.string().trim().min(3, 'Reason must be at least 3 characters').max(500, 'Reason cannot exceed 500 characters'),
   })
   .strict()
